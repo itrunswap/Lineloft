@@ -109,7 +109,8 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           python3 script/novcode/package.py --profile release --dmg --require-clean --output dist/novcode/release
-          dist/novcode/release/NovCode.app/Contents/MacOS/novcode --version
+          dist/novcode/release/NovCode.app/Contents/MacOS/novcode --help >/dev/null
+          dist/novcode/release/NovCode.app/Contents/MacOS/cli --app dist/novcode/release/NovCode.app --version
           file dist/novcode/release/NovCode.app/Contents/MacOS/novcode
           codesign --verify --deep --strict dist/novcode/release/NovCode.app
       - name: Upload verified release assets
