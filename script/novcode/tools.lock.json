@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "windows_x64": {
+    "cmake": {
+      "version": "4.1.2",
+      "filename": "cmake-4.1.2-py3-none-win_amd64.whl",
+      "sha256": "0a5edb762341220649794580b3b9608ea782b5ba6a3f7fe4e21eb4a4f705ec39",
+      "pypi": "https://pypi.org/pypi/cmake/4.1.2/json",
+      "required": ["cmake/data/bin/cmake.exe"]
+    },
+    "webrtc": {
+      "version": "0001d84-4",
+      "filename": "webrtc-0001d84-4-win-x64-release.zip",
+      "sha256": "b16f68e1fef8bd8089b9c7fc46c3c9b43ad5257c84460794a3668ec5accc1f13",
+      "url": "https://api.github.com/repos/zed-industries/livekit-rust-sdks/releases/assets/375862018",
+      "accept": "application/octet-stream",
+      "required": ["win-x64-release/lib/webrtc.lib", "win-x64-release/include/rtc_base/thread.h"]
+    },
+    "conpty": {
+      "version": "1.25.260710002-preview",
+      "filename": "Microsoft.Windows.Console.ConPTY.1.25.260710002-preview.nupkg",
+      "sha256": "05fe9b571ea4fb198f5012405cb39a132cf23eee50feaa496524c149b2502692",
+      "url": "https://github.com/microsoft/terminal/releases/download/v1.25.1912.0/Microsoft.Windows.Console.ConPTY.1.25.260710002-preview.nupkg",
+      "required": ["runtimes/win-x64/native/conpty.dll", "build/native/runtimes/x64/OpenConsole.exe"]
+    }
+  },
+  "cargo_about": {
+    "x86_64-pc-windows-msvc": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-x86_64-pc-windows-msvc.tar.gz",
+      "sha256": "15aa6e7b7475e6aeb7498fffdb0034fc322b2023beac14b123c36c5a641a8826",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-x86_64-pc-windows-msvc.tar.gz",
+      "required": ["cargo-about-0.8.2-x86_64-pc-windows-msvc/cargo-about.exe"]
+    },
+    "aarch64-pc-windows-msvc": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-aarch64-pc-windows-msvc.tar.gz",
+      "sha256": "8ab359619da69bc25a59a7aa9b1abc138b4662081b307ac55d0b015d41879fc7",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-aarch64-pc-windows-msvc.tar.gz",
+      "required": ["cargo-about-0.8.2-aarch64-pc-windows-msvc/cargo-about.exe"]
+    },
+    "x86_64-apple-darwin": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-x86_64-apple-darwin.tar.gz",
+      "sha256": "6b6b6efc3cd15c89424020b16907790ba3677f2fee9d9973f1ffa6c9e530a7f2",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-x86_64-apple-darwin.tar.gz",
+      "required": ["cargo-about-0.8.2-x86_64-apple-darwin/cargo-about"]
+    },
+    "aarch64-apple-darwin": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-aarch64-apple-darwin.tar.gz",
+      "sha256": "b6f84a64e8be177b7ae61251388cee50349cfb195acb493b37d036a2525f4dd0",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-aarch64-apple-darwin.tar.gz",
+      "required": ["cargo-about-0.8.2-aarch64-apple-darwin/cargo-about"]
+    },
+    "x86_64-unknown-linux-musl": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-x86_64-unknown-linux-musl.tar.gz",
+      "sha256": "3d0a79ce63391a9aa49504d347af03cb716ce9abe6a12673d005ccdf3d9a03f6",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-x86_64-unknown-linux-musl.tar.gz",
+      "required": ["cargo-about-0.8.2-x86_64-unknown-linux-musl/cargo-about"]
+    },
+    "aarch64-unknown-linux-musl": {
+      "version": "0.8.2",
+      "filename": "cargo-about-0.8.2-aarch64-unknown-linux-musl.tar.gz",
+      "sha256": "797bee53a904aab73b31c923da521b72ed5d4ac950903c928f6be3ed236de8b2",
+      "url": "https://github.com/EmbarkStudios/cargo-about/releases/download/0.8.2/cargo-about-0.8.2-aarch64-unknown-linux-musl.tar.gz",
+      "required": ["cargo-about-0.8.2-aarch64-unknown-linux-musl/cargo-about"]
+    }
+  },
+  "native_licenses": {
+    "x86_64-pc-windows-msvc": {
+      "windows_webrtc": true,
+      "license_member": "win-x64-release/LICENSE.md"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "version": "0001d84-4",
+      "filename": "webrtc-0001d84-4-linux-x64-release.zip",
+      "sha256": "23dd88d485b85e709b3fa37d7afed5ca7a3dd05febd3d9383ebeb793bcd1039e",
+      "url": "https://api.github.com/repos/zed-industries/livekit-rust-sdks/releases/assets/375861964",
+      "accept": "application/octet-stream",
+      "license_member": "linux-x64-release/LICENSE.md"
+    },
+    "aarch64-unknown-linux-gnu": {
+      "version": "0001d84-4",
+      "filename": "webrtc-0001d84-4-linux-arm64-release.zip",
+      "sha256": "6165d7587fd1f65b1e474e6db213cdf6462237dfef8d397b53db854d2181d6d8",
+      "url": "https://api.github.com/repos/zed-industries/livekit-rust-sdks/releases/assets/375861960",
+      "accept": "application/octet-stream",
+      "license_member": "linux-arm64-release/LICENSE.md"
+    },
+    "x86_64-apple-darwin": {
+      "version": "0001d84-4",
+      "filename": "webrtc-0001d84-4-mac-x64-release.zip",
+      "sha256": "fb857b20885e8607b0b9846f6a814feae20823c17c48641198e96710b889813d",
+      "url": "https://api.github.com/repos/zed-industries/livekit-rust-sdks/releases/assets/375861982",
+      "accept": "application/octet-stream",
+      "license_member": "mac-x64-release/LICENSE.md"
+    },
+    "aarch64-apple-darwin": {
+      "version": "0001d84-4",
+      "filename": "webrtc-0001d84-4-mac-arm64-release.zip",
+      "sha256": "09ba71bfbc15c6aacced7fe20451a9648dfe648c24295f28d75fc386dbd7281a",
+      "url": "https://api.github.com/repos/zed-industries/livekit-rust-sdks/releases/assets/375861965",
+      "accept": "application/octet-stream",
+      "license_member": "mac-arm64-release/LICENSE.md"
+    }
+  }
+}

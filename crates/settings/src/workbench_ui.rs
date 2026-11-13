@@ -1,0 +1,175 @@
+use gpui::{App, Global, UpdateGlobal};
+
+use crate::{self as settings, RegisterSetting, Settings, SettingsContent, WorkbenchUi};
+
+#[derive(RegisterSetting)]
+pub struct WorkbenchUiSettings {
+    pub mode: WorkbenchUi,
+}
+
+impl Settings for WorkbenchUiSettings {
+    fn from_settings(content: &SettingsContent) -> Self {
+        Self {
+            mode: content.workbench_ui.unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ActiveWorkbenchUi {
+    pub mode: WorkbenchUi,
+    pub launch_override: bool,
+}
+
+impl Global for ActiveWorkbenchUi {}
+
+impl ActiveWorkbenchUi {
+    pub fn init(cx: &mut App) {
+        let requested = WorkbenchUiSettings::get_global(cx).mode;
+        let launch_override = std::env::var("NOVCODE_UI").ok();
+        cx.set_global(Self::resolve(requested, launch_override.as_deref()));
+        if Self::is_fleet(cx) {
+            // Change the preset, not user preferences; explicit overrides still win.
+            crate::SettingsStore::update_global(cx, |store, cx| {
+                store.update_default_settings(cx, |settings| {
+                    let tabs = settings.tabs.get_or_insert_default();
+                    tabs.file_icons = Some(true);
+                    tabs.git_status = Some(true);
+                    tabs.show_close_button = Some(crate::ShowCloseButton::Always);
+                    settings
+                        .status_bar
+                        .get_or_insert_default()
+                        .line_endings_button = Some(true);
+                });
+            });
+        }
+    }
+
+    fn resolve(requested: WorkbenchUi, launch_override: Option<&str>) -> Self {
+        let mode = match launch_override {
+            None => requested,
+            Some("classic") => WorkbenchUi::Classic,
+            Some("fleet") => WorkbenchUi::Fleet,
+            Some(_) => {
+                log::warn!("Invalid NOVCODE_UI override; using the classic workbench");
+                WorkbenchUi::Classic
+            }
+        };
+        Self {
+            mode,
+            launch_override: launch_override.is_some(),
+        }
+    }
+
+    pub fn get(cx: &App) -> Self {
+        cx.try_global::<Self>().copied().unwrap_or_default()
+    }
+
+    pub fn is_fleet(cx: &App) -> bool {
+        Self::get(cx).mode == WorkbenchUi::Fleet
+    }
+
+    pub fn restart_pending(cx: &App) -> bool {
+        let active = Self::get(cx);
+        !active.launch_override && active.mode != WorkbenchUiSettings::get_global(cx).mode
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{ReadGlobal, UpdateGlobal};
+
+    #[gpui::test]
+    fn fleet_presets_respect_explicit_preferences(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::SettingsStore::update_global(cx, |store, cx| {
+                store.set_user_settings(r#"{"workbench_ui":"fleet","tabs":{"file_icons":false},"status_bar":{"line_endings_button":false}}"#, cx).unwrap();
+            });
+            let preview = crate::SettingsStore::global(cx).merged_settings().preview_tabs.clone();
+            ActiveWorkbenchUi::init(cx);
+            let content = crate::SettingsStore::global(cx).merged_settings();
+            assert_eq!(content.tabs.as_ref().unwrap().file_icons, Some(false));
+            assert_eq!(content.tabs.as_ref().unwrap().git_status, Some(true));
+            assert_eq!(content.status_bar.as_ref().unwrap().line_endings_button, Some(false));
+            assert_eq!(content.preview_tabs, preview);
+        });
+    }
+
+    #[test]
+    fn launch_override_is_safe_and_does_not_change_the_preference() {
+        assert_eq!(
+            ActiveWorkbenchUi::resolve(WorkbenchUi::Fleet, None).mode,
+            WorkbenchUi::Fleet
+        );
+        for value in ["classic", "invalid", ""] {
+            let active = ActiveWorkbenchUi::resolve(WorkbenchUi::Fleet, Some(value));
+            assert_eq!(active.mode, WorkbenchUi::Classic);
+            assert!(active.launch_override);
+        }
+        assert_eq!(
+            ActiveWorkbenchUi::resolve(WorkbenchUi::Classic, Some("fleet")).mode,
+            WorkbenchUi::Fleet
+        );
+    }
+
+    #[gpui::test]
+    fn preference_changes_wait_for_restart(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            crate::init(cx);
+            cx.set_global(ActiveWorkbenchUi::default());
+            crate::SettingsStore::update_global(cx, |store, cx| {
+                store
+                    .set_user_settings(r#"{"workbench_ui":"fleet"}"#, cx)
+                    .unwrap();
+            });
+            assert!(ActiveWorkbenchUi::restart_pending(cx));
+            assert!(!ActiveWorkbenchUi::is_fleet(cx));
+            cx.set_global(ActiveWorkbenchUi::resolve(
+                WorkbenchUiSettings::get_global(cx).mode,
+                None,
+            ));
+            assert!(ActiveWorkbenchUi::is_fleet(cx));
+            assert!(!ActiveWorkbenchUi::restart_pending(cx));
+        });
+    }
+
+    #[gpui::test]
+    fn project_cannot_override_workbench_or_change_theme_and_keymap(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            crate::init(cx);
+            crate::SettingsStore::update_global(cx, |store, cx| {
+                store
+                    .set_user_settings(
+                        r#"{"workbench_ui":"fleet","base_keymap":"JetBrains","theme":"One Light"}"#,
+                        cx,
+                    )
+                    .unwrap();
+                store
+                    .set_local_settings(
+                        crate::WorktreeId::from_usize(1),
+                        crate::LocalSettingsPath::InWorktree(
+                            util::rel_path::RelPath::new_test("root").into(),
+                        ),
+                        crate::LocalSettingsKind::Settings,
+                        Some(r#"{"workbench_ui":"classic"}"#),
+                        cx,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    store.get::<WorkbenchUiSettings>(None).mode,
+                    WorkbenchUi::Fleet
+                );
+                let user = &store.raw_user_settings().unwrap().content;
+                assert_eq!(user.base_keymap, Some(crate::BaseKeymapContent::JetBrains));
+                assert_eq!(
+                    user.theme.theme,
+                    Some(crate::ThemeSelection::Static(crate::ThemeName(
+                        "One Light".into()
+                    )))
+                );
+            });
+        });
+    }
+}

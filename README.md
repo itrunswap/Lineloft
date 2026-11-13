@@ -1,0 +1,135 @@
+> [!IMPORTANT]
+> Remove this line to confirm you've reviewed this PR before submitting.
+
+# NovCode
+
+NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fleet 风格工作台与经典工作台，支持 Java、TypeScript、Vue、Go、Python 等语言。项目设置、语言服务、运行任务与调试配置使用独立的 `.novcode` 命名空间。
+
+**[下载 Windows / macOS 安装包](https://github.com/itrunswap/novcode/releases)** · [项目与运行配置](docs/src/novcode-project-environments.md) · [完整使用说明](docs/novcode/USER_GUIDE.zh-CN.md)
+
+## 下载与安装
+
+在 Releases 中选择对应平台的附件，不要把 GitHub 自动生成的 `Source code.zip` 当成安装包。
+
+| 平台                | 文件                      | 使用方式                                                   |
+| ------------------- | ------------------------- | ---------------------------------------------------------- |
+| Windows 10/11 x64   | `*-windows-x64-setup.exe` | 双击安装，无需管理员权限；从开始菜单启动 NovCode。         |
+| Windows 便携版      | `*-win32-amd64.zip`       | 完整解压后运行 `NovCode/NovCode.exe`，不要只复制单个 EXE。 |
+| macOS Apple Silicon | `*-macos-arm64.dmg`       | 打开 DMG，将 NovCode 拖入 Applications。                   |
+| macOS Intel         | `*-macos-x64.dmg`         | 打开 DMG，将 NovCode 拖入 Applications。                   |
+
+macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文件。Windows 尚无发布者签名；macOS 使用 ad-hoc 签名，尚未通过 Apple Developer ID 签名与公证，首次启动可能被系统拦截。确认来源后可按系统提供的“仍要打开”流程操作；不要关闭整个系统的安全保护。
+
+语言服务及调试器会按需下载；JDK、Maven、Node.js、Python、Go 和项目依赖需要根据项目安装。下载完成、语言服务启动和项目导入是不同阶段，可在闪电菜单查看状态。
+
+## 已实现的功能
+
+- Fleet / Classic 工作台切换；左右下工具面板、多个工具实例、拖动收起、单行工具标签。
+- 文件树、搜索、Git、历史、符号、断点、终端、Debug、Debugger Console。
+- 自动识别项目与运行目标，手动编辑运行配置，运行实例切换、停止和重启。
+- 全局与当前项目的工具链设置；JDK、Maven、Node、Python、Go 的环境发现与选择。
+- 文本比较、Markdown Preview、Docker CLI 容器视图及构建根视图。
+- 界面、编辑器、终端、运行／调试控制台的独立字体设置。
+
+Preview 当前支持 Markdown；Docker 需要本机 Docker CLI 和可用引擎；Solution 显示识别出的构建根，不是 IntelliJ 项目模型。语言导航和调试能力取决于对应语言服务／调试适配器。500 MB 是优化目标，不是所有项目和语言服务组合的内存保证。
+
+## 从源码运行
+
+仓库根目录直接包含 `Cargo.toml`、`crates/`、`assets/` 和 `script/`，不需要再进入 `app/`。首次构建需要联网获取锁定的依赖。
+
+```sh
+git clone https://github.com/itrunswap/novcode.git
+cd novcode
+```
+
+### Windows CMD
+
+安装 Python 3.12+、Git、Rustup，以及 Visual Studio 2022 Build Tools 的“使用 C++ 的桌面开发”和 Windows SDK。仓库的 `rust-toolchain.toml` 固定 Rust 版本；构建脚本自动发现 MSVC，并校验下载的 CMake、ConPTY 和许可证工具。
+
+```bat
+python script\novcode\develop.py doctor
+build-novcode.cmd --jobs 2
+start-novcode.cmd
+```
+
+打开指定项目：
+
+```bat
+start-novcode.cmd -- "E:\projects\demo"
+```
+
+开发版与日常安装版的数据隔离：开发版使用仓库 `.dev-data/dev`，Release 启动脚本使用 `.dev-data/release`。运行已打包的 NovCode 则使用正常的用户配置位置。
+
+### macOS
+
+安装完整 Xcode（包含 Metal 工具链）、Python 3.12+、Rustup、CMake 与 Protobuf。只有 Command Line Tools 可能缺少 Metal 编译器。
+
+```sh
+brew install python@3.13 cmake protobuf
+xcrun --sdk macosx --find metal
+python3 script/novcode/develop.py doctor
+python3 script/novcode/develop.py build --jobs 2
+python3 script/novcode/develop.py run -- /path/to/project
+```
+
+### Linux
+
+```sh
+./script/linux
+python3 script/novcode/develop.py build --jobs 2
+python3 script/novcode/develop.py run
+```
+
+Linux 打包依赖宿主系统的动态库；本次 Releases 主要提供 Windows 和 macOS。
+
+## 构建发布包
+
+发布包必须由对应操作系统和 CPU 架构构建。Windows 不能直接生成可用的 macOS 应用；macOS arm64 与 Intel 分别使用对应 runner。建议至少预留 40 GB 磁盘空间，内存不足时使用 `--jobs 1`。
+
+### Windows 安装包与便携包
+
+安装 Inno Setup 6，将 `ISCC.exe` 所在目录加入当前 CMD 的 PATH。使用未被旧版本进程占用的构建目录。
+
+```bat
+build-novcode.cmd --profile release --jobs 2
+package-novcode.cmd --profile release --installer --output dist\novcode\windows-release
+start-novcode.cmd --profile release
+```
+
+只需要便携 ZIP 时省略 `--installer`。输出目录必须尚不存在，避免覆盖旧包。`--offline` 可复用已下载的构建依赖，例如 `build-novcode.cmd --profile release --offline --jobs 1`。
+
+### macOS 应用与 DMG
+
+```sh
+python3 script/novcode/develop.py build --profile release --jobs 2
+python3 script/novcode/package.py --profile release --dmg --output dist/novcode/macos-release
+```
+
+生成 `.app`、`.dmg`、`.tar.gz`、校验文件和包内源码提交记录。脚本检查签名结构及 DMG 完整性，不执行安装。
+
+### GitHub Releases
+
+1. 将已经检查的源码提交到 `main`，创建版本标签，例如 `v1.27.0-novcode.1`。
+2. 推送标签后，在 Actions → **Release NovCode** 手动填写标签与平台，启动发布构建。
+3. 工作流在 Windows、macOS Apple Silicon、macOS Intel 上构建原生包并上传到同一个草稿 Release。
+4. 所有必需平台的附件及校验文件就绪后自动发布；失败时保留草稿与构建日志，避免把不完整发布标成可用版本。
+
+CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、限制并发，以适应标准 runner 内存。默认不构建 AI、云协作等可选功能；高级功能通过 `--features ai,mcp,collaboration,notebooks,dev-containers` 按需选择，不改变默认轻量包。
+
+## 源码组织
+
+| 目录                 | 内容                                                 |
+| -------------------- | ---------------------------------------------------- |
+| `crates/`            | 编辑器、工作台、语言服务、调试、终端及共用 Rust 组件 |
+| `assets/`            | 图标、主题、字体、默认设置和语言资源                 |
+| `script/novcode/`    | 依赖准备、构建、许可证审计和跨平台打包脚本           |
+| `.github/workflows/` | 源码检查与原生发布构建                               |
+| `docs/`              | 使用说明及架构／开发参考                             |
+
+构建缓存、安装包、用户配置、临时五语言验收工程、运行日志、截图和本机测量报告不进入源码仓库。正式单元／回归测试与源文件一起维护，不随安装包分发。
+
+## 来源与许可证
+
+NovCode 是独立派生项目，不代表 Zed Industries 或 JetBrains。基线来自 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35`；当前暂时沿用 1.27.0 兼容版本号及内部 Cargo 包名 `zed`。原始项目说明保留在 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
+
+保留源文件版权、[GPL](LICENSE-GPL)、[Apache](LICENSE-APACHE)、[AGPL](LICENSE-AGPL) 和第三方许可证，各组件以自身声明为准。发布包携带许可证与对应源码提交。Fleet 作为布局与交互参考，使用 NovCode 自有品牌和图标。默认关闭 Zed 云账号、自动更新及遥测上传；扩展和语言工具仍会按需访问下载源。

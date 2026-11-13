@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "app_name": "NovCode",
+  "binary_name": "novcode",
+  "uri_scheme": "novcode",
+  "cli_scheme": "novcode-cli",
+  "dock_action_scheme": "novcode-dock-action",
+  "project_settings_directory": ".novcode",
+  "credentials_namespace": "novcode",
+  "publisher": "NovCode contributors",
+  "capabilities": {
+    "cloud_accounts": false,
+    "automatic_updates": false,
+    "telemetry": false
+  },
+  "channels": {
+    "dev": {
+      "display_name": "NovCode Dev",
+      "app_id": "dev.novcode.NovCode-Dev",
+      "instance_id": "NovCode-Editor-Dev"
+    },
+    "nightly": {
+      "display_name": "NovCode Nightly",
+      "app_id": "dev.novcode.NovCode-Nightly",
+      "instance_id": "NovCode-Editor-Nightly"
+    },
+    "preview": {
+      "display_name": "NovCode Preview",
+      "app_id": "dev.novcode.NovCode-Preview",
+      "instance_id": "NovCode-Editor-Preview"
+    },
+    "stable": {
+      "display_name": "NovCode",
+      "app_id": "dev.novcode.NovCode",
+      "instance_id": "NovCode-Editor-Stable"
+    }
+  }
+}

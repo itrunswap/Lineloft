@@ -1,0 +1,12 @@
+{
+  "name": "novcode-language-probes",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fixed tools for stage-0 compatibility probes; not application runtime dependencies",
+  "devDependencies": {
+    "@vtsls/language-server": "0.2.9",
+    "@vue/language-server": "2.2.10",
+    "@vue/typescript-plugin": "2.2.10",
+    "typescript": "5.8.3"
+  }
+}
