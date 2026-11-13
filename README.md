@@ -132,4 +132,4 @@ CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、�
 
 NovCode 是独立派生项目，不代表 Zed Industries 或 JetBrains。基线来自 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35`；当前暂时沿用 1.27.0 兼容版本号及内部 Cargo 包名 `zed`。原始项目说明保留在 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
 
-保留源文件版权、[GPL](LICENSE-GPL)、[Apache](LICENSE-APACHE)、[AGPL](LICENSE-AGPL) 和第三方许可证，各组件以自身声明为准。发布包携带许可证与对应源码提交。Fleet 作为布局与交互参考，使用 NovCode 自有品牌和图标。默认关闭 Zed 云账号、自动更新及遥测上传；扩展和语言工具仍会按需访问下载源。
+保留源文件版权、[GPL](LICENSE-GPL)、[Apache](LICENSE-APACHE) 和第三方许可证，各组件以自身声明为准。发布包携带许可证与对应源码提交。Fleet 作为布局与交互参考，使用 NovCode 自有品牌和图标。默认关闭 Zed 云账号、自动更新及遥测上传；扩展和语言工具仍会按需访问下载源。
