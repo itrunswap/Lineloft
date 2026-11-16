@@ -158,12 +158,24 @@ async fn discover_directory(
                     .collect::<String>()
                     .contains("<packaging>pom</packaging>")
         }) {
-            tasks.push(candidate(
+            let mut run = candidate(
                 "Maven: Spring Boot Run",
                 &command,
                 &["spring-boot:run"],
                 cwd,
-            ));
+            );
+            run.java = Some(task::JavaLaunch {
+                module: Some(
+                    directory
+                        .strip_prefix(root)
+                        .unwrap_or(directory)
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                ..Default::default()
+            });
+            run.literal_args = true;
+            tasks.push(run);
         }
     }
     if fs.is_file(&directory.join("build.gradle")).await

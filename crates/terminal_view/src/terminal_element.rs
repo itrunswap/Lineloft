@@ -447,6 +447,30 @@ impl TerminalElement {
         Vec<BatchedTextRun>,
         Vec<BlockElementLayoutRect>,
     ) {
+        Self::layout_grid_with_log_levels(
+            grid,
+            start_line_offset,
+            text_style,
+            hyperlink,
+            minimum_contrast,
+            false,
+            cx,
+        )
+    }
+
+    fn layout_grid_with_log_levels<T: TerminalLayoutCell>(
+        grid: impl Iterator<Item = T>,
+        start_line_offset: i32,
+        text_style: &TextStyle,
+        hyperlink: Option<(HighlightStyle, &Range)>,
+        minimum_contrast: f32,
+        highlight_log_levels: bool,
+        cx: &App,
+    ) -> (
+        Vec<LayoutRect>,
+        Vec<BatchedTextRun>,
+        Vec<BlockElementLayoutRect>,
+    ) {
         let start_time = Instant::now();
         let theme = cx.theme();
 
@@ -475,11 +499,41 @@ impl TerminalElement {
 
             let mut previous_cell_had_extras = false;
 
-            for cell in line {
+            let mut line = line;
+            let prefix_cells = if highlight_log_levels {
+                line.by_ref().take(256).collect::<Vec<_>>()
+            } else {
+                Vec::new()
+            };
+            let level = if highlight_log_levels {
+                let prefix = prefix_cells
+                    .iter()
+                    .map(|cell| cell.cell().character())
+                    .collect::<String>();
+                terminal::log_level_span(&prefix).and_then(|(range, color)| {
+                    let start = prefix[..range.start].chars().count();
+                    let end = prefix[..range.end].chars().count();
+                    Some((
+                        prefix_cells.get(start)?.point().column
+                            ..prefix_cells.get(end.checked_sub(1)?)?.point().column + 1,
+                        color,
+                    ))
+                })
+            } else {
+                None
+            };
+            for cell in prefix_cells.into_iter().chain(line) {
                 let point = cell.point();
                 let cell = cell.cell();
                 let mut fg = cell.foreground();
                 let mut bg = cell.background();
+                if fg == Color::Named(NamedColor::Foreground)
+                    && !cell.is_inverse()
+                    && let Some((range, color)) = &level
+                    && range.contains(&point.column)
+                {
+                    fg = *color;
+                }
                 if cell.is_inverse() {
                     mem::swap(&mut fg, &mut bg);
                 }
@@ -1186,6 +1240,8 @@ impl Element for TerminalElement {
                 let minimum_contrast = terminal_settings.minimum_contrast;
 
                 let is_run_console = self.terminal.read(cx).task().is_some();
+                let highlight_log_levels =
+                    terminal_settings.run_highlight_log_levels && is_run_console;
                 let font_family = terminal_settings
                     .run_font_family
                     .as_ref()
@@ -1422,7 +1478,7 @@ impl Element for TerminalElement {
                 } else if intersection == content_bounds {
                     // Fast path: terminal fully visible, no clipping needed.
                     // Avoid grouping/allocation overhead by streaming cells directly.
-                    TerminalElement::layout_grid(
+                    TerminalElement::layout_grid_with_log_levels(
                         cells.iter(),
                         0,
                         &text_style,
@@ -1430,6 +1486,7 @@ impl Element for TerminalElement {
                             .as_ref()
                             .map(|hover_match| (link_style, hover_match)),
                         minimum_contrast,
+                        highlight_log_levels,
                         cx,
                     )
                 } else {
@@ -1444,7 +1501,7 @@ impl Element for TerminalElement {
                     let visible_row_count =
                         f32::from((intersection.size.height / line_height_px).ceil()) as usize + 1;
 
-                    TerminalElement::layout_grid(
+                    TerminalElement::layout_grid_with_log_levels(
                         // Group cells by line and filter to only the visible screen rows.
                         // skip() and take() work on enumerated line groups (screen position),
                         // making this work regardless of the actual cell.point.line values.
@@ -1461,6 +1518,7 @@ impl Element for TerminalElement {
                             .as_ref()
                             .map(|hover_match| (link_style, hover_match)),
                         minimum_contrast,
+                        highlight_log_levels,
                         cx,
                     )
                 };

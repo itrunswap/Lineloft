@@ -2,7 +2,7 @@
 description = "NovCode, a lightweight multi-language code editor based on Zed."
 edition.workspace = true
 name = "zed"
-version = "1.27.0"
+version = "1.27.1"
 publish.workspace = true
 license = "GPL-3.0-or-later"
 authors = ["Zed Team <hi@zed.dev>"]
@@ -240,6 +240,7 @@ web_search.workspace = true
 web_search_providers = { workspace = true, optional = true }
 which_key.workspace = true
 workspace.workspace = true
+web_preview.workspace = true
 zed_actions.workspace = true
 zed_credentials_provider.workspace = true
 zed_env_vars.workspace = true

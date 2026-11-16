@@ -31,6 +31,17 @@ pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_USER + 10;
 
 const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
 
+fn focus_gpui_window(handle: HWND) {
+    unsafe {
+        let focused = GetFocus();
+        // Clicking GPU-rendered controls does not automatically move Win32 focus
+        // out of a native child, even though GPUI updates its own focus handle.
+        if focused != handle && IsChild(handle, focused).as_bool() {
+            SetFocus(Some(handle)).log_err();
+        }
+    }
+}
+
 /// Coordinates window draws on the UI thread. Owned by the platform and
 /// shared with every window (like `WindowsPlatformState::cursor_visible`),
 /// because the coordination is inherently cross-window: while window A is
@@ -471,6 +482,7 @@ impl WindowsWindowInner {
         button: MouseButton,
         lparam: LPARAM,
     ) -> Option<isize> {
+        focus_gpui_window(handle);
         unsafe { SetCapture(handle) };
 
         let Some(mut func) = self.state.callbacks.input.take() else {
@@ -1056,6 +1068,7 @@ impl WindowsWindowInner {
         wparam: WPARAM,
         lparam: LPARAM,
     ) -> Option<isize> {
+        focus_gpui_window(handle);
         if let Some(mut func) = self.state.callbacks.input.take() {
             let scale_factor = self.state.scale_factor.get();
             let mut cursor_point = POINT {

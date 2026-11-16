@@ -19,7 +19,7 @@ Zed supports ways to spawn (and rerun) commands using its integrated [terminal](
     //"cwd": "/path/to/working/directory",
     // Whether to use a new terminal tab or reuse the existing one to spawn the process, defaults to `false`.
     "use_new_terminal": false,
-    // Whether to allow multiple instances of the same task to be run, or rather wait for the existing ones to finish, defaults to `false`.
+    // Whether to allow multiple instances of the same task, or reveal the existing running instance, defaults to `false`.
     "allow_concurrent_runs": false,
     // What to do with the terminal pane and tab, after the command was started:
     // * `always` — always show the task's pane, and focus the corresponding tab in it (default)
@@ -66,7 +66,9 @@ There are two actions that drive the workflow of using tasks: {#action task::Spa
 {#action task::Spawn} opens a modal with all available tasks in the current file.
 {#action task::Rerun} reruns the most recently spawned task. You can also rerun tasks from the task modal.
 
-By default, rerunning tasks reuses the same terminal (due to the `"use_new_terminal": false` default) but waits for the previous task to finish before starting (due to the `"allow_concurrent_runs": false` default).
+By default, selecting a task that is starting or running does not launch another instance (`"allow_concurrent_runs": false`). A running task's existing terminal is revealed. Once it finishes, rerunning reuses that tab (`"use_new_terminal": false`). Tasks are matched by their full label and working directory within the current workspace, including terminals moved to another panel or the editor.
+
+Set both `"allow_concurrent_runs": true` and `"use_new_terminal": true` to run concurrent instances in separate tabs. Setting only `"use_new_terminal": true` preserves separate tabs for successive runs after the previous instance finishes.
 
 Keep `"use_new_terminal": false` and set `"allow_concurrent_runs": true` to allow cancelling previous tasks on rerun.
 

@@ -29,6 +29,9 @@ pub struct TaskTemplate {
     /// Arguments to the command.
     #[serde(default)]
     pub args: Vec<String>,
+    /// Treat each argument as a literal value instead of shell syntax (used by the configuration form).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub literal_args: bool,
     /// Env overrides for the command, will be appended to the terminal's environment from the settings.
     #[serde(default)]
     pub env: HashMap<String, String>,
@@ -38,7 +41,7 @@ pub struct TaskTemplate {
     /// Whether to use a new terminal tab or reuse the existing one to spawn the process.
     #[serde(default)]
     pub use_new_terminal: bool,
-    /// Whether to allow multiple instances of the same task to be run, or rather wait for the existing ones to finish.
+    /// Whether to allow multiple instances of the same task, or reveal the existing running instance.
     #[serde(default)]
     pub allow_concurrent_runs: bool,
     /// What to do with the terminal pane and tab, after the command was started:
@@ -75,6 +78,12 @@ pub struct TaskTemplate {
     /// Which edited buffers to save before running the task.
     #[serde(default)]
     pub save: SaveStrategy,
+    /// Preparation performed before launching. Automatic uses the project's build tool when needed.
+    #[serde(default, skip_serializing_if = "BeforeLaunch::is_automatic")]
+    pub before_launch: BeforeLaunch,
+    /// Java application identity, independent of the process working directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub java: Option<JavaLaunch>,
     /// Hooks that this task runs when emitted.
     #[serde(default)]
     pub hooks: HashSet<TaskHook>,
@@ -82,6 +91,46 @@ pub struct TaskTemplate {
     /// Jest JSON supports Jest/Vitest. Go JSON without a path captures stdout.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub test_report: Option<crate::test_report::TestReportConfig>,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct JavaLaunch {
+    /// Application module directory, relative to the workspace root or absolute.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// Fully qualified main class. A unique application entry point can be detected automatically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub main_class: Option<String>,
+    /// Source file for a gutter launch. May contain task variables.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_file: Option<String>,
+}
+
+#[derive(Clone, Default, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum BeforeLaunch {
+    #[default]
+    Automatic,
+    Disabled,
+    Custom {
+        steps: Vec<LaunchStep>,
+    },
+}
+
+impl BeforeLaunch {
+    pub fn is_automatic(&self) -> bool {
+        matches!(self, Self::Automatic)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LaunchStep {
+    pub command: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// Relative paths are resolved against the application's working directory.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 #[derive(Deserialize, Eq, PartialEq, Clone, Debug)]
@@ -304,6 +353,7 @@ impl TaskTemplate {
                 ),
                 command: Some(command),
                 args: args_with_substitutions,
+                literal_args: self.literal_args,
                 env,
                 use_new_terminal: self.use_new_terminal,
                 allow_concurrent_runs: self.allow_concurrent_runs,
@@ -349,6 +399,25 @@ impl TaskTemplate {
 
         if let Some(cwd) = &self.cwd {
             Self::collect_unknown_variables(cwd, &mut variables);
+        }
+        if let Some(java) = &self.java {
+            for value in java
+                .module
+                .iter()
+                .chain(java.main_class.iter())
+                .chain(java.source_file.iter())
+            {
+                Self::collect_unknown_variables(value, &mut variables);
+            }
+        }
+
+        if let BeforeLaunch::Custom { steps } = &self.before_launch {
+            for step in steps {
+                Self::collect_unknown_variables(&step.command, &mut variables);
+                for value in step.args.iter().chain(step.cwd.iter()) {
+                    Self::collect_unknown_variables(value, &mut variables);
+                }
+            }
         }
 
         variables.into_iter().collect()
@@ -1126,6 +1195,20 @@ mod tests {
 
     #[test]
     fn test_unknown_variables() {
+        let prepared_task = TaskTemplate {
+            before_launch: BeforeLaunch::Custom {
+                steps: vec![LaunchStep {
+                    command: "npm".into(),
+                    args: vec!["$ZED_MISSING_STEP_ARGUMENT".into()],
+                    cwd: Some("$ZED_WORKTREE_ROOT/tools".into()),
+                }],
+            },
+            ..Default::default()
+        };
+        assert_eq!(
+            prepared_task.unknown_variables(),
+            vec!["ZED_MISSING_STEP_ARGUMENT".to_owned()]
+        );
         // Variable names starting with `ZED_` that are not valid should be
         // reported.
         let label = "test unknown variables".to_string();

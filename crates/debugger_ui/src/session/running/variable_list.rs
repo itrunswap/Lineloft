@@ -260,7 +260,7 @@ impl VariableList {
         }
     }
 
-    pub(super) fn disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
+    pub(crate) fn disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         let old_disabled = std::mem::take(&mut self.disabled);
         self.disabled = disabled;
         if old_disabled != disabled {

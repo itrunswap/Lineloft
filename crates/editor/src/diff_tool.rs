@@ -4,7 +4,7 @@ use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Task, Win
 use language::Buffer;
 use multi_buffer::MultiBufferOffset;
 use std::sync::Arc;
-use ui::prelude::*;
+use ui::{Tooltip, prelude::*};
 use util::ResultExt;
 use workspace::{
     Workspace,
@@ -31,7 +31,8 @@ pub fn register(workspace: &mut Workspace) {
         |workspace, id, position, activate, window, cx| {
             window.spawn(cx, async move |cx| {
                 workspace.update_in(cx, |workspace, window, cx| {
-                    let view = cx.new(|cx| DiffTool::new(window, cx));
+                    let fs = workspace.app_state().fs.clone();
+                    let view = cx.new(|cx| DiffTool::new(fs, window, cx));
                     let panel = cx.new(|cx| ToolView::<DiffKind>::new(view, position, cx));
                     workspace.add_tool_panel(panel, id, position, activate, window, cx)
                 })?
@@ -41,17 +42,21 @@ pub fn register(workspace: &mut Workspace) {
 }
 
 struct DiffTool {
+    fs: Arc<dyn fs::Fs>,
     left: Entity<Editor>,
     right: Entity<Editor>,
     base: Entity<Buffer>,
     modified: Entity<Buffer>,
     diff: Entity<BufferDiff>,
     pending: Task<()>,
+    loads: [Task<()>; 2],
+    loading: [bool; 2],
+    error: Option<String>,
     _subscriptions: Vec<Subscription>,
     focus: FocusHandle,
 }
 impl DiffTool {
-    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(fs: Arc<dyn fs::Fs>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let base = cx.new(|cx| Buffer::local("", cx));
         let modified = cx.new(|cx| Buffer::local("", cx));
         let snapshot = modified.read(cx).text_snapshot();
@@ -60,6 +65,11 @@ impl DiffTool {
         // Both sides must remain ordinary editable buffers. Expanded inline deletion
         // excerpts are read-only and make an empty modified side impossible to edit.
         let right = cx.new(|cx| Editor::for_buffer(modified.clone(), None, window, cx));
+        for editor in [&left, &right] {
+            editor.update(cx, |editor, cx| {
+                editor.set_placeholder_text("Paste content or type here", window, cx);
+            });
+        }
         let subscriptions = [&base, &modified]
             .into_iter()
             .map(|buffer| {
@@ -71,12 +81,16 @@ impl DiffTool {
             })
             .collect();
         Self {
+            fs,
             left,
             right,
             base,
             modified,
             diff,
             pending: Task::ready(()),
+            loads: [Task::ready(()), Task::ready(())],
+            loading: [false; 2],
+            error: None,
             _subscriptions: subscriptions,
             focus: cx.focus_handle(),
         }
@@ -143,6 +157,41 @@ impl DiffTool {
         self.right
             .update(cx, |editor, cx| editor.set_text(left, window, cx));
     }
+
+    fn open_file(&mut self, side: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Open text to compare".into()),
+        });
+        let fs = self.fs.clone();
+        self.loading[side] = true;
+        self.error = None;
+        cx.notify();
+        self.loads[side] = cx.spawn_in(window, async move |this, cx| {
+            let result: anyhow::Result<Option<String>> = async {
+                let Some(path) = prompt.await??.and_then(|paths| paths.into_iter().next()) else {
+                    return Ok(None);
+                };
+                fs.load(&path).await.map(Some)
+            }
+            .await;
+            this.update_in(cx, |this, window, cx| {
+                this.loading[side] = false;
+                match result {
+                    Ok(Some(text)) => {
+                        let editor = if side == 0 { &this.left } else { &this.right };
+                        editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
+                    }
+                    Ok(None) => {}
+                    Err(error) => this.error = Some(format!("Cannot open text: {error:#}")),
+                }
+                cx.notify();
+            })
+            .log_err();
+        });
+    }
 }
 impl Focusable for DiffTool {
     fn focus_handle(&self, _: &App) -> FocusHandle {
@@ -155,18 +204,14 @@ impl Render for DiffTool {
             .size_full()
             .track_focus(&self.focus)
             .min_h_0()
-            .child(
-                h_flex()
-                    .h(px(32.))
-                    .px_3()
-                    .justify_between()
-                    .child(Label::new("Compare text").color(Color::Muted))
-                    .child(Button::new("swap-diff", "Swap Sides").on_click(cx.listener(
-                        |this, _, window, cx| {
-                            this.swap(window, cx);
-                        },
-                    ))),
-            )
+            .when_some(self.error.clone(), |this, error| {
+                this.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .child(Label::new(error).color(Color::Error)),
+                )
+            })
             .child(
                 h_flex()
                     .flex_1()
@@ -174,22 +219,52 @@ impl Render for DiffTool {
                     .gap(px(1.))
                     .bg(cx.theme().colors().border)
                     .children(
-                        [
-                            ("Original — type or paste text", self.left.clone()),
-                            ("Modified — changes highlighted", self.right.clone()),
-                        ]
-                        .map(|(title, editor)| {
-                            v_flex()
-                                .flex_1()
-                                .w_0()
-                                .min_w_0()
-                                .h_full()
-                                .bg(cx.theme().colors().editor_background)
-                                .child(div().px_3().py_1().child(
-                                    Label::new(title).size(LabelSize::Small).color(Color::Muted),
-                                ))
-                                .child(div().flex_1().min_h_0().child(editor))
-                        }),
+                        [("Left", self.left.clone()), ("Right", self.right.clone())]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(side, (title, editor))| {
+                                v_flex()
+                                    .flex_1()
+                                    .w_0()
+                                    .min_w_0()
+                                    .h_full()
+                                    .bg(cx.theme().colors().editor_background)
+                                    .child(
+                                        h_flex()
+                                            .h(px(32.))
+                                            .px_3()
+                                            .gap_1()
+                                            .child(
+                                                Label::new(title)
+                                                    .size(LabelSize::Small)
+                                                    .color(Color::Muted),
+                                            )
+                                            .child(div().flex_1())
+                                            .child(
+                                                Button::new(("open-diff-file", side), "Open…")
+                                                    .disabled(self.loading[side])
+                                                    .on_click(cx.listener(
+                                                        move |this, _, window, cx| {
+                                                            this.open_file(side, window, cx)
+                                                        },
+                                                    )),
+                                            )
+                                            .when(side == 1, |this| {
+                                                this.child(
+                                                    IconButton::new(
+                                                        "swap-diff",
+                                                        IconName::ArrowRightLeft,
+                                                    )
+                                                    .icon_size(IconSize::Small)
+                                                    .tooltip(Tooltip::text("Swap Sides"))
+                                                    .on_click(cx.listener(|this, _, window, cx| {
+                                                        this.swap(window, cx)
+                                                    })),
+                                                )
+                                            }),
+                                    )
+                                    .child(div().flex_1().min_h_0().child(editor))
+                            }),
                     ),
             )
     }
@@ -203,7 +278,8 @@ mod tests {
     #[gpui::test]
     fn test_fleet_diff_edit_empty_modified_side_and_swap(cx: &mut TestAppContext) {
         crate::editor_tests::init_test(cx, |_| {});
-        let (view, cx) = cx.add_window_view(DiffTool::new);
+        let fs = fs::FakeFs::new(cx.background_executor.clone());
+        let (view, cx) = cx.add_window_view(|window, cx| DiffTool::new(fs, window, cx));
         view.update_in(cx, |view, window, cx| {
             view.left
                 .update(cx, |editor, cx| editor.insert("alpha", window, cx));

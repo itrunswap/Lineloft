@@ -455,6 +455,10 @@ impl Inventory {
             .flat_map(|worktree| self.worktree_templates_from_settings(worktree))
             .collect::<Vec<_>>();
 
+        let native_launch = buffer
+            .as_ref()
+            .and_then(|buffer| crate::File::from_dyn(buffer.read(cx).file()))
+            .is_some_and(|file| file.worktree.read(cx).as_local().is_some());
         let task_source_kind = language.as_ref().map(|language| TaskSourceKind::Language {
             name: language.name().into(),
         });
@@ -477,10 +481,17 @@ impl Inventory {
             worktree_tasks.extend(discovered_tasks.await);
             if let Some(t) = language_tasks {
                 worktree_tasks.extend(t.await.into_iter().flat_map(|tasks| {
-                    tasks
-                        .0
-                        .into_iter()
-                        .filter_map(|task| Some((task_source_kind.clone()?, task)))
+                    tasks.0.into_iter().filter_map(|task| {
+                        let source = task_source_kind.clone()?;
+                        Some((
+                            source.clone(),
+                            if native_launch {
+                                crate::java_launch::native_template(&source, task)
+                            } else {
+                                task
+                            },
+                        ))
+                    })
                 }));
             }
             worktree_tasks.extend(global_tasks);
@@ -506,6 +517,10 @@ impl Inventory {
             name: language.name().into(),
         });
         let buffer = location.map(|location| location.buffer.clone());
+        let native_launch = buffer
+            .as_ref()
+            .and_then(|buffer| crate::File::from_dyn(buffer.read(cx).file()))
+            .is_some_and(|file| file.worktree.read(cx).as_local().is_some());
 
         let worktrees_with_zed_tasks: HashSet<WorktreeId> = self
             .templates_from_settings
@@ -600,10 +615,17 @@ impl Inventory {
         cx.background_spawn(async move {
             let language_tasks = if let Some(task) = associated_tasks {
                 task.await.map(|templates| {
-                    templates
-                        .0
-                        .into_iter()
-                        .flat_map(|task| Some((task_source_kind.clone()?, task)))
+                    templates.0.into_iter().filter_map(|task| {
+                        let source = task_source_kind.clone()?;
+                        Some((
+                            source.clone(),
+                            if native_launch {
+                                crate::java_launch::native_template(&source, task)
+                            } else {
+                                task
+                            },
+                        ))
+                    })
                 })
             } else {
                 None

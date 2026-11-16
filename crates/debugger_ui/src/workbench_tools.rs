@@ -1,6 +1,12 @@
 use crate::{
     debugger_panel::DebugPanel,
-    session::{DebugSession, running::console::Console},
+    session::{
+        DebugSession,
+        running::{
+            console::Console, memory_view::MemoryView, stack_frame_list::StackFrameList,
+            variable_list::VariableList,
+        },
+    },
 };
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window};
 use ui::{ContextMenu, PopoverMenu, Tooltip, prelude::*};
@@ -8,7 +14,7 @@ use util::ResultExt;
 use workspace::{
     Workspace,
     dock::DockPosition,
-    workbench_tools::{ToolView, ToolViewKind},
+    workbench_tools::{ToolView, ToolViewKind, tool_empty_state},
 };
 
 struct DebugKind;
@@ -39,10 +45,19 @@ fn register_kind<K: ToolViewKind>(workspace: &mut Workspace, label: &'static str
         move |workspace, id, position, activate, window, cx| {
             window.spawn(cx, async move |cx| {
                 workspace.update_in(cx, |workspace, window, cx| {
-                    let backend = workspace
-                        .panel::<DebugPanel>(cx)
-                        .ok_or_else(|| anyhow::anyhow!("Debugger is not ready"))?;
-                    let view = cx.new(|cx| DebugTool::new(backend, console, cx));
+                    let handle = workspace.weak_handle();
+                    let view = cx.new(|cx| DebugTool::new(handle.clone(), console, cx));
+                    let weak_view = view.downgrade();
+                    window.defer(cx, move |_, cx| {
+                        if let (Some(view), Some(workspace)) =
+                            (weak_view.upgrade(), handle.upgrade())
+                        {
+                            view.update(cx, |view, cx| {
+                                view.workspace_subscription =
+                                    Some(cx.observe(&workspace, |_, _, cx| cx.notify()));
+                            });
+                        }
+                    });
                     let panel = cx.new(|cx| ToolView::<K>::new(view, position, cx));
                     workspace.add_tool_panel(panel, id, position, activate, window, cx)
                 })?
@@ -52,24 +67,31 @@ fn register_kind<K: ToolViewKind>(workspace: &mut Workspace, label: &'static str
 }
 
 struct DebugTool {
-    backend: Entity<DebugPanel>,
+    workspace: WeakEntity<Workspace>,
+    backend: Option<Entity<DebugPanel>>,
     selected: Option<Entity<DebugSession>>,
     console_only: bool,
     console: Option<(Entity<DebugSession>, Entity<Console>)>,
+    frames: Option<Entity<StackFrameList>>,
+    variables: Option<Entity<VariableList>>,
     focus: FocusHandle,
-    _backend_subscription: Subscription,
+    backend_subscription: Option<Subscription>,
+    workspace_subscription: Option<Subscription>,
     session_subscription: Option<Subscription>,
 }
 impl DebugTool {
-    fn new(backend: Entity<DebugPanel>, console_only: bool, cx: &mut Context<Self>) -> Self {
-        let subscription = cx.observe(&backend, |_, _, cx| cx.notify());
+    fn new(workspace: WeakEntity<Workspace>, console_only: bool, cx: &mut Context<Self>) -> Self {
         Self {
-            backend,
+            workspace,
+            backend: None,
             selected: None,
             console_only,
             console: None,
+            frames: None,
+            variables: None,
             focus: cx.focus_handle(),
-            _backend_subscription: subscription,
+            backend_subscription: None,
+            workspace_subscription: None,
             session_subscription: None,
         }
     }
@@ -81,34 +103,70 @@ impl Focusable for DebugTool {
 }
 impl Render for DebugTool {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.selected.is_none() {
-            self.selected = self.backend.read(cx).active_session();
+        if self.backend.is_none() {
+            self.backend = self
+                .workspace
+                .upgrade()
+                .and_then(|workspace| workspace.read(cx).panel::<DebugPanel>(cx));
+            if let Some(backend) = &self.backend {
+                self.backend_subscription = Some(cx.observe(backend, |_, _, cx| cx.notify()));
+            }
+        }
+        let sessions = self
+            .backend
+            .as_ref()
+            .map(|backend| {
+                backend
+                    .read(cx)
+                    .sessions_with_children
+                    .iter()
+                    .flat_map(|(parent, children)| {
+                        std::iter::once(parent.clone())
+                            .chain(children.iter().filter_map(WeakEntity::upgrade))
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if self
+            .selected
+            .as_ref()
+            .is_none_or(|selected| !sessions.contains(selected))
+        {
+            self.selected = self
+                .backend
+                .as_ref()
+                .and_then(|backend| backend.read(cx).active_session())
+                .filter(|session| sessions.contains(session));
+            self.console = None;
+            self.frames = None;
+            self.variables = None;
+            self.session_subscription = None;
         }
         let mut root = v_flex().size_full().min_h_0().track_focus(&self.focus);
         let Some(selected) = self.selected.clone() else {
             return root
-                .justify_center()
-                .items_center()
-                .gap_3()
-                .child(
-                    Icon::new(if self.console_only {
+                .child(tool_empty_state(
+                    if self.console_only {
                         IconName::TerminalAlt
                     } else {
                         IconName::Debug
-                    })
-                    .size(IconSize::XLarge),
-                )
-                .child(Label::new(if self.console_only {
-                    "Debugger Console"
-                } else {
-                    "Debug"
-                }))
-                .child(Label::new("Start or attach to a debug session").color(Color::Muted))
-                .child(
-                    Button::new("configure-debug", "Run & Debug…").on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::Start), cx);
-                    }),
-                )
+                    },
+                    if self.console_only {
+                        "Debugger Console"
+                    } else {
+                        "Debug"
+                    },
+                    "Create new or run existing configuration to debug your code",
+                    Some(
+                        h_flex()
+                            .child(Button::new("configure-debug", "Run & Debug…").on_click(
+                                |_, window, cx| {
+                                    window.dispatch_action(Box::new(crate::Start), cx);
+                                },
+                            ))
+                            .into_any_element(),
+                    ),
+                ))
                 .into_any_element();
         };
         let state = selected.read(cx).running_state().clone();
@@ -117,27 +175,53 @@ impl Render for DebugTool {
             .as_ref()
             .is_none_or(|(session, _)| session != &selected)
         {
-            let running = state.read(cx);
-            let session = running.session().clone();
-            let stack = running.stack_frame_list().clone();
-            let variables = running.variable_list().clone();
+            let session = state.read(cx).session().clone();
+            let stack = if self.console_only {
+                state.read(cx).stack_frame_list().clone()
+            } else {
+                cx.new(|cx| {
+                    StackFrameList::new(
+                        self.workspace.clone(),
+                        session.clone(),
+                        state.downgrade(),
+                        window,
+                        cx,
+                    )
+                })
+            };
+            let variables = if self.console_only {
+                state.read(cx).variable_list().clone()
+            } else {
+                let memory = cx.new(|cx| {
+                    MemoryView::new(
+                        session.clone(),
+                        self.workspace.clone(),
+                        stack.downgrade(),
+                        window,
+                        cx,
+                    )
+                });
+                cx.new(|cx| {
+                    VariableList::new(
+                        session.clone(),
+                        stack.clone(),
+                        memory,
+                        state.downgrade(),
+                        window,
+                        cx,
+                    )
+                })
+            };
             self.session_subscription = Some(cx.observe(&session, |_, _, cx| cx.notify()));
-            let console = cx.new(|cx| Console::new(session, stack, variables, window, cx));
+            let console =
+                cx.new(|cx| Console::new(session, stack.clone(), variables.clone(), window, cx));
+            self.frames = Some(stack);
+            self.variables = Some(variables);
             self.console = Some((selected.clone(), console));
         }
         let label = selected
             .update(cx, |session, cx| session.label(cx))
             .unwrap_or_else(|| "Debug session".into());
-        let sessions = self
-            .backend
-            .read(cx)
-            .sessions_with_children
-            .iter()
-            .flat_map(|(parent, children)| {
-                std::iter::once(parent.clone())
-                    .chain(children.iter().filter_map(WeakEntity::upgrade))
-            })
-            .collect::<Vec<_>>();
         let tool: WeakEntity<Self> = cx.weak_entity();
         let mut controls = h_flex().h(px(32.)).px_2().gap_1().child(
             PopoverMenu::new("debug-tool-sessions")
@@ -207,14 +291,130 @@ impl Render for DebugTool {
         root = root.child(controls);
         if self.console_only {
             root = root.child(
+                div().px_2().py_1().child(
+                    Label::new("Evaluate expressions · Program logs are in Debug → Console")
+                        .size(LabelSize::Small)
+                        .color(Color::Muted),
+                ),
+            );
+            root = root.child(
                 div()
                     .flex_1()
                     .min_h_0()
                     .children(self.console.as_ref().map(|(_, console)| console.clone())),
             );
         } else {
-            root = root.child(div().flex_1().min_h_0().child(state));
+            let stopped = state.read(cx).thread_status(cx)
+                == Some(project::debugger::session::ThreadStatus::Stopped);
+            if let Some(variables) = &self.variables {
+                variables.update(cx, |variables, cx| variables.disabled(!stopped, cx));
+            }
+            root = root.child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .w_0()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .child(Label::new("Frames").color(Color::Muted)),
+                            )
+                            .child(div().flex_1().min_h_0().children(self.frames.clone())),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .w_0()
+                            .min_w_0()
+                            .min_h_0()
+                            .border_l_1()
+                            .border_color(cx.theme().colors().border)
+                            .child(
+                                div()
+                                    .px_3()
+                                    .py_1()
+                                    .child(Label::new("Variables").color(Color::Muted)),
+                            )
+                            .child(div().flex_1().min_h_0().children(self.variables.clone())),
+                    ),
+            );
         }
         root.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{init_test, init_test_workspace, start_debug_session};
+    use gpui::{TestAppContext, VisualTestContext};
+    use project::{FakeFs, Project};
+
+    #[gpui::test]
+    async fn test_fleet_debug_tools_share_session_but_not_views(cx: &mut TestAppContext) {
+        init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(
+            util::path!("/project"),
+            serde_json::json!({"main.rs": "fn main() {}"}),
+        )
+        .await;
+        let project = Project::test(fs, [util::path!("/project").as_ref()], cx).await;
+        let window = init_test_workspace(&project, cx).await;
+        let cx = &mut VisualTestContext::from_window(*window, cx);
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let views = cx.update(|_, cx| {
+            [false, false, true]
+                .map(|console| cx.new(|cx| DebugTool::new(workspace.downgrade(), console, cx)))
+        });
+        for view in &views {
+            view.update_in(cx, |tool, window, cx| {
+                tool.render(window, cx).into_any_element();
+                assert!(tool.selected.is_none());
+            });
+        }
+        let _session = start_debug_session(&window, cx, |_| {}).unwrap();
+        for view in &views {
+            view.update_in(cx, |tool, window, cx| {
+                tool.render(window, cx).into_any_element();
+            });
+        }
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let first = views[0].read(cx);
+            for view in &views[1..] {
+                let other = view.read(cx);
+                assert_eq!(first.selected, other.selected);
+                assert_ne!(first.frames, other.frames);
+                assert_ne!(first.variables, other.variables);
+                assert_ne!(
+                    first.console.as_ref().unwrap().1,
+                    other.console.as_ref().unwrap().1
+                );
+            }
+            let backend = first.backend.clone().unwrap();
+            assert_eq!(backend.read(cx).sessions_with_children.len(), 1);
+            backend.update(cx, |backend, cx| {
+                backend.sessions_with_children.clear();
+                cx.notify();
+            });
+        });
+        for view in &views {
+            view.update_in(cx, |tool, window, cx| {
+                tool.render(window, cx).into_any_element();
+                assert!(tool.selected.is_none());
+                assert!(tool.console.is_none());
+                assert!(tool.frames.is_none());
+            });
+        }
     }
 }

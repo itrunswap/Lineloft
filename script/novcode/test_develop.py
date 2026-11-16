@@ -165,6 +165,7 @@ class LicenseTests(unittest.TestCase):
             root = Path(directory)
             for relative in ["assets/themes/LICENSES", "assets/icons/LICENSES",
                              "assets/fonts/ibm-plex-sans/license.txt", "assets/fonts/lilex/OFL.txt",
+                             "assets/fonts/jetbrains-mono/OFL.txt", "assets/fonts/inter/OFL.txt",
                              "Cargo.lock", "crates/assets/src/assets.rs"]:
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)

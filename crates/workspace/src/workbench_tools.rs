@@ -153,6 +153,34 @@ pub trait ToolViewKind: 'static {
     const ICON: IconName;
 }
 
+pub fn tool_empty_state(
+    icon: IconName,
+    title: impl Into<SharedString>,
+    description: impl Into<SharedString>,
+    actions: Option<AnyElement>,
+) -> ui::Div {
+    v_flex()
+        .size_full()
+        .min_w_0()
+        .justify_center()
+        .items_center()
+        .p_6()
+        .child(
+            v_flex()
+                .w_full()
+                .max_w(px(252.))
+                .gap_2()
+                .child(Icon::new(icon).size(IconSize::Custom(rems_from_px(24_f32))))
+                .child(Label::new(title).weight(gpui::FontWeight::SEMIBOLD))
+                .child(
+                    Label::new(description)
+                        .size(LabelSize::Small)
+                        .color(Color::Muted),
+                )
+                .children(actions),
+        )
+}
+
 pub struct ToolView<K: ToolViewKind> {
     view: gpui::AnyView,
     view_focus: gpui::FocusHandle,
@@ -464,13 +492,32 @@ impl Workspace {
                 return;
             }
         }
+        self.reveal_tool(panel_id, true, window, cx);
+    }
+
+    pub fn reveal_tool(
+        &mut self,
+        panel_id: EntityId,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(panel) = self
+            .all_docks()
+            .iter()
+            .find_map(|dock| dock.read(cx).panel_for_id(panel_id).cloned())
+        else {
+            return;
+        };
         let position = panel.position(window, cx);
         let dock = self.dock_at_position(position);
         dock.update(cx, |dock, cx| {
             if let Some(index) = dock.panel_index_for_id(panel_id) {
                 dock.activate_panel(index, window, cx);
                 dock.set_open(true, window, cx);
-                panel.activation_focus_handle(cx).focus(window, cx);
+                if focus {
+                    panel.activation_focus_handle(cx).focus(window, cx);
+                }
             }
         });
         self.dismiss_zoomed_items_to_reveal(Some(position), window, cx);

@@ -269,6 +269,8 @@ pub struct DebugScenario {
     /// A task to run prior to spawning the debuggee.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build: Option<BuildTaskDefinition>,
+    #[serde(default, skip_serializing_if = "crate::BeforeLaunch::is_automatic")]
+    pub before_launch: crate::BeforeLaunch,
     /// The main arguments to be sent to the debug adapter
     #[serde(default, flatten)]
     pub config: serde_json::Value,

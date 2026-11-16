@@ -5,10 +5,10 @@ use crate::session::running::breakpoint_list::BreakpointList;
 
 use crate::{
     ClearAllBreakpoints, Continue, ContinueThread, CopyDebugAdapterArguments, Detach,
-    FocusBreakpointList, FocusConsole, FocusFrames, FocusLoadedSources, FocusModules,
-    FocusTerminal, FocusVariables, NewProcessModal, NewProcessMode, Pause, RerunSession, StepInto,
-    StepOut, StepOver, Stop, ToggleExpandItem, ToggleSessionPicker, ToggleThreadPicker,
-    persistence, spawn_task_or_modal,
+    FocusBreakpointList, FocusConsole, FocusEvaluate, FocusFrames, FocusLoadedSources,
+    FocusModules, FocusTerminal, FocusVariables, NewProcessModal, NewProcessMode, Pause,
+    RerunSession, StepInto, StepOut, StepOver, Stop, ToggleExpandItem, ToggleSessionPicker,
+    ToggleThreadPicker, persistence, spawn_task_or_modal,
 };
 use anyhow::{Context as _, Result, anyhow};
 use collections::IndexMap;
@@ -249,7 +249,10 @@ impl DebugPanel {
                 let definition = debug_session
                     .update_in(cx, |debug_session, window, cx| {
                         debug_session.running_state().update(cx, |running, cx| {
-                            if scenario.build.is_some() {
+                            if scenario.build.is_some()
+                                || scenario.adapter.as_ref() == "Java"
+                                || !scenario.before_launch.is_automatic()
+                            {
                                 running.scenario = Some(scenario.clone());
                                 running.scenario_context = Some(DebugScenarioContext {
                                     active_buffer: active_buffer
@@ -1674,6 +1677,15 @@ impl Render for DebugPanel {
             })
             .on_action({
                 let this = this.clone();
+                move |_: &FocusEvaluate, window, cx| {
+                    this.update(cx, |this, cx| {
+                        this.activate_item(DebuggerPaneItem::Evaluate, window, cx);
+                    })
+                    .log_err();
+                }
+            })
+            .on_action({
+                let this = this.clone();
                 move |_: &FocusBreakpointList, window, cx| {
                     this.update(cx, |this, cx| {
                         this.activate_item(DebuggerPaneItem::BreakpointList, window, cx);
@@ -1712,7 +1724,7 @@ impl Render for DebugPanel {
                 let this = this.clone();
                 move |_: &FocusTerminal, window, cx| {
                     this.update(cx, |this, cx| {
-                        this.activate_item(DebuggerPaneItem::Terminal, window, cx);
+                        this.activate_item(DebuggerPaneItem::Console, window, cx);
                     })
                     .ok();
                 }

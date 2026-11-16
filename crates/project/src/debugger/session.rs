@@ -687,6 +687,17 @@ type IsEnabled = bool;
 
 #[derive(Copy, Clone, Default, Debug, PartialEq, PartialOrd, Eq, Ord)]
 pub struct OutputToken(pub usize);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputSource {
+    Adapter,
+    Evaluation,
+}
+
+struct SessionOutput {
+    event: dap::OutputEvent,
+    source: OutputSource,
+}
 /// Represents a current state of a single debug adapter and provides ways to mutate it.
 pub struct Session {
     pub state: SessionState,
@@ -700,7 +711,8 @@ pub struct Session {
     child_session_ids: HashSet<SessionId>,
     parent_session: Option<Entity<Session>>,
     output_token: OutputToken,
-    output: VecDeque<dap::OutputEvent>,
+    output: VecDeque<SessionOutput>,
+    output_bytes: usize,
     watchers: HashMap<SharedString, Watcher>,
     is_session_terminated: bool,
     requests: TypeIdHashMap<HashMap<RequestSlot, Shared<Task<Option<()>>>>>,
@@ -875,6 +887,7 @@ impl Session {
                 watchers: HashMap::default(),
                 output_token: OutputToken(0),
                 output: VecDeque::with_capacity(MAX_TRACKED_OUTPUT_EVENTS),
+                output_bytes: 0,
                 requests: Default::default(),
                 background_tasks: Vec::default(),
                 restart_task: None,
@@ -1373,17 +1386,16 @@ impl Session {
     pub fn output(
         &self,
         since: OutputToken,
+        source: OutputSource,
     ) -> (impl Iterator<Item = &dap::OutputEvent>, OutputToken) {
-        if self.output_token.0 == 0 {
-            return (self.output.range(0..0), OutputToken(0));
-        };
-
         let events_since = self.output_token.0.checked_sub(since.0).unwrap_or(0);
 
         let clamped_events_since = events_since.clamp(0, self.output.len());
         (
             self.output
-                .range(self.output.len() - clamped_events_since..),
+                .range(self.output.len() - clamped_events_since..)
+                .filter(move |output| output.source == source)
+                .map(|output| &output.event),
             self.output_token,
         )
     }
@@ -1805,10 +1817,29 @@ impl Session {
     }
 
     fn push_output(&mut self, event: OutputEvent) {
-        if self.output.len() == MAX_TRACKED_OUTPUT_EVENTS {
-            self.output.pop_front();
+        self.push_output_from(event, OutputSource::Adapter);
+    }
+
+    fn push_output_from(&mut self, mut event: OutputEvent, source: OutputSource) {
+        const MAX_EVENT_BYTES: usize = 1024 * 1024;
+        const MAX_OUTPUT_BYTES: usize = 4 * MAX_EVENT_BYTES;
+        if event.output.len() > MAX_EVENT_BYTES {
+            let mut start = event.output.len() - MAX_EVENT_BYTES;
+            while !event.output.is_char_boundary(start) {
+                start += 1;
+            }
+            event.output.drain(..start);
         }
-        self.output.push_back(event);
+        while self.output.len() >= MAX_TRACKED_OUTPUT_EVENTS
+            || self.output_bytes + event.output.len() > MAX_OUTPUT_BYTES
+        {
+            let Some(output) = self.output.pop_front() else {
+                break;
+            };
+            self.output_bytes -= output.event.output.len();
+        }
+        self.output_bytes += event.output.len();
+        self.output.push_back(SessionOutput { event, source });
         self.output_token.0 += 1;
     }
 
@@ -2920,7 +2951,8 @@ impl Session {
             data: None,
             location_reference: None,
         };
-        self.push_output(event);
+        self.push_output_from(event, OutputSource::Evaluation);
+        cx.notify();
         let request = self.state.request_dap(EvaluateCommand {
             expression,
             context,
@@ -2947,7 +2979,7 @@ impl Session {
                             data: None,
                             location_reference: None,
                         };
-                        this.push_output(event);
+                        this.push_output_from(event, OutputSource::Evaluation);
                     }
                     Err(e) => {
                         let event = dap::OutputEvent {
@@ -2961,7 +2993,7 @@ impl Session {
                             data: None,
                             location_reference: None,
                         };
-                        this.push_output(event);
+                        this.push_output_from(event, OutputSource::Evaluation);
                     }
                 };
                 cx.notify();

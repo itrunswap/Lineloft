@@ -10251,11 +10251,20 @@ impl Render for Workspace {
                                             workspace.previous_dock_drag_coordinates =
                                                 Some(e.event.position);
 
+                                            let fleet_offset =
+                                                if settings::ActiveWorkbenchUi::is_fleet(cx) {
+                                                    workbench_layout::WorkbenchTokens::fleet(cx)
+                                                        .gutter
+                                                        / 2.
+                                                } else {
+                                                    Pixels::ZERO
+                                                };
                                             match e.drag(cx).0 {
                                                 DockPosition::Left => {
                                                     workspace.resize_left_dock(
                                                         e.event.position.x
-                                                            - workspace.bounds.left(),
+                                                            - workspace.bounds.left()
+                                                            - fleet_offset,
                                                         window,
                                                         cx,
                                                     );
@@ -10263,7 +10272,8 @@ impl Render for Workspace {
                                                 DockPosition::Right => {
                                                     workspace.resize_right_dock(
                                                         workspace.bounds.right()
-                                                            - e.event.position.x,
+                                                            - e.event.position.x
+                                                            - fleet_offset,
                                                         window,
                                                         cx,
                                                     );
@@ -10271,7 +10281,8 @@ impl Render for Workspace {
                                                 DockPosition::Bottom => {
                                                     workspace.resize_bottom_dock(
                                                         workspace.bounds.bottom()
-                                                            - e.event.position.y,
+                                                            - e.event.position.y
+                                                            - fleet_offset,
                                                         window,
                                                         cx,
                                                     );
@@ -17344,7 +17355,7 @@ mod tests {
         cx.simulate_resize(gpui::size(px(1000.), px(800.)));
         cx.run_until_parked();
         let initial = cx.debug_bounds("fleet-tool-group-Left-0").unwrap();
-        let start = gpui::point(initial.center().x, initial.bottom());
+        let start = gpui::point(initial.center().x, initial.bottom() + px(4.));
         let end = start + gpui::point(px(0.), px(80.));
         cx.simulate_mouse_move(start, None, gpui::Modifiers::none());
         cx.simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::none());
@@ -17353,7 +17364,7 @@ mod tests {
         cx.run_until_parked();
         let resized = cx.debug_bounds("fleet-tool-group-Left-0").unwrap();
         assert!(
-            (resized.bottom() - end.y).abs() <= px(1.),
+            (resized.bottom() + px(4.) - end.y).abs() <= px(1.),
             "The tool group divider must follow the pointer without losing drag distance"
         );
         workspace.update_in(cx, |workspace, window, cx| {
@@ -17582,6 +17593,66 @@ mod tests {
                 "first"
             );
         });
+    }
+
+    #[gpui::test]
+    async fn test_fleet_region_dividers_are_centered_in_the_gutter(cx: &mut gpui::TestAppContext) {
+        init_test(cx);
+        let project = Project::test(FakeFs::new(cx.executor()), [], cx).await;
+        let (multi_workspace, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace = multi_workspace.read_with(cx, |multi, _| multi.workspace().clone());
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            })
+        });
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.finish_dock_restoration(window, cx);
+            for dock in workspace.all_docks() {
+                dock.update(cx, |dock, cx| {
+                    dock.set_open(true, window, cx);
+                    dock.finish_fleet_transition();
+                });
+            }
+        });
+        cx.run_until_parked();
+        for (position, panel, line, handle) in [
+            (
+                DockPosition::Left,
+                "fleet-tool-group-Left-0",
+                "fleet-region-divider-Left",
+                "fleet-region-resize-Left",
+            ),
+            (
+                DockPosition::Right,
+                "fleet-tool-group-Right-0",
+                "fleet-region-divider-Right",
+                "fleet-region-resize-Right",
+            ),
+            (
+                DockPosition::Bottom,
+                "fleet-tool-group-Bottom-0",
+                "fleet-region-divider-Bottom",
+                "fleet-region-resize-Bottom",
+            ),
+        ] {
+            let panel = cx.debug_bounds(panel).unwrap();
+            let line = cx.debug_bounds(line).unwrap();
+            let handle = cx.debug_bounds(handle).unwrap();
+            let distance = match position {
+                DockPosition::Left => line.center().x - panel.right(),
+                DockPosition::Right => panel.left() - line.center().x,
+                DockPosition::Bottom => panel.top() - line.center().y,
+            };
+            assert_eq!(
+                distance,
+                px(4.),
+                "The divider must bisect the 8px gap: {position:?}"
+            );
+            assert_eq!(line.center(), handle.center());
+        }
     }
 
     #[gpui::test]

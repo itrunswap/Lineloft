@@ -253,6 +253,8 @@ def generate_licenses(arguments, environment):
         ("Themes", "assets/themes/LICENSES"), ("Icons", "assets/icons/LICENSES"),
         ("IBM Plex Sans", "assets/fonts/ibm-plex-sans/license.txt"),
         ("Lilex", "assets/fonts/lilex/OFL.txt"),
+        ("JetBrains Mono", "assets/fonts/jetbrains-mono/OFL.txt"),
+        ("Inter", "assets/fonts/inter/OFL.txt"),
     ]:
         sections.extend([f"## {title}\n", (root / relative).read_text(encoding="utf-8")])
     features = getattr(arguments, "features", "")

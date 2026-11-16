@@ -205,7 +205,7 @@ async fn load_manifest(fs: &Arc<dyn Fs>, path: &Path) -> Result<String> {
     fs.load(path).await
 }
 
-fn maven_modules(text: &str) -> Result<Vec<String>> {
+pub(crate) fn maven_modules(text: &str) -> Result<Vec<String>> {
     let mut reader = Reader::from_str(text);
     let mut elements = Vec::new();
     let mut modules = Vec::new();

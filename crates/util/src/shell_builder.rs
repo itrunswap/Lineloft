@@ -87,7 +87,7 @@ impl ShellBuilder {
         task_args: &[String],
     ) -> (String, Vec<String>) {
         if let Some(task_command) = task_command {
-            let task_command = if !task_args.is_empty() {
+            let task_command = if !task_args.is_empty() || !self.substitute_variables {
                 match self.kind.try_quote_prefix_aware(&task_command) {
                     Some(task_command) => task_command.into_owned(),
                     None => task_command,

@@ -32,6 +32,7 @@ impl VsCodeDebugTaskDefinition {
             }
         }
         let definition = DebugScenario {
+            before_launch: Default::default(),
             label: label.into(),
             build: None,
             adapter: adapter.into(),
@@ -133,6 +134,7 @@ mod tests {
         pretty_assertions::assert_eq!(
             zed,
             DebugTaskFile(vec![DebugScenario {
+                before_launch: Default::default(),
                 label: "Debug my JS app".into(),
                 adapter: "JavaScript".into(),
                 config: json!({
@@ -180,6 +182,7 @@ mod tests {
         pretty_assertions::assert_eq!(
             zed,
             DebugTaskFile(vec![DebugScenario {
+                before_launch: Default::default(),
                 label: "Attach to Process".into(),
                 adapter: "CodeLLDB".into(),
                 config: json!({

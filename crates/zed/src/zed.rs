@@ -833,6 +833,7 @@ fn initialize_panels(window: &mut Window, cx: &mut Context<Workspace>) -> Task<a
                 debugger_ui::register_workbench_tools(workspace);
                 editor::diff_tool::register(workspace);
                 markdown_preview::workbench_tool::register(workspace);
+                web_preview::register(workspace);
                 terminal_view::docker_tool::register(workspace);
                 workbench_solution::register(workspace);
                 workspace.register_tool_factory(

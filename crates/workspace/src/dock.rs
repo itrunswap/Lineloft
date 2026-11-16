@@ -859,7 +859,9 @@ impl Dock {
                             }
                         }
                         PanelEvent::Close => {
-                            if this
+                            if settings::ActiveWorkbenchUi::is_fleet(cx) {
+                                this.close_tool(panel.entity_id(), window, cx);
+                            } else if this
                                 .visible_panel()
                                 .is_some_and(|p| p.panel_id() == Entity::entity_id(panel))
                             {
@@ -1826,8 +1828,11 @@ impl Dock {
         }
         let position = self.position;
         let pressed = self.fleet_resize_pressed;
+        let gutter = crate::workbench_layout::WorkbenchTokens::fleet(cx).gutter;
+        let line_offset = (gutter - px(1.)) / 2.;
         let resize = div()
             .id("fleet-region-resize")
+            .debug_selector(move || format!("fleet-region-resize-{}", position.label()).into())
             .group("fleet-resize-handle")
             .on_drag(DraggedDock(position), |dock, _, _, cx| {
                 cx.stop_propagation();
@@ -1869,6 +1874,9 @@ impl Dock {
             )
             .child(
                 div()
+                    .debug_selector(move || {
+                        format!("fleet-region-divider-{}", position.label()).into()
+                    })
                     .absolute()
                     .bg(if pressed {
                         cx.theme().colors().border_focused
@@ -1887,31 +1895,31 @@ impl Dock {
                     })
                     .map(|this| match position {
                         DockPosition::Left | DockPosition::Right => {
-                            this.left(px(3.)).top_0().w(px(1.)).h_full()
+                            this.left(line_offset).top_0().w(px(1.)).h_full()
                         }
-                        DockPosition::Bottom => this.top(px(3.)).left_0().h(px(1.)).w_full(),
+                        DockPosition::Bottom => this.top(line_offset).left_0().h(px(1.)).w_full(),
                     }),
             )
             .absolute()
             .occlude()
             .map(|this| match position {
                 DockPosition::Left => this
-                    .right(-px(4.))
+                    .right(-gutter)
                     .top_0()
                     .h_full()
-                    .w(px(8.))
+                    .w(gutter)
                     .cursor_col_resize(),
                 DockPosition::Right => this
-                    .left(-px(4.))
+                    .left(-gutter)
                     .top_0()
                     .h_full()
-                    .w(px(8.))
+                    .w(gutter)
                     .cursor_col_resize(),
                 DockPosition::Bottom => this
-                    .top(-px(4.))
+                    .top(-gutter)
                     .left_0()
                     .w_full()
-                    .h(px(8.))
+                    .h(gutter)
                     .cursor_row_resize(),
             });
 
@@ -1920,7 +1928,17 @@ impl Dock {
             .bg(cx.theme().colors().panel_background)
             .on_action(cx.listener(|dock, _: &crate::CloseActiveItem, window, cx| {
                 if let Some(panel) = dock.active_panel() {
-                    dock.close_tool(panel.panel_id(), window, cx);
+                    if let Some(pane) = panel.pane(cx)
+                        && let Some(item) = pane.read(cx).active_item()
+                    {
+                        let id = item.item_id();
+                        pane.update(cx, |pane, cx| {
+                            pane.close_item_by_id(id, crate::SaveIntent::Close, window, cx)
+                        })
+                        .detach_and_log_err(cx);
+                    } else {
+                        dock.close_tool(panel.panel_id(), window, cx);
+                    }
                 }
             }))
             .focus_follows_mouse(WorkspaceSettings::get_global(cx).focus_follows_mouse, cx)
@@ -1969,6 +1987,7 @@ impl Dock {
         let entry = &self.panel_entries[panel_index];
         let panel = entry.panel.clone();
         let selected_panel = entry.fleet_selected;
+        let active_pane = panel.pane(cx);
         let tabs = panes
             .into_iter()
             .flat_map(|pane| {
@@ -1983,7 +2002,9 @@ impl Dock {
                             item.item_id(),
                             item.tab_content_text(0, cx),
                             pane.read(cx).is_tab_pinned(index),
-                            selected_panel && pane.read(cx).active_item_index() == index,
+                            selected_panel
+                                && active_pane.as_ref() == Some(&pane)
+                                && pane.read(cx).active_item_index() == index,
                         )
                     })
                     .collect::<Vec<_>>();

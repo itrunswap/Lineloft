@@ -298,7 +298,11 @@ impl ResolvedProjectEnvironment {
             _ => None,
         };
         if let Some(replacement) = replacement {
-            task.command = Some(quote_path_for_task(&replacement, &task.shell, true)?);
+            task.command = Some(if task.literal_args {
+                replacement.to_string_lossy().into_owned()
+            } else {
+                quote_path_for_task(&replacement, &task.shell, true)?
+            });
         }
         if matches!(
             command_name.as_str(),
@@ -314,7 +318,11 @@ impl ResolvedProjectEnvironment {
                 0..0,
                 [
                     "--settings".into(),
-                    quote_path_for_task(&settings, &task.shell, false)?,
+                    if task.literal_args {
+                        settings.to_string_lossy().into_owned()
+                    } else {
+                        quote_path_for_task(&settings, &task.shell, false)?
+                    },
                 ],
             );
         }

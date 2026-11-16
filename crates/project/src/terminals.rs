@@ -239,6 +239,7 @@ impl Project {
                         let to_run =
                             (!activation_script.is_empty()).then(|| format_to_run(&spawn_task));
                         env.extend(spawn_task.env);
+                        terminal::apply_run_color_env(&mut env, settings.run_force_color);
                         match remote_client {
                             Some(remote_client) => match activation_script.clone() {
                                 activation_script if !activation_script.is_empty() => {

@@ -102,6 +102,7 @@ impl DapLocator for CargoLocator {
             Value::Null
         };
         Some(DebugScenario {
+            before_launch: Default::default(),
             adapter: adapter.0.clone(),
             label: resolved_label.to_string().into(),
             build: Some(BuildTaskDefinition::Template {

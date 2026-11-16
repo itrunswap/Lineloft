@@ -99,8 +99,10 @@ actions!(
         ToggleIgnoreBreakpoints,
         /// Clears all breakpoints in the project.
         ClearAllBreakpoints,
-        /// Focuses on the debugger console panel.
+        /// Focuses on the program output console.
         FocusConsole,
+        /// Focuses on expression evaluation in the selected stack frame.
+        FocusEvaluate,
         /// Focuses on the variables panel.
         FocusVariables,
         /// Focuses on the breakpoint list panel.
@@ -438,6 +440,11 @@ pub fn init(cx: &mut App) {
                                                 )
                                                 .detach();
                                         });
+                                        state.activate_item(
+                                            crate::persistence::DebuggerPaneItem::Evaluate,
+                                            window,
+                                            cx,
+                                        );
                                     });
                                 });
 

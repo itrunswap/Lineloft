@@ -378,10 +378,25 @@ async fn test_handle_successful_run_in_terminal_reverse_request(
                 running
                     .read(cx)
                     .pane_items_status(cx)
-                    .get(&DebuggerPaneItem::Terminal),
+                    .get(&DebuggerPaneItem::Console),
                 Some(&true)
             );
             assert!(running.read(cx).debug_terminal.read(cx).terminal.is_some());
+            assert_eq!(
+                running
+                    .read(cx)
+                    .serialized_layout(cx)
+                    .panes
+                    .in_order()
+                    .len(),
+                2
+            );
+            assert!(
+                !running
+                    .read(cx)
+                    .pane_items_status(cx)
+                    .contains_key(&DebuggerPaneItem::Terminal)
+            );
         })
         .unwrap();
 }

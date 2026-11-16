@@ -1195,6 +1195,7 @@ pub(crate) mod element {
 
     pub struct PaneAxisLayout {
         dragged_handle: Rc<RefCell<Option<usize>>>,
+        hovered_handle: Rc<RefCell<Option<usize>>>,
         children: Vec<PaneAxisChildLayout>,
     }
 
@@ -1323,20 +1324,25 @@ pub(crate) mod element {
             axis: Axis,
             pane_bounds: Bounds<Pixels>,
             window: &mut Window,
-            _cx: &mut App,
+            cx: &mut App,
         ) -> PaneAxisHandleLayout {
+            let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
+            let hitbox_size = if fleet {
+                crate::workbench_layout::WorkbenchTokens::fleet(cx).gutter
+            } else {
+                px(HANDLE_HITBOX_SIZE)
+            };
             let handle_bounds = Bounds {
                 origin: pane_bounds.origin.apply_along(axis, |origin| {
-                    origin + pane_bounds.size.along(axis) - px(HANDLE_HITBOX_SIZE / 2.)
+                    origin + pane_bounds.size.along(axis) - hitbox_size / 2.
                 }),
-                size: pane_bounds
-                    .size
-                    .apply_along(axis, |_| px(HANDLE_HITBOX_SIZE)),
+                size: pane_bounds.size.apply_along(axis, |_| hitbox_size),
             };
             let divider_bounds = Bounds {
-                origin: pane_bounds
-                    .origin
-                    .apply_along(axis, |origin| origin + pane_bounds.size.along(axis)),
+                origin: pane_bounds.origin.apply_along(axis, |origin| {
+                    origin + pane_bounds.size.along(axis)
+                        - if fleet { px(DIVIDER_SIZE / 2.) } else { px(0.) }
+                }),
                 size: pane_bounds.size.apply_along(axis, |_| px(DIVIDER_SIZE)),
             };
 
@@ -1393,10 +1399,13 @@ pub(crate) mod element {
             window: &mut Window,
             cx: &mut App,
         ) -> PaneAxisLayout {
-            let dragged_handle = window.with_element_state::<Rc<RefCell<Option<usize>>>, _>(
+            let (dragged_handle, hovered_handle) = window.with_element_state::<(
+                Rc<RefCell<Option<usize>>>,
+                Rc<RefCell<Option<usize>>>,
+            ), _>(
                 global_id.unwrap(),
                 |state, _cx| {
-                    let state = state.unwrap_or_else(|| Rc::new(RefCell::new(None)));
+                    let state = state.unwrap_or_default();
                     (state.clone(), state)
                 },
             );
@@ -1415,6 +1424,7 @@ pub(crate) mod element {
 
             let mut layout = PaneAxisLayout {
                 dragged_handle,
+                hovered_handle,
                 children: Vec::new(),
             };
             for (ix, mut child) in mem::take(&mut self.children).into_iter().enumerate() {
@@ -1430,9 +1440,18 @@ pub(crate) mod element {
                     size: child_size,
                 };
 
-                bounding_boxes.push(Some(child_bounds));
-                child.layout_as_root(child_size.into(), window, cx);
-                child.prepaint_at(origin, window, cx);
+                let mut content_bounds = child_bounds;
+                if settings::ActiveWorkbenchUi::is_fleet(cx) {
+                    let half_gap = crate::workbench_layout::WorkbenchTokens::fleet(cx).gutter / 2.;
+                    let leading = if ix > 0 { half_gap } else { px(0.) };
+                    let trailing = if ix + 1 < len { half_gap } else { px(0.) };
+                    content_bounds.origin = origin.apply_along(self.axis, |value| value + leading);
+                    content_bounds.size = child_size
+                        .apply_along(self.axis, |value| (value - leading - trailing).max(px(0.)));
+                }
+                bounding_boxes.push(Some(content_bounds));
+                child.layout_as_root(content_bounds.size.into(), window, cx);
+                child.prepaint_at(content_bounds.origin, window, cx);
 
                 origin = origin.apply_along(self.axis, |val| val + child_size.along(self.axis));
 
@@ -1470,6 +1489,27 @@ pub(crate) mod element {
             window: &mut Window,
             cx: &mut App,
         ) {
+            let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
+            if fleet {
+                let tokens = crate::workbench_layout::WorkbenchTokens::fleet(cx);
+                for child in &layout.children {
+                    if let Some(handle) = &child.handle {
+                        let gap = Bounds {
+                            origin: handle
+                                .divider_bounds
+                                .origin
+                                .apply_along(self.axis, |value| {
+                                    value - (tokens.gutter - px(DIVIDER_SIZE)) / 2.
+                                }),
+                            size: handle
+                                .divider_bounds
+                                .size
+                                .apply_along(self.axis, |_| tokens.gutter),
+                        };
+                        window.paint_quad(gpui::fill(gap, tokens.shell_background));
+                    }
+                }
+            }
             for child in &mut layout.children {
                 child.element.paint(window, cx);
             }
@@ -1545,7 +1585,17 @@ pub(crate) mod element {
 
                     window.paint_quad(gpui::fill(
                         handle.divider_bounds,
-                        cx.theme().colors().pane_group_border,
+                        if fleet {
+                            if *layout.dragged_handle.borrow() == Some(ix) {
+                                cx.theme().colors().border_focused
+                            } else if handle.hitbox.is_hovered(window) {
+                                cx.theme().colors().border
+                            } else {
+                                gpui::transparent_black()
+                            }
+                        } else {
+                            cx.theme().colors().pane_group_border
+                        },
                     ));
 
                     window.on_mouse_event({
@@ -1556,6 +1606,7 @@ pub(crate) mod element {
                         move |e: &MouseDownEvent, phase, window, cx| {
                             if phase.bubble() && handle_hitbox.is_hovered(window) {
                                 dragged_handle.replace(Some(ix));
+                                window.refresh();
                                 if e.click_count >= 2 {
                                     let mut borrow = flexes.lock();
                                     *borrow = vec![1.; borrow.len()];
@@ -1575,7 +1626,20 @@ pub(crate) mod element {
                         let flexes = self.flexes.clone();
                         let child_bounds = child.bounds;
                         let axis = self.axis;
+                        let hovered_handle = layout.hovered_handle.clone();
+                        let handle_hitbox = handle.hitbox.clone();
                         move |e: &MouseMoveEvent, phase, window, cx| {
+                            if fleet && phase.bubble() {
+                                let hovered = handle_hitbox.is_hovered(window);
+                                let mut previous = hovered_handle.borrow_mut();
+                                if hovered && *previous != Some(ix) {
+                                    *previous = Some(ix);
+                                    window.refresh();
+                                } else if !hovered && *previous == Some(ix) {
+                                    *previous = None;
+                                    window.refresh();
+                                }
+                            }
                             let dragged_handle = dragged_handle.borrow();
                             if phase.bubble() && *dragged_handle == Some(ix) {
                                 Self::compute_resize(
@@ -1597,9 +1661,11 @@ pub(crate) mod element {
 
             window.on_mouse_event({
                 let dragged_handle = layout.dragged_handle.clone();
-                move |_: &MouseUpEvent, phase, _window, _cx| {
+                move |_: &MouseUpEvent, phase, window, _cx| {
                     if phase.bubble() {
-                        dragged_handle.replace(None);
+                        if dragged_handle.replace(None).is_some() {
+                            window.refresh();
+                        }
                     }
                 }
             });

@@ -11,7 +11,7 @@ use task::{
     TaskHook, TaskTemplate, TaskVariables, VariableName,
 };
 use ui::Window;
-use util::TryFutureExt;
+use util::ResultExt;
 
 use crate::{SaveIntent, Toast, Workspace, notifications::NotificationId};
 
@@ -101,13 +101,62 @@ impl Workspace {
     fn schedule_resolved_task_internal(
         self: &mut Workspace,
         task_source_kind: TaskSourceKind,
-        resolved_task: ResolvedTask,
+        mut resolved_task: ResolvedTask,
         omit_history: bool,
         on_complete: Option<TaskCompletionHandler>,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
+        let native = project::java_launch::native_template(
+            &task_source_kind,
+            resolved_task.original_task().clone(),
+        );
+        if self.project.read(cx).is_local() && native != *resolved_task.original_task() {
+            let context = TaskContext {
+                cwd: resolved_task.resolved.cwd.clone(),
+                project_env: resolved_task.resolved.env.clone(),
+                task_variables: resolved_task
+                    .resolved
+                    .env
+                    .iter()
+                    .filter_map(|(name, value)| name.parse().ok().map(|name| (name, value.clone())))
+                    .collect(),
+            };
+            if let Some(task) = native.resolve_task(&task_source_kind.to_id_base(), &context) {
+                resolved_task = task;
+            }
+        }
         let mut spawn_in_terminal = resolved_task.resolved.clone();
+        if let Some(cwd) = &spawn_in_terminal.cwd
+            && cwd.is_relative()
+            && let Some(root) = spawn_in_terminal.env.get("ZED_WORKTREE_ROOT")
+        {
+            spawn_in_terminal.cwd = Some(util::paths::normalize_path(
+                &std::path::Path::new(root).join(cwd),
+            ));
+        }
+        let launch_template = resolved_task.original_task().clone();
+        let project = self.project.read(cx);
+        let launch_fs = project.fs().clone();
+        let is_local = project.is_local();
+        let is_windows = project.path_style(cx).is_windows();
+        let launch_environment = spawn_in_terminal
+            .cwd
+            .as_deref()
+            .and_then(|directory| project.resolved_project_environment(directory, cx));
+        let launch_root = launch_environment
+            .as_ref()
+            .map(|environment| environment.root.clone())
+            .or_else(|| spawn_in_terminal.cwd.clone())
+            .unwrap_or_default();
+        if spawn_in_terminal.shell == task::Shell::System
+            && let Some(shell) = project
+                .remote_client()
+                .as_ref()
+                .and_then(|remote| remote.read(cx).shell())
+        {
+            spawn_in_terminal.shell = task::Shell::Program(shell);
+        }
         if let Some(directory) = spawn_in_terminal.cwd.as_deref()
             && self.project.read(cx).is_local()
             && let Some(environment) = self
@@ -152,7 +201,69 @@ impl Workspace {
 
         if self.terminal_provider.is_some() {
             let task = cx.spawn_in(window, async move |workspace, cx| {
-                Self::save_for_task(&workspace, spawn_in_terminal.save, cx).await;
+                if let Err(error) =
+                    Self::save_for_task(&workspace, spawn_in_terminal.save, cx).await
+                {
+                    workspace
+                        .update(cx, |workspace, cx| {
+                            workspace.show_toast(
+                                Toast::new(
+                                    NotificationId::unique::<ResolvedTask>(),
+                                    format!("Launch cancelled: {error:#}"),
+                                ),
+                                cx,
+                            )
+                        })
+                        .log_err();
+                    if let Some(on_complete) = on_complete {
+                        on_complete(ScheduledTaskResult::Cancelled, cx);
+                    }
+                    return;
+                }
+
+                let launch_context = TaskContext {
+                    cwd: spawn_in_terminal.cwd.clone(),
+                    project_env: spawn_in_terminal.env.clone(),
+                    task_variables: spawn_in_terminal
+                        .env
+                        .iter()
+                        .filter_map(|(name, value)| {
+                            name.parse().ok().map(|name| (name, value.clone()))
+                        })
+                        .collect(),
+                };
+                if is_local || !launch_template.before_launch.is_automatic() {
+                    match project::launch_preparation::prepare_run(
+                        &launch_fs,
+                        &launch_root,
+                        launch_environment.as_ref(),
+                        &launch_template,
+                        &launch_context,
+                        spawn_in_terminal,
+                        is_windows,
+                    )
+                    .await
+                    {
+                        Ok(prepared) => spawn_in_terminal = prepared,
+                        Err(error) => {
+                            workspace
+                                .update(cx, |workspace, cx| {
+                                    workspace.show_toast(
+                                        Toast::new(
+                                            NotificationId::unique::<ResolvedTask>(),
+                                            format!("Could not prepare launch: {error:#}"),
+                                        ),
+                                        cx,
+                                    )
+                                })
+                                .log_err();
+                            if let Some(on_complete) = on_complete {
+                                on_complete(ScheduledTaskResult::SpawnFailed, cx);
+                            }
+                            return;
+                        }
+                    }
+                }
 
                 let spawn_task = workspace.update_in(cx, |workspace, window, cx| {
                     workspace
@@ -202,26 +313,30 @@ impl Workspace {
         workspace: &WeakEntity<Self>,
         save_strategy: SaveStrategy,
         cx: &mut AsyncWindowContext,
-    ) {
+    ) -> Result<()> {
         let save_action = match save_strategy {
             SaveStrategy::All => {
                 let save_all = workspace.update_in(cx, |workspace, window, cx| {
                     let task = workspace.save_all_internal(SaveIntent::SaveAll, true, window, cx);
-                    cx.background_spawn(async { task.await.map(|_| ()) })
+                    cx.background_spawn(async {
+                        anyhow::ensure!(task.await?, "Saving was cancelled");
+                        Ok(())
+                    })
                 });
-                save_all.ok()
+                Some(save_all?)
             }
             SaveStrategy::Current => {
                 let save_current = workspace.update_in(cx, |workspace, window, cx| {
                     workspace.save_active_item(SaveIntent::SaveAll, window, cx)
                 });
-                save_current.ok()
+                Some(save_current?)
             }
             SaveStrategy::None => None,
         };
         if let Some(save_action) = save_action {
-            save_action.log_err().await;
+            save_action.await?;
         }
+        Ok(())
     }
 
     pub fn start_debug_session(
@@ -544,7 +659,9 @@ mod tests {
             cx.spawn_in(window, {
                 let workspace = workspace.clone();
                 async move |_this, cx| {
-                    Workspace::save_for_task(&workspace, SaveStrategy::All, cx).await;
+                    Workspace::save_for_task(&workspace, SaveStrategy::All, cx)
+                        .await
+                        .unwrap();
                 }
             })
             .detach();
@@ -564,7 +681,9 @@ mod tests {
             cx.spawn_in(window, {
                 let workspace = workspace.clone();
                 async move |_this, cx| {
-                    Workspace::save_for_task(&workspace, SaveStrategy::None, cx).await;
+                    Workspace::save_for_task(&workspace, SaveStrategy::None, cx)
+                        .await
+                        .unwrap();
                 }
             })
             .detach();
@@ -586,7 +705,9 @@ mod tests {
             cx.spawn_in(window, {
                 let workspace = workspace.clone();
                 async move |_this, cx| {
-                    Workspace::save_for_task(&workspace, SaveStrategy::Current, cx).await;
+                    Workspace::save_for_task(&workspace, SaveStrategy::Current, cx)
+                        .await
+                        .unwrap();
                 }
             })
             .detach();

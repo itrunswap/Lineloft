@@ -2,12 +2,15 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use gpui::{Entity, EventEmitter, Focusable, Subscription, Task, WeakEntity};
+use gpui::{Action as _, Entity, EventEmitter, Focusable, Subscription, Task, WeakEntity};
 use language::Buffer;
 use project::{Project, TaskSourceKind, WorktreeId};
 use serde_json::{Value, json};
-use task::{DebugScenario, TaskTemplate};
-use ui::{Switch, SwitchLabelPosition, ToggleState, Tooltip, prelude::*};
+use task::{BeforeLaunch, DebugScenario, LaunchStep, TaskTemplate};
+use ui::{
+    ContextMenu, PopoverMenu, Switch, SwitchLabelPosition, ToggleState, Toggleable, Tooltip,
+    prelude::*,
+};
 use ui_input::{ErasedEditorEvent, InputField};
 use util::ResultExt;
 use workspace::{
@@ -54,14 +57,30 @@ impl Configuration {
 pub(super) struct RunConfiguration {
     configuration: Configuration,
     workspace: WeakEntity<Workspace>,
+    configuration_path: Option<project::ProjectPath>,
+    launch_context: task::TaskContext,
     buffer: Option<Entity<Buffer>>,
     path: PathBuf,
     original: Option<Value>,
     label: Entity<InputField>,
     command: Entity<InputField>,
-    arguments: Entity<InputField>,
+    arguments: Vec<Entity<InputField>>,
+    arguments_as_string: bool,
+    literal_args: bool,
     cwd: Entity<InputField>,
-    environment: Entity<InputField>,
+    java_module: Entity<InputField>,
+    java_main_class: Entity<InputField>,
+    java_candidates: Vec<(PathBuf, project::java_launch::MainClass)>,
+    java_loading: bool,
+    java_discovery: Option<Task<()>>,
+    java_source_file: Option<PathBuf>,
+    environment: Vec<(Entity<InputField>, Entity<InputField>)>,
+    before_launch: usize,
+    steps: Vec<StepFields>,
+    vm_arguments: Entity<InputField>,
+    spring_profiles: Entity<InputField>,
+    maven_profiles: Entity<InputField>,
+    spring_arguments: Entity<InputField>,
     advanced: bool,
     parallel: bool,
     revision: u64,
@@ -71,12 +90,364 @@ pub(super) struct RunConfiguration {
     _subscriptions: Vec<Subscription>,
 }
 
+struct StepFields {
+    command: Entity<InputField>,
+    args: Vec<Entity<InputField>>,
+    cwd: Entity<InputField>,
+}
+
+fn field(value: &str, placeholder: &str, window: &mut Window, cx: &mut App) -> Entity<InputField> {
+    cx.new(|cx| {
+        let field = InputField::new(window, cx, placeholder);
+        field.set_text(value, window, cx);
+        field
+    })
+}
+
+fn argument_values(value: &Value) -> Vec<String> {
+    if let Some(value) = value.as_str() {
+        vec![value.to_owned()]
+    } else {
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .collect()
+    }
+}
+
 impl RunConfiguration {
+    fn mark_dirty(&mut self, cx: &mut Context<Self>) {
+        self.dirty = true;
+        self.revision += 1;
+        self.error = None;
+        cx.emit(ItemEvent::Edit);
+        cx.notify();
+    }
+
+    fn observe_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._subscriptions.clear();
+        let fields = [
+            &self.label,
+            &self.command,
+            &self.cwd,
+            &self.java_module,
+            &self.java_main_class,
+            &self.vm_arguments,
+            &self.spring_profiles,
+            &self.maven_profiles,
+            &self.spring_arguments,
+        ]
+        .into_iter()
+        .chain(self.arguments.iter())
+        .chain(
+            self.environment
+                .iter()
+                .flat_map(|(name, value)| [name, value]),
+        )
+        .chain(self.steps.iter().flat_map(|step| {
+            [&step.command, &step.cwd]
+                .into_iter()
+                .chain(step.args.iter())
+        }));
+        for field in fields {
+            let this = cx.weak_entity();
+            self._subscriptions
+                .push(field.read(cx).editor().clone().subscribe(
+                    Box::new(move |event, _, cx| {
+                        if event == ErasedEditorEvent::BufferEdited {
+                            this.update(cx, |this, cx| {
+                                if this.buffer.is_some() {
+                                    this.mark_dirty(cx);
+                                }
+                            })
+                            .log_err();
+                        }
+                    }),
+                    window,
+                    cx,
+                ));
+        }
+    }
+
+    fn is_maven_run(&self, cx: &App) -> bool {
+        matches!(self.configuration, Configuration::Task(_))
+            && self
+                .arguments
+                .iter()
+                .any(|field| field.read(cx).text(cx) == "spring-boot:run")
+    }
+
+    fn is_java_run(&self, cx: &App) -> bool {
+        self.is_maven_run(cx)
+            || matches!(&self.configuration, Configuration::Task(task) if task.java.is_some())
+    }
+
+    fn refresh_java_classes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.is_java_run(cx) {
+            return;
+        }
+        let Some(workspace) = self.workspace.upgrade() else {
+            return;
+        };
+        let project = workspace.read(cx).project().read(cx);
+        let Some(id) = self
+            .configuration_path
+            .as_ref()
+            .map(|path| path.worktree_id)
+        else {
+            return;
+        };
+        let Some(tree) = project.worktree_for_id(id, cx) else {
+            return;
+        };
+        let root = tree.read(cx).abs_path();
+        let module = self.java_module.read(cx).text(cx);
+        let module =
+            task::substitute_variables_in_str(&module, &self.launch_context).unwrap_or(module);
+        let selected = util::paths::normalize_path(&root.join(module));
+        let directories = project
+            .detected_projects(cx)
+            .into_iter()
+            .filter(|detected| {
+                detected.worktree_id == id
+                    && detected
+                        .kinds
+                        .contains(&project::development_environment::ProjectKind::Maven)
+            })
+            .map(|detected| root.join(detected.path.as_std_path()))
+            .collect::<Vec<_>>();
+        let fs = project.fs().clone();
+        let source = self.java_source_file.take();
+        self.java_loading = true;
+        self.java_candidates.clear();
+        let discover = cx.background_spawn(async move {
+            let selected = if let Some(source) = source {
+                project::java_launch::nearest_module(&fs, &source, &root).await?
+            } else {
+                selected
+            };
+            let manifest = selected.join("pom.xml");
+            let aggregator = fs.is_file(&manifest).await
+                && project::launch_preparation::maven_is_aggregator(
+                    &project::java_launch::read_source(&fs, &manifest).await?,
+                )?;
+            let directories = if aggregator {
+                directories
+                    .into_iter()
+                    .filter(|directory| directory.starts_with(&selected))
+                    .collect()
+            } else {
+                vec![selected]
+            };
+            let mut candidates = Vec::new();
+            for module in directories {
+                for candidate in project::java_launch::main_classes(&fs, &module).await? {
+                    candidates.push((module.clone(), candidate));
+                }
+            }
+            anyhow::Ok(candidates)
+        });
+        self.java_discovery = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = discover.await;
+            this.update_in(cx, |this, window, cx| {
+                this.java_loading = false;
+                match result {
+                    Ok(candidates) => {
+                        if this.java_main_class.read(cx).text(cx).trim().is_empty() {
+                            let classes = candidates.iter().map(|(_, class)| class.clone()).collect::<Vec<_>>();
+                            if let Some(preferred) = project::java_launch::preferred_main(&classes)
+                                && let Some((module, _)) = candidates.iter().find(|(_, class)| class == preferred)
+                            {
+                                this.java_module.update(cx, |field, cx| field.set_text(&module.to_string_lossy(), window, cx));
+                                this.java_main_class.update(cx, |field, cx| field.set_text(&preferred.name, window, cx));
+                            }
+                        }
+                        let selected_main = this.java_main_class.read(cx).text(cx);
+                        if let Some((module, _)) = candidates.iter().find(|(_, class)| class.name == selected_main) {
+                            this.java_module.update(cx, |field, cx| field.set_text(&module.to_string_lossy(), window, cx));
+                        }
+                        this.java_candidates = candidates;
+                    },
+                    Err(error) => this.error = Some(format!("Could not detect Java entry points: {error:#}. You can enter the main class manually.")),
+                }
+                cx.notify();
+            }).log_err();
+        }));
+        cx.notify();
+    }
+
+    fn load_maven_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(self.configuration, Configuration::Task(_)) && !self.literal_args {
+            self.literal_args = self.arguments.iter().all(|field| {
+                let value = field.read(cx).text(cx);
+                !value
+                    .chars()
+                    .any(|c| c.is_whitespace() || "\"'$`;&|<>()".contains(c))
+            });
+        }
+        if !self.is_maven_run(cx) {
+            return;
+        }
+        let mut args = std::mem::take(&mut self.arguments).into_iter();
+        while let Some(arg) = args.next() {
+            let value = arg.read(cx).text(cx);
+            if let Some(main) = value.strip_prefix("-Dspring-boot.run.main-class=") {
+                self.java_main_class
+                    .update(cx, |field, cx| field.set_text(main, window, cx));
+            } else if let Some(profile) = value.strip_prefix("-Dspring-boot.run.profiles=") {
+                self.spring_profiles
+                    .update(cx, |field, cx| field.set_text(profile, window, cx));
+            } else if let Some(arguments) = value.strip_prefix("-Dspring-boot.run.arguments=") {
+                self.spring_arguments
+                    .update(cx, |field, cx| field.set_text(arguments, window, cx));
+            } else if let Some(arguments) = value.strip_prefix("-Dspring-boot.run.jvmArguments=") {
+                self.vm_arguments
+                    .update(cx, |field, cx| field.set_text(arguments, window, cx));
+            } else if value == "-P" {
+                if let Some(profile) = args.next() {
+                    let value = profile.read(cx).text(cx);
+                    self.maven_profiles
+                        .update(cx, |field, cx| field.set_text(&value, window, cx));
+                } else {
+                    self.arguments.push(arg);
+                }
+            } else if let Some(profile) = value.strip_prefix("-P") {
+                self.maven_profiles
+                    .update(cx, |field, cx| field.set_text(profile, window, cx));
+            } else {
+                self.arguments.push(arg);
+            }
+        }
+    }
+
+    fn browse_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Select application working directory".into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Some(path) = prompt.await??.and_then(|paths| paths.into_iter().next()) {
+                this.update_in(cx, |this, window, cx| {
+                    this.cwd.update(cx, |field, cx| {
+                        field.set_text(&path.to_string_lossy(), window, cx)
+                    });
+                })?;
+            }
+            anyhow::Ok(())
+        })
+        .detach_and_prompt_err(
+            "Could not select working directory",
+            window,
+            cx,
+            |_, _, _| None,
+        );
+    }
+
+    fn save_and_run(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let value = match self.changes(cx) {
+            Ok(value) => value,
+            Err(error) => {
+                self.error = Some(error.to_string());
+                cx.notify();
+                return;
+            }
+        };
+        let is_debug = matches!(self.configuration, Configuration::Debug(_));
+        let save = self.persist(window, cx);
+        let workspace = self.workspace.clone();
+        let path = self.path.clone();
+        let launch_context = self.launch_context.clone();
+        let worktree = self
+            .configuration_path
+            .as_ref()
+            .map(|path| path.worktree_id);
+        cx.spawn_in(window, async move |_, cx| {
+            save.await?;
+            let contexts = workspace
+                .update_in(cx, |workspace, window, cx| {
+                    tasks_ui::task_contexts(workspace, window, cx)
+                })?
+                .await;
+            let mut context = worktree
+                .and_then(|id| contexts.task_context_for_worktree_id(id))
+                .or_else(|| contexts.active_context())
+                .cloned()
+                .unwrap_or_default();
+            // Editing a configuration opens a new tab. Retain the source file's variables
+            // instead of interpreting "current file" as the configuration page itself.
+            for (name, value) in launch_context.task_variables.iter() {
+                if context.task_variables.get(name).is_none() {
+                    context.task_variables.insert(name.clone(), value.clone());
+                }
+            }
+            for (name, value) in launch_context.project_env {
+                context.project_env.entry(name).or_insert(value);
+            }
+            workspace.update_in(cx, |workspace, window, cx| {
+                if is_debug {
+                    workspace.start_debug_session(
+                        serde_json::from_value(value)?,
+                        context.into(),
+                        None,
+                        worktree.or_else(|| contexts.worktree()),
+                        window,
+                        cx,
+                    );
+                } else {
+                    workspace.schedule_task(
+                        TaskSourceKind::AbsPath {
+                            id_base: std::borrow::Cow::Owned(path.to_string_lossy().into_owned()),
+                            abs_path: path,
+                        },
+                        &serde_json::from_value(value)?,
+                        &context,
+                        false,
+                        window,
+                        cx,
+                    );
+                }
+                anyhow::Ok(())
+            })??;
+            anyhow::Ok(())
+        })
+        .detach_and_prompt_err("Could not start configuration", window, cx, |_, _, _| None);
+    }
+
+    fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let save = if self.dirty {
+            self.persist(window, cx)
+        } else {
+            Task::ready(Ok(()))
+        };
+        let path = self.path.clone();
+        let workspace = self.workspace.clone();
+        cx.spawn_in(window, async move |_, cx| {
+            save.await?;
+            workspace
+                .update_in(cx, |workspace, window, cx| {
+                    workspace.open_abs_path(path, workspace::OpenOptions::default(), window, cx)
+                })?
+                .await?;
+            anyhow::Ok(())
+        })
+        .detach_and_prompt_err(
+            "Could not open source configuration",
+            window,
+            cx,
+            |_, _, _| None,
+        );
+    }
+
     pub(super) fn open(
         workspace: WeakEntity<Workspace>,
         configuration: Configuration,
         source: Option<TaskSourceKind>,
         worktree: Option<WorktreeId>,
+        launch_context: task::TaskContext,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -100,27 +471,45 @@ impl RunConfiguration {
                 }
             }
             let value = configuration.value()?;
+            let configuration_path = project.read(cx).find_project_path(&path, cx).or_else(|| root.map(|worktree_id| project::ProjectPath {
+                worktree_id, path: util::rel_path::RelPath::empty_arc(),
+            }));
             let new = saved_source.is_none() || source.as_ref().is_some_and(|kind| matches!(kind, TaskSourceKind::Worktree { directory_in_worktree, .. } if directory_in_worktree.as_unix_str().ends_with(".vscode")));
             let view = cx.new(|cx| {
-                let field = |label: &str, value: &str, window: &mut Window, cx: &mut App| {
-                    cx.new(|cx| { let field = InputField::new(window, cx, label); field.set_text(value, window, cx); field })
+                let label = field(if configuration.label().is_empty() { "New Configuration" } else { configuration.label() }, "Configuration name", window, cx);
+                let command = field(value[configuration.entry_key()].as_str().unwrap_or_default(), "Command / entry point", window, cx);
+                let cwd = field(value["cwd"].as_str().unwrap_or_default(), "Use project directory", window, cx);
+                let arguments = argument_values(&value["args"]).iter().map(|value| field(value, "Argument", window, cx)).collect();
+                let environment = value["env"].as_object().into_iter().flatten().map(|(name, value)| (field(name, "Name", window, cx), field(value.as_str().unwrap_or_default(), "Value", window, cx))).collect();
+                let preparation: BeforeLaunch = value.get("before_launch").cloned().map(serde_json::from_value).transpose().unwrap_or_default().unwrap_or_default();
+                let before_launch = match preparation { BeforeLaunch::Automatic => 0, BeforeLaunch::Disabled => 1, BeforeLaunch::Custom { .. } => 2 };
+                let steps = match preparation { BeforeLaunch::Custom { steps } => steps.into_iter().map(|step| StepFields { command: field(&step.command, "Command", window, cx), cwd: field(step.cwd.as_deref().unwrap_or_default(), "Use application working directory", window, cx), args: step.args.iter().map(|arg| field(arg, "Argument", window, cx)).collect() }).collect(), _ => Vec::new() };
+                let java_source_file = value["java"]["source_file"].as_str().and_then(|source| task::substitute_variables_in_str(source, &launch_context)).map(PathBuf::from);
+                let captured_class = java_source_file.as_ref().and_then(|_| launch_context.task_variables.get(&task::VariableName::Custom("java_class_name".into()))).map(|class| {
+                    let package = launch_context.task_variables.get(&task::VariableName::Custom("java_package_name".into())).unwrap_or_default();
+                    if package.is_empty() { class.to_owned() } else { format!("{package}.{class}") }
+                });
+                let mut form = Self {
+                    parallel: value["allow_concurrent_runs"].as_bool().unwrap_or(false), revision: 0,
+                    arguments_as_string: value["args"].is_string(), literal_args: value["literal_args"].as_bool().unwrap_or(false),
+                    vm_arguments: field(value["vmArgs"].as_str().unwrap_or_default(), "For example: -Xmx1g", window, cx),
+                    spring_profiles: field("", "For example: dev", window, cx),
+                    maven_profiles: field("", "For example: local", window, cx),
+                    spring_arguments: field("", "For example: --server.port=8080", window, cx),
+                    configuration, workspace: workspace.weak_handle(), configuration_path, launch_context, buffer: None, path: path.clone(), original: None,
+                    label, command, arguments, cwd, environment, before_launch, steps,
+                    java_module: field(value["java"]["module"].as_str().or_else(|| value["cwd"].as_str()).unwrap_or_default(), "Application module (not the working directory)", window, cx),
+                    java_main_class: field(value["java"]["main_class"].as_str().or(captured_class.as_deref()).unwrap_or_default(), "Detect automatically or enter a fully qualified class", window, cx),
+                    java_candidates: Vec::new(), java_loading: false, java_discovery: None, java_source_file,
+                    advanced: false, dirty: new, saving: false, error: None, _subscriptions: Vec::new(),
                 };
-                let label = field("Configuration name", if configuration.label().is_empty() { "New Configuration" } else { configuration.label() }, window, cx);
-                let command = field("Command / entry point", value[configuration.entry_key()].as_str().unwrap_or_default(), window, cx);
-                let arguments = field("Arguments", &value.get("args").unwrap_or(&json!([])).to_string(), window, cx);
-                let cwd = field("Inherit project directory", value["cwd"].as_str().unwrap_or_default(), window, cx);
-                let environment = field("Environment variables", &value.get("env").unwrap_or(&json!({})).to_string(), window, cx);
-                let mut subscriptions = Vec::new();
-                for input in [&label, &command, &arguments, &cwd, &environment] {
-                    let this = cx.weak_entity();
-                    subscriptions.push(input.read(cx).editor().clone().subscribe(Box::new(move |event, _, cx| {
-                        if event == ErasedEditorEvent::BufferEdited { this.update(cx, |this: &mut Self, cx| { if this.buffer.is_some() { this.dirty = true; this.revision += 1; this.error = None; cx.emit(ItemEvent::Edit); cx.notify(); } }).ok(); }
-                    }), window, cx));
-                }
-                Self { parallel: value["allow_concurrent_runs"].as_bool().unwrap_or(false), revision: 0, configuration, workspace: workspace.weak_handle(), buffer: None, path: path.clone(), original: None, label, command, arguments, cwd, environment, advanced: false, dirty: new, saving: false, error: None, _subscriptions: subscriptions }
+                form.load_maven_fields(window, cx);
+                form.observe_fields(window, cx);
+                form
+
             });
             workspace.add_item_to_active_pane(Box::new(view.clone()), None, true, window, cx);
-            view.update(cx, |view, cx| view.load(new, project, window, cx));
+            view.update(cx, |view, cx| { view.load(new, project, window, cx); cx.defer_in(window, |view, window, cx| view.refresh_java_classes(window, cx)); });
             Ok(())
         });
         Task::ready(result.and_then(|result: Result<()>| result)).detach_and_prompt_err(
@@ -186,20 +575,68 @@ impl RunConfiguration {
         if command.trim().is_empty() && !attach {
             bail!("Enter a command or entry point.");
         }
-        let args: Value = serde_json::from_str(&self.arguments.read(cx).text(cx))
-            .context("Arguments must be JSON, for example [\"--port\", \"8080\"].")?;
-        if !(args
-            .as_array()
-            .is_some_and(|args| args.iter().all(Value::is_string))
-            || matches!(self.configuration, Configuration::Debug(_)) && args.is_string())
-        {
-            bail!(
-                "Arguments must be an array of strings (or a string for adapters that support it)."
-            );
+        let mut arguments = self
+            .arguments
+            .iter()
+            .map(|field| field.read(cx).text(cx).to_string())
+            .collect::<Vec<_>>();
+        if self.is_maven_run(cx) {
+            let spring = self.spring_profiles.read(cx).text(cx);
+            let maven = self.maven_profiles.read(cx).text(cx);
+            if !spring.trim().is_empty() {
+                arguments.push(format!("-Dspring-boot.run.profiles={}", spring.trim()));
+            }
+            if !maven.trim().is_empty() {
+                arguments.push(format!("-P{}", maven.trim()));
+            }
+            let program = self.spring_arguments.read(cx).text(cx);
+            let vm = self.vm_arguments.read(cx).text(cx);
+            if !program.trim().is_empty() {
+                arguments.push(format!("-Dspring-boot.run.arguments={}", program.trim()));
+            }
+            if !vm.trim().is_empty() {
+                arguments.push(format!("-Dspring-boot.run.jvmArguments={}", vm.trim()));
+            }
         }
-        let env: collections::HashMap<String, String> =
-            serde_json::from_str(&self.environment.read(cx).text(cx))
-                .context("Environment must be a JSON object of string values.")?;
+        let args = if self.arguments_as_string {
+            Value::String(arguments.join(" "))
+        } else {
+            json!(arguments)
+        };
+        let env = environment_values(self.environment.iter().map(|(name, value)| {
+            (
+                name.read(cx).text(cx).to_string(),
+                value.read(cx).text(cx).to_string(),
+            )
+        }))?;
+        let preparation = match self.before_launch {
+            1 => BeforeLaunch::Disabled,
+            2 => {
+                let steps = self
+                    .steps
+                    .iter()
+                    .map(|step| {
+                        let command = step.command.read(cx).text(cx);
+                        anyhow::ensure!(
+                            !command.trim().is_empty(),
+                            "Enter a command for each before-launch step."
+                        );
+                        let cwd = step.cwd.read(cx).text(cx);
+                        Ok(LaunchStep {
+                            command: command.trim().into(),
+                            args: step
+                                .args
+                                .iter()
+                                .map(|arg| arg.read(cx).text(cx).to_string())
+                                .collect(),
+                            cwd: (!cwd.trim().is_empty()).then(|| cwd.trim().into()),
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                BeforeLaunch::Custom { steps }
+            }
+            _ => BeforeLaunch::Automatic,
+        };
         let cwd = self.cwd.read(cx).text(cx);
         let mut value = self.original.clone().unwrap_or(self.configuration.value()?);
         value["label"] = label.trim().into();
@@ -208,7 +645,38 @@ impl RunConfiguration {
         }
         value["args"] = json!(args);
         value["env"] = json!(env);
+        if self.is_java_run(cx) {
+            let module = self.java_module.read(cx).text(cx);
+            let main = self.java_main_class.read(cx).text(cx);
+            if !self.is_maven_run(cx) && main.trim().is_empty() {
+                bail!(
+                    "Choose a Java main class. If detection is still running, wait for it to finish."
+                );
+            }
+            value["java"] = serde_json::to_value(task::JavaLaunch {
+                module: (!module.trim().is_empty()).then(|| module.trim().to_owned()),
+                main_class: (!main.trim().is_empty()).then(|| main.trim().to_owned()),
+                source_file: None,
+            })?;
+        }
+        if preparation.is_automatic() {
+            value
+                .as_object_mut()
+                .context("Expected a configuration object")?
+                .remove("before_launch");
+        } else {
+            value["before_launch"] = serde_json::to_value(preparation)?;
+        }
+        if matches!(&self.configuration, Configuration::Debug(scenario) if scenario.adapter.as_ref() == "Java")
+        {
+            let vm = self.vm_arguments.read(cx).text(cx);
+            // Preserve array-shaped or advanced VM arguments unless the text field was changed.
+            if !vm.is_empty() || value["vmArgs"].is_string() {
+                value["vmArgs"] = vm.into();
+            }
+        }
         if matches!(self.configuration, Configuration::Task(_)) {
+            value["literal_args"] = self.literal_args.into();
             value["allow_concurrent_runs"] = self.parallel.into();
             if self.parallel {
                 value["use_new_terminal"] = true.into();
@@ -397,6 +865,9 @@ impl Item for RunConfiguration {
     fn is_dirty(&self, _: &App) -> bool {
         self.dirty
     }
+    fn active_project_path(&self, _: &App) -> Option<project::ProjectPath> {
+        self.configuration_path.clone()
+    }
     fn can_save(&self, _: &App) -> bool {
         self.buffer.is_some() && !self.saving
     }
@@ -410,41 +881,449 @@ impl Item for RunConfiguration {
         self.persist(window, cx)
     }
 }
+fn environment_values(
+    rows: impl IntoIterator<Item = (String, String)>,
+) -> Result<collections::HashMap<String, String>> {
+    let mut result = collections::HashMap::default();
+    let mut names = collections::HashSet::default();
+    for (name, value) in rows {
+        let name = name.trim();
+        if name.is_empty() && value.is_empty() {
+            continue;
+        }
+        anyhow::ensure!(
+            !name.is_empty() && !name.contains(['=', '\0', '\n', '\r']),
+            "Enter a valid environment variable name."
+        );
+        anyhow::ensure!(
+            !value.contains('\0'),
+            "Environment variable values cannot contain NUL."
+        );
+        let key = if cfg!(windows) {
+            name.to_ascii_uppercase()
+        } else {
+            name.to_owned()
+        };
+        anyhow::ensure!(
+            names.insert(key),
+            "Environment variable {name} is listed more than once."
+        );
+        result.insert(name.to_owned(), value);
+    }
+    Ok(result)
+}
+
+fn form_row(label: &'static str, content: impl IntoElement) -> impl IntoElement {
+    h_flex()
+        .items_start()
+        .gap_4()
+        .child(
+            div()
+                .w(px(150.))
+                .flex_shrink_0()
+                .pt_1()
+                .child(Label::new(label)),
+        )
+        .child(div().flex_1().min_w_0().child(content))
+}
+
 impl Render for RunConfiguration {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let row = |label: &'static str, field: Entity<InputField>| {
-            h_flex()
-                .items_start()
-                .gap_4()
-                .child(div().w(px(150.)).pt_1().child(Label::new(label)))
-                .child(div().flex_1().child(field))
-        };
-        v_flex().id("run-configuration").size_full().overflow_y_scroll().p_8().child(v_flex().w_full().max_w(px(780.)).gap_4()
-            .child(Label::new("Run Configuration").size(LabelSize::Large))
-            .child(Label::new(self.path.to_string_lossy().into_owned()).size(LabelSize::Small).color(Color::Muted))
-            .child(row("Name", self.label.clone()))
-            .child(row(match self.configuration.entry_key() { "command" => "Command", "mainClass" => "Main class", "module" => "Module", _ => "Program" }, self.command.clone()))
-            .child(row("Working directory", self.cwd.clone()))
-            .child(row("Arguments (JSON)", self.arguments.clone()))
-            .child(Label::new("Uses the project's toolchains and environment. Changes apply to the next launch.").color(Color::Muted))
-            .child(Button::new("run-advanced", if self.advanced { "Hide Advanced Options" } else { "Advanced Options" }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); })))
-            .when(self.advanced, |this| this.child(row("Environment (JSON)", self.environment.clone()))
-                .when(matches!(self.configuration, Configuration::Task(_)), |this| this.child(
-                    Switch::new("run-parallel", ToggleState::from(self.parallel)).label("Allow concurrent instances").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| {
-                        this.parallel = *state == ToggleState::Selected; this.dirty = true; this.revision += 1; cx.emit(ItemEvent::Edit); cx.notify();
-                    })))))
-            .when_some(self.error.clone(), |this, error| this.child(Label::new(error).color(Color::Error)))
-            .child(h_flex().gap_2().child(Button::new("save-run", if self.saving { "Saving…" } else { "Save Configuration" }).disabled(self.buffer.is_none() || self.saving || !self.dirty).on_click(cx.listener(|this, _, window, cx| { this.persist(window, cx).detach_and_prompt_err("Could not save configuration", window, cx, |_, _, _| None); })))
-                .child(Button::new("run-json", "Edit JSON…").tooltip(Tooltip::text("Additional adapter and task options")).on_click(cx.listener(|this, _, window, cx| {
-                    let path = this.path.clone();
-                    this.workspace.update(cx, |workspace, cx| workspace.open_abs_path(path, workspace::OpenOptions::default(), window, cx).detach_and_log_err(cx)).log_err();
-                })))))
+        let mut arguments = v_flex().gap_2();
+        for (index, arg) in self.arguments.iter().enumerate() {
+            arguments = arguments.child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(arg.clone()))
+                    .child(Button::new(("remove-argument", index), "Remove").on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            if index < this.arguments.len() {
+                                this.arguments.remove(index);
+                                this.observe_fields(window, cx);
+                                this.mark_dirty(cx);
+                            }
+                        }),
+                    )),
+            );
+        }
+        arguments = arguments.child(Button::new("add-argument", "Add Argument").on_click(
+            cx.listener(|this, _, window, cx| {
+                this.arguments
+                    .push(field("", "For example: --server.port=8080", window, cx));
+                this.observe_fields(window, cx);
+                this.mark_dirty(cx);
+            }),
+        ));
+        let mut environment = v_flex().gap_2();
+        for (index, (name, value)) in self.environment.iter().enumerate() {
+            environment = environment.child(
+                h_flex()
+                    .gap_2()
+                    .child(div().flex_1().child(name.clone()))
+                    .child(div().flex_1().child(value.clone()))
+                    .child(
+                        Button::new(("remove-environment", index), "Remove").on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                if index < this.environment.len() {
+                                    this.environment.remove(index);
+                                    this.observe_fields(window, cx);
+                                    this.mark_dirty(cx);
+                                }
+                            },
+                        )),
+                    ),
+            );
+        }
+        environment = environment.child(Button::new("add-environment", "Add Variable").on_click(
+            cx.listener(|this, _, window, cx| {
+                this.environment.push((
+                    field("", "For example: JAVA_HOME", window, cx),
+                    field("", "Value", window, cx),
+                ));
+                this.observe_fields(window, cx);
+                this.mark_dirty(cx);
+            }),
+        ));
+        let mut preparation = v_flex().gap_3().child(
+            h_flex().gap_2().children(
+                ["Automatic", "Skip Build", "Custom Steps"]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, name)| {
+                        Button::new(("before-launch-mode", index), name)
+                            .toggle_state(self.before_launch == index)
+                            .selected_style(ButtonStyle::Tinted(ui::TintColor::Accent))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.before_launch = index;
+                                this.mark_dirty(cx);
+                            }))
+                    }),
+            ),
+        );
+        preparation = preparation.child(Label::new(match self.before_launch {
+            1 => "Run using existing outputs. Select this only when another tool builds the project.",
+            2 => "Steps run in order and inherit the project's environment. A failed step prevents launch.",
+            _ => "Maven multi-module applications build their dependencies before launch. Other commands keep their normal build behavior. Existing debug build tasks are preserved.",
+        }).size(LabelSize::Small).color(Color::Muted));
+        if self.before_launch == 2 {
+            for (index, step) in self.steps.iter().enumerate() {
+                let mut card = v_flex()
+                    .gap_2()
+                    .p_3()
+                    .rounded_md()
+                    .bg(cx.theme().colors().element_background)
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(Label::new(format!("Step {}", index + 1)))
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(
+                                        Button::new(("step-up", index), "Move Up")
+                                            .disabled(index == 0)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                                if index > 0 && index < this.steps.len() {
+                                                    this.steps.swap(index, index - 1);
+                                                    this.mark_dirty(cx);
+                                                }
+                                            })),
+                                    )
+                                    .child(Button::new(("step-remove", index), "Remove").on_click(
+                                        cx.listener(move |this, _, window, cx| {
+                                            if index < this.steps.len() {
+                                                this.steps.remove(index);
+                                                this.observe_fields(window, cx);
+                                                this.mark_dirty(cx);
+                                            }
+                                        }),
+                                    )),
+                            ),
+                    )
+                    .child(form_row("Command", step.command.clone()))
+                    .child(form_row("Working directory", step.cwd.clone()));
+                for (argument, value) in step.args.iter().enumerate() {
+                    card = card.child(
+                        h_flex()
+                            .gap_2()
+                            .child(div().flex_1().child(value.clone()))
+                            .child(
+                                Button::new(
+                                    SharedString::from(format!("step-{index}-arg-{argument}")),
+                                    "Remove",
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, window, cx| {
+                                        if let Some(step) = this.steps.get_mut(index)
+                                            && argument < step.args.len()
+                                        {
+                                            step.args.remove(argument);
+                                            this.observe_fields(window, cx);
+                                            this.mark_dirty(cx);
+                                        }
+                                    },
+                                )),
+                            ),
+                    );
+                }
+                card = card.child(
+                    Button::new(("step-add-argument", index), "Add Argument").on_click(
+                        cx.listener(move |this, _, window, cx| {
+                            if let Some(step) = this.steps.get_mut(index) {
+                                step.args.push(field(
+                                    "",
+                                    "Argument (one value per row)",
+                                    window,
+                                    cx,
+                                ));
+                                this.observe_fields(window, cx);
+                                this.mark_dirty(cx);
+                            }
+                        }),
+                    ),
+                );
+                preparation = preparation.child(card);
+            }
+            preparation = preparation.child(Button::new("add-before-launch", "Add Step").on_click(
+                cx.listener(|this, _, window, cx| {
+                    this.steps.push(StepFields {
+                        command: field("", "For example: npm", window, cx),
+                        cwd: field("", "Use application working directory", window, cx),
+                        args: Vec::new(),
+                    });
+                    this.observe_fields(window, cx);
+                    this.mark_dirty(cx);
+                }),
+            ));
+        }
+        let workspace = self.workspace.clone();
+        let form = cx.weak_entity();
+        let java_run = self.is_java_run(cx);
+        let worktree_id = self
+            .configuration_path
+            .as_ref()
+            .map(|path| path.worktree_id);
+        let modules = PopoverMenu::new("run-module-selector")
+            .trigger(
+                Button::new("choose-run-module", "Choose Module")
+                    .end_icon(Icon::new(IconName::ChevronDown)),
+            )
+            .menu(move |window, cx| {
+                let workspace = workspace.upgrade()?;
+                let project = workspace.read(cx).project().read(cx);
+                let modules = project
+                    .detected_projects(cx)
+                    .into_iter()
+                    .filter(|detected| {
+                        Some(detected.worktree_id) == worktree_id
+                            && (!java_run
+                                || detected.kinds.contains(
+                                    &project::development_environment::ProjectKind::Maven,
+                                ))
+                    })
+                    .filter_map(|detected| {
+                        let tree = project.worktree_for_id(detected.worktree_id, cx)?;
+                        Some(tree.read(cx).abs_path().join(detected.path.as_std_path()))
+                    })
+                    .collect::<Vec<_>>();
+                let form = form.clone();
+                Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
+                    for directory in modules {
+                        let form = form.clone();
+                        menu = menu.entry(
+                            directory.to_string_lossy().into_owned(),
+                            None,
+                            move |window, cx| {
+                                form.update(cx, |form, cx| {
+                                    if java_run {
+                                        form.java_module.update(cx, |field, cx| {
+                                            field.set_text(&directory.to_string_lossy(), window, cx)
+                                        });
+                                        form.java_main_class
+                                            .update(cx, |field, cx| field.set_text("", window, cx));
+                                        form.refresh_java_classes(window, cx);
+                                    } else {
+                                        form.cwd.update(cx, |field, cx| {
+                                            field.set_text(&directory.to_string_lossy(), window, cx)
+                                        });
+                                    }
+                                })
+                                .log_err();
+                            },
+                        );
+                    }
+                    menu
+                }))
+            });
+        let form = cx.weak_entity();
+        let main_classes = PopoverMenu::new("run-main-class-selector")
+            .trigger(
+                Button::new(
+                    "choose-run-main",
+                    if self.java_loading {
+                        "Detecting…"
+                    } else {
+                        "Choose Main Class"
+                    },
+                )
+                .disabled(self.java_loading || self.java_candidates.is_empty())
+                .end_icon(Icon::new(IconName::ChevronDown)),
+            )
+            .menu(move |window, cx| {
+                let candidates = form.upgrade()?.read(cx).java_candidates.clone();
+                let form = form.clone();
+                Some(ContextMenu::build(window, cx, move |mut menu, _, _| {
+                    for (module, class) in candidates {
+                        let form = form.clone();
+                        menu = menu.entry(
+                            format!(
+                                "{} · {}{}",
+                                class.name,
+                                module.file_name().unwrap_or_default().to_string_lossy(),
+                                if class.spring_boot {
+                                    " · Spring Boot"
+                                } else {
+                                    ""
+                                }
+                            ),
+                            None,
+                            move |window, cx| {
+                                form.update(cx, |form, cx| {
+                                    form.java_module.update(cx, |field, cx| {
+                                        field.set_text(&module.to_string_lossy(), window, cx)
+                                    });
+                                    form.java_main_class.update(cx, |field, cx| {
+                                        field.set_text(&class.name, window, cx)
+                                    });
+                                })
+                                .log_err();
+                            },
+                        );
+                    }
+                    menu
+                }))
+            });
+        let is_java = matches!(&self.configuration, Configuration::Debug(scenario) if scenario.adapter.as_ref() == "Java");
+        let is_task = matches!(self.configuration, Configuration::Task(_));
+        let ready = self.buffer.is_some() && !self.saving && !self.java_loading;
+        v_flex().id("run-configuration").size_full().overflow_y_scroll().p_6()
+            .child(v_flex().w_full().max_w(px(900.)).gap_4()
+                .child(h_flex().justify_between().child(Label::new("Run Configuration").size(LabelSize::Large))
+                    .child(Button::new("run-json", "Open Source Configuration").disabled(!ready).tooltip(Tooltip::text("Saves this form and opens the matching configuration file")).on_click(cx.listener(|this, _, window, cx| this.open_source(window, cx)))))
+                .child(form_row("Name", self.label.clone()))
+                .child(form_row(match self.configuration.entry_key() { "command" => "Command", "mainClass" => "Main class", "module" => "Module", _ => "Program" }, self.command.clone()))
+                .child(form_row(if java_run { "Application module" } else { "Project directory" }, v_flex().gap_2().when(java_run, |this| this.child(self.java_module.clone())).child(div().debug_selector(|| "run-module-picker".into()).child(modules))))
+                .when(java_run, |this| this
+                    .child(form_row("Main class", v_flex().gap_2().child(self.java_main_class.clone()).child(h_flex().gap_2().child(main_classes).child(Button::new("refresh-java-mains", "Detect Again").disabled(self.java_loading).on_click(cx.listener(|this, _, window, cx| this.refresh_java_classes(window, cx)))))))
+                    .child(Label::new("The application module supplies the classpath. A unique Spring Boot entry point is selected automatically; other main classes can be chosen above.").size(LabelSize::Small).color(Color::Muted)))
+                .child(form_row("Working directory", h_flex().gap_2().child(self.cwd.clone()).child(Button::new("browse-run-directory", "Browse…").on_click(cx.listener(|this, _, window, cx| this.browse_directory(window, cx))))))
+                .child(form_row(if self.is_maven_run(cx) { "Maven arguments" } else { "Arguments" }, arguments))
+                .child(Label::new(if self.arguments_as_string { "This adapter uses a command-line string. Enter program arguments in the row above." } else if self.literal_args || !is_task { "Each row is one argument. Paths and values containing spaces are quoted automatically." } else { "This existing task uses shell syntax in its arguments. You can switch to literal values in Advanced Options." }).size(LabelSize::Small).color(Color::Muted))
+                .when(self.is_maven_run(cx), |this| this.child(form_row("Spring profiles", self.spring_profiles.clone())).child(form_row("Maven profiles", self.maven_profiles.clone())).child(form_row("Program arguments", self.spring_arguments.clone())))
+                .when(is_java || self.is_maven_run(cx), |this| this.child(form_row("JVM options", self.vm_arguments.clone())))
+                .child(form_row("Environment", environment))
+                .child(h_flex().gap_2().child(Label::new("JDK, Maven and interpreters inherit project settings.").size(LabelSize::Small).color(Color::Muted))
+                    .child(Button::new("run-toolchains", "Project Toolchains…").on_click(cx.listener(|this, _, window, cx| {
+                        let target = this.active_project_path(cx).map(|path| zed_actions::OpenSettingsAtTarget::Project { worktree_id: path.worktree_id.to_usize() });
+                        window.dispatch_action(zed_actions::OpenSettingsPage { page: "Toolchains".into(), target }.boxed_clone(), cx);
+                    }))))
+                .child(form_row("Before launch", preparation))
+                .child(Button::new("run-advanced", if self.advanced { "Hide Advanced Options" } else { "Advanced Options" }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); })))
+                .when(self.advanced && is_task, |this| this.child(v_flex().gap_2()
+                    .child(Switch::new("run-literal-args", ToggleState::from(self.literal_args)).label("Quote argument values automatically").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.literal_args = *state == ToggleState::Selected; this.mark_dirty(cx); })))
+                    .child(Switch::new("run-parallel", ToggleState::from(self.parallel)).label("Allow concurrent instances").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.parallel = *state == ToggleState::Selected; this.mark_dirty(cx); })))))
+                .when_some(self.error.clone(), |this, error| this.child(Label::new(error).color(Color::Error)))
+                .child(h_flex().gap_2()
+                    .child(Button::new("save-run", if self.saving { "Saving…" } else { "Save Configuration" }).disabled(!ready || !self.dirty).on_click(cx.listener(|this, _, window, cx| { this.persist(window, cx).detach_and_prompt_err("Could not save configuration", window, cx, |_, _, _| None); })))
+                    .child(Button::new("save-and-run", if is_task { "Save and Run" } else { "Save and Debug" }).disabled(!ready).on_click(cx.listener(|this, _, window, cx| this.save_and_run(window, cx)))))
+            )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    async fn java_form_selects_the_application_without_changing_its_working_directory(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use project::{FakeFs, Fs as _};
+        use util::path;
+        crate::tests::init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(path!("/reactor"), json!({
+            "pom.xml": "<project><packaging>pom</packaging><modules><module>app</module><module>common</module></modules></project>",
+            "app": {"pom.xml":"<project/>","src":{"main":{"java":{"example":{"App.java": "package example; @SpringBootApplication public class App { public static void main(String[] args) {} }", "Utility.java":"package example; class Utility { public static void main(String[] args) {} }"}}}}},
+            "common": {"pom.xml":"<project/>"}, ".novcode":{"tasks.json":"[]"}
+        })).await;
+        let project = Project::test(fs.clone(), [path!("/reactor").as_ref()], cx).await;
+        let window = crate::tests::init_test_workspace(&project, cx).await;
+        let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let worktree = project.read_with(cx, |project, cx| {
+            project.visible_worktrees(cx).next().unwrap().read(cx).id()
+        });
+        cx.update(|window, cx| {
+            RunConfiguration::open(
+                workspace.downgrade(),
+                Configuration::Task(TaskTemplate {
+                    label: "Boot".into(),
+                    command: "mvn".into(),
+                    args: vec!["spring-boot:run".into()],
+                    cwd: Some(path!("/reactor").into()),
+                    ..Default::default()
+                }),
+                None,
+                Some(worktree),
+                task::TaskContext::default(),
+                window,
+                cx,
+            )
+        });
+        cx.run_until_parked();
+        let form = workspace.read_with(cx, |workspace, cx| {
+            workspace
+                .items_of_type::<RunConfiguration>(cx)
+                .next()
+                .unwrap()
+        });
+        form.read_with(cx, |form, cx| {
+            assert_eq!(form.java_main_class.read(cx).text(cx), "example.App");
+            assert_eq!(form.java_module.read(cx).text(cx), path!("/reactor/app"));
+            assert_eq!(form.cwd.read(cx).text(cx), path!("/reactor"));
+            assert_eq!(form.java_candidates.len(), 2);
+        });
+        form.update_in(cx, |form, window, cx| form.persist(window, cx))
+            .await
+            .unwrap();
+        let saved = fs
+            .load(std::path::Path::new(path!("/reactor/.novcode/tasks.json")))
+            .await
+            .unwrap();
+        let tasks: Vec<TaskTemplate> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(
+            tasks[0].java.as_ref().unwrap().main_class.as_deref(),
+            Some("example.App")
+        );
+        assert_eq!(tasks[0].cwd.as_deref(), Some(path!("/reactor")));
+    }
+
+    #[test]
+    fn environment_table_preserves_values_and_rejects_ambiguous_names() {
+        let env = environment_values([
+            ("JAVA_HOME".into(), "C:\\Java SDK\\jdk-21".into()),
+            ("TOKEN".into(), "a=b; $literal".into()),
+            (String::new(), String::new()),
+        ])
+        .unwrap();
+        assert_eq!(env["JAVA_HOME"], "C:\\Java SDK\\jdk-21");
+        assert_eq!(env["TOKEN"], "a=b; $literal");
+        assert!(environment_values([("X".into(), "1".into()), ("X".into(), "2".into())]).is_err());
+        assert!(environment_values([("".into(), "value".into())]).is_err());
+    }
     #[test]
     fn edits_preserve_other_entries_and_detect_conflicts() {
         let content = "[\n// keep this comment\n{\"label\":\"server\",\"command\":\"mvn\",\"custom\":true},\n{\"label\":\"web\",\"command\":\"pnpm\"},\n]";
@@ -486,7 +1365,7 @@ mod tests {
         let fs = FakeFs::new(cx.executor());
         fs.insert_tree(
             path!("/project"),
-            json!({"main.py": "print('hello')", ".novcode": {"tasks.json": "[]"}}),
+            json!({"main.py": "print('hello')", "module": {"pom.xml": "<project/>"}, ".novcode": {"tasks.json": "[]"}}),
         )
         .await;
         let project = Project::test(fs.clone(), [path!("/project").as_ref()], cx).await;
@@ -509,6 +1388,7 @@ mod tests {
                 }),
                 None,
                 Some(worktree),
+                task::TaskContext::default(),
                 window,
                 cx,
             )
@@ -521,6 +1401,18 @@ mod tests {
                 .unwrap()
         });
         assert!(form.read_with(cx, |form, _| form.buffer.is_some()));
+        let selector = cx.debug_bounds("run-module-picker").unwrap();
+        cx.simulate_click(selector.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        let module = cx
+            .debug_bounds(concat!("MENU_ITEM-", path!("/project/module")))
+            .expect("The module selector should list detected projects");
+        cx.simulate_click(module.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            form.read_with(cx, |form, cx| form.cwd.read(cx).text(cx)),
+            path!("/project/module")
+        );
         form.update_in(cx, |form, window, cx| form.persist(window, cx))
             .await
             .unwrap();
@@ -532,5 +1424,42 @@ mod tests {
         assert_eq!(value[0]["command"], "python");
         assert_eq!(value[0]["args"], json!(["main.py"]));
         assert!(!form.read_with(cx, |form, cx| form.is_dirty(cx)));
+        form.update_in(cx, |form, window, cx| {
+            form.arguments
+                .push(field("a b;$literal", "Argument", window, cx));
+            form.environment.push((
+                field("PYTHONUTF8", "Name", window, cx),
+                field("1", "Value", window, cx),
+            ));
+            form.before_launch = 2;
+            form.steps.push(StepFields {
+                command: field("python", "Command", window, cx),
+                args: vec![field("prepare.py", "Argument", window, cx)],
+                cwd: field("tools", "Working directory", window, cx),
+            });
+            form.observe_fields(window, cx);
+            form.mark_dirty(cx);
+        });
+        form.update_in(cx, |form, window, cx| form.persist(window, cx))
+            .await
+            .unwrap();
+        let saved = fs
+            .load(std::path::Path::new(path!("/project/.novcode/tasks.json")))
+            .await
+            .unwrap();
+        let tasks: Vec<TaskTemplate> = serde_json::from_str(&saved).unwrap();
+        assert_eq!(tasks[0].args, ["main.py", "a b;$literal"]);
+        assert!(tasks[0].literal_args);
+        assert_eq!(tasks[0].env["PYTHONUTF8"], "1");
+        assert_eq!(
+            tasks[0].before_launch,
+            BeforeLaunch::Custom {
+                steps: vec![LaunchStep {
+                    command: "python".into(),
+                    args: vec!["prepare.py".into()],
+                    cwd: Some("tools".into())
+                }]
+            }
+        );
     }
 }

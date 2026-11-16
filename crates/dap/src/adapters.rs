@@ -155,6 +155,7 @@ pub struct DebugTaskDefinition {
 impl DebugTaskDefinition {
     pub fn to_scenario(&self) -> DebugScenario {
         DebugScenario {
+            before_launch: Default::default(),
             label: self.label.clone(),
             adapter: self.adapter.clone().into(),
             build: None,
@@ -405,6 +406,7 @@ impl DebugAdapter for FakeAdapter {
         let config = serde_json::to_value(zed_scenario.request).unwrap();
 
         Ok(DebugScenario {
+            before_launch: Default::default(),
             adapter: zed_scenario.adapter,
             label: zed_scenario.label,
             build: None,

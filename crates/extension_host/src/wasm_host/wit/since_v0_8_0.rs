@@ -316,6 +316,7 @@ impl TryFrom<DebugScenario> for extension::DebugScenario {
             adapter: value.adapter.into(),
             label: value.label.into(),
             build: value.build.map(Into::into),
+            before_launch: Default::default(),
             config: serde_json::Value::from_str(&value.config)?,
             tcp_connection: value.tcp_connection.map(Into::into),
         })

@@ -25,6 +25,7 @@ mod go_locator {
             save: SaveStrategy::default(),
             hooks: Default::default(),
             test_report: None,
+            ..Default::default()
         };
 
         let scenario = locator
@@ -55,6 +56,7 @@ mod go_locator {
             save: SaveStrategy::default(),
             hooks: Default::default(),
             test_report: None,
+            ..Default::default()
         };
 
         let scenario = locator
@@ -234,6 +236,7 @@ mod go_locator {
             save: SaveStrategy::default(),
             hooks: Default::default(),
             test_report: None,
+            ..Default::default()
         };
 
         let scenario = locator
@@ -276,9 +279,11 @@ mod python_locator {
             save: task::SaveStrategy::default(),
             hooks: Default::default(),
             test_report: None,
+            ..Default::default()
         };
 
         let expected_scenario = DebugScenario {
+            before_launch: Default::default(),
             adapter: "Debugpy".into(),
             label: "run module 'main.py'".into(),
             build: None,

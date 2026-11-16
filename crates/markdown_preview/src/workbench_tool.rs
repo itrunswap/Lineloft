@@ -4,12 +4,12 @@ use ui::prelude::*;
 use workspace::{
     Workspace,
     dock::DockPosition,
-    workbench_tools::{ToolView, ToolViewKind},
+    workbench_tools::{ToolView, ToolViewKind, tool_empty_state},
 };
 
 struct PreviewKind;
 impl ToolViewKind for PreviewKind {
-    const NAME: &'static str = "Preview";
+    const NAME: &'static str = "Markdown Preview";
     const ICON: IconName = IconName::Eye;
 }
 pub fn register(workspace: &mut Workspace) {
@@ -95,18 +95,20 @@ impl Render for PreviewTool {
                     self.preview = Some((editor, preview));
                 }
             }
+        } else {
+            self.preview = None;
         }
         let root = v_flex().size_full().min_h_0().track_focus(&self.focus);
         if let Some((_, preview)) = &self.preview {
             root.child(preview.clone()).into_any_element()
         } else {
-            root.justify_center()
-                .items_center()
-                .gap_3()
-                .child(Icon::new(IconName::Eye).size(IconSize::XLarge))
-                .child(Label::new("Preview"))
-                .child(Label::new("Open a Markdown file to preview it here").color(Color::Muted))
-                .into_any_element()
+            root.child(tool_empty_state(
+                IconName::Eye,
+                "Markdown Preview",
+                "Open a Markdown file to preview it here",
+                None,
+            ))
+            .into_any_element()
         }
     }
 }

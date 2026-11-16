@@ -128,6 +128,10 @@ pub struct TerminalSettingsContent {
     pub run_font_family: Option<FontFamilyName>,
     /// Font size for Run tasks and the debugger console. Inherits the terminal size when unset.
     pub run_font_size: Option<FontSize>,
+    /// Request ANSI colors from Run/Debug programs. Explicit task environment variables take precedence.
+    pub run_force_color: Option<bool>,
+    /// Highlight standard log level tokens in Run/Debug output that has no ANSI color.
+    pub run_highlight_log_levels: Option<bool>,
 
     /// Sets the terminal's font fallbacks.
     ///
@@ -246,7 +250,7 @@ pub struct TerminalSettingsContent {
 crate::fallible_options::flattened_deserialize!(TerminalSettingsContent {
     sections: { project },
     options: {
-        font_size, font_family, run_font_family, run_font_size, font_fallbacks, line_height, font_features, font_weight,
+        font_size, font_family, run_font_family, run_font_size, run_force_color, run_highlight_log_levels, font_fallbacks, line_height, font_features, font_weight,
         cursor_shape, blinking, alternate_scroll, option_as_meta, copy_on_select,
         keep_selection_on_copy, open_links_in_mouse_mode, button, dock, starts_open, flexible,
         default_width, default_height, max_scroll_history_lines, scroll_multiplier, toolbar,

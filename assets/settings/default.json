@@ -2041,6 +2041,8 @@
   },
   // Settings specific to the terminal
   "terminal": {
+    "run_force_color": true,
+    "run_highlight_log_levels": true,
     // What shell to use when opening a terminal. May take 3 values:
     // 1. Use the system's default terminal configuration in /etc/passwd
     //      "shell": "system"

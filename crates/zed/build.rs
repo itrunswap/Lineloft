@@ -118,8 +118,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ));
             println!("cargo:rerun-if-changed={}", conpty_source.display());
             println!("cargo:rerun-if-changed={}", console_source.display());
-            std::fs::copy(conpty_source, conpty_dll_target)?;
-            std::fs::copy(console_source, open_console_target)?;
+            for (source, target) in [
+                (conpty_source, conpty_dll_target),
+                (console_source, open_console_target),
+            ] {
+                // Running terminals can lock these runtimes even when their contents are unchanged.
+                let source_bytes = std::fs::read(&source)?;
+                match std::fs::read(&target) {
+                    Ok(target_bytes) if target_bytes == source_bytes => continue,
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error.into()),
+                }
+                std::fs::copy(source, target)?;
+            }
         }
 
         println!("cargo:rerun-if-env-changed=RELEASE_CHANNEL");

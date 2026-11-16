@@ -12,6 +12,119 @@ use tests::{init_test, init_test_workspace};
 use util::path;
 
 #[gpui::test]
+async fn test_console_sources_and_sessions_are_isolated(cx: &mut TestAppContext) {
+    use project::debugger::session::{OutputSource, OutputToken};
+    init_test(cx);
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(path!("/project"), json!({"main.rs": "fn main() {}"}))
+        .await;
+    let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
+    let workspace = init_test_workspace(&project, cx).await;
+    let cx = &mut VisualTestContext::from_window(*workspace, cx);
+    let first = start_debug_session(&workspace, cx, |client| {
+        client.on_request::<dap::requests::Evaluate, _>(|_, args| {
+            assert_eq!(args.frame_id, Some(77));
+            Ok(
+                serde_json::from_value(json!({"result": "42", "variablesReference": 0}))
+                    .expect("evaluation response"),
+            )
+        });
+    })
+    .expect("first session");
+    let second = start_debug_session(&workspace, cx, |_| {}).expect("second session");
+    let client = first.read_with(cx, |session, _| session.adapter_client().expect("adapter"));
+    client
+        .fake_event(dap::messages::Events::Output(
+            serde_json::from_value(json!({"category": "stdout", "output": "application output\n"}))
+                .expect("output event"),
+        ))
+        .await;
+    let task = first.update(cx, |session, cx| {
+        session.evaluate(
+            "answer".into(),
+            Some(dap::EvaluateArgumentsContext::Repl),
+            Some(77),
+            None,
+            cx,
+        )
+    });
+    task.await;
+    cx.run_until_parked();
+    first.read_with(cx, |session, _| {
+        let (output, _) = session.output(OutputToken(0), OutputSource::Adapter);
+        assert_eq!(
+            output
+                .map(|event| event.output.as_str())
+                .collect::<Vec<_>>(),
+            ["application output\n"]
+        );
+        let (output, _) = session.output(OutputToken(0), OutputSource::Evaluation);
+        assert_eq!(
+            output
+                .map(|event| event.output.as_str())
+                .collect::<Vec<_>>(),
+            ["> answer", "< 42"]
+        );
+    });
+    second.read_with(cx, |session, _| {
+        assert_eq!(
+            session
+                .output(OutputToken(0), OutputSource::Adapter)
+                .0
+                .count(),
+            0
+        );
+        assert_eq!(
+            session
+                .output(OutputToken(0), OutputSource::Evaluation)
+                .0
+                .count(),
+            0
+        );
+    });
+}
+
+#[gpui::test]
+async fn test_console_bounds_large_unicode_output(cx: &mut TestAppContext) {
+    use project::debugger::session::{OutputSource, OutputToken};
+    init_test(cx);
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(path!("/project"), json!({"main.rs": "fn main() {}"}))
+        .await;
+    let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
+    let workspace = init_test_workspace(&project, cx).await;
+    let cx = &mut VisualTestContext::from_window(*workspace, cx);
+    let session = start_debug_session(&workspace, cx, |_| {}).expect("session");
+    let client = session.read_with(cx, |session, _| session.adapter_client().expect("adapter"));
+    for _ in 0..6 {
+        client
+            .fake_event(dap::messages::Events::Output(
+                serde_json::from_value(
+                    json!({"category": "stdout", "output": "日志🦀\n".repeat(150_000)}),
+                )
+                .expect("large output"),
+            ))
+            .await;
+    }
+    cx.run_until_parked();
+    session.read_with(cx, |session, _| {
+        let bytes: usize = session
+            .output(OutputToken(0), OutputSource::Adapter)
+            .0
+            .map(|event| event.output.len())
+            .sum();
+        assert!(bytes <= 4 * 1024 * 1024);
+    });
+    let running = active_debug_session_panel(workspace, cx)
+        .read_with(cx, |session, _| session.running_state().clone());
+    running.read_with(cx, |running, cx| {
+        let text = running.console().read(cx).editor().read(cx).text(cx);
+        assert!(text.len() <= 2 * 1024 * 1024 + 6);
+        assert!(text.ends_with("日志🦀\n"));
+    });
+}
+
+#[gpui::test]
 async fn test_handle_output_event(executor: BackgroundExecutor, cx: &mut TestAppContext) {
     init_test(cx);
 

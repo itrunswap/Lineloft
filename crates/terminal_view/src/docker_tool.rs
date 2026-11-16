@@ -1,18 +1,21 @@
 use anyhow::{Context as _, Result};
+use db::kvp::KeyValueStore;
 use futures::{
     FutureExt,
     future::{Either, select},
 };
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Task, Window};
 use serde::Deserialize;
-use std::time::Duration;
+use std::{path::PathBuf, time::Duration};
 use ui::{Tooltip, prelude::*};
 use util::ResultExt;
 use workspace::{
     Workspace,
     dock::DockPosition,
-    workbench_tools::{ToolView, ToolViewKind},
+    workbench_tools::{ToolView, ToolViewKind, tool_empty_state},
 };
+
+const DOCKER_EXECUTABLE_KEY: &str = "novcode.docker.executable";
 
 struct DockerKind;
 impl ToolViewKind for DockerKind {
@@ -59,11 +62,15 @@ fn containers(output: &str) -> Result<Vec<Container>> {
         .map(|line| serde_json::from_str(line).context("Invalid Docker container response"))
         .collect()
 }
-async fn docker(args: Vec<String>, executor: gpui::BackgroundExecutor) -> Result<String> {
+async fn docker(
+    executable: PathBuf,
+    args: Vec<String>,
+    executor: gpui::BackgroundExecutor,
+) -> Result<String> {
     // Docker forwards a container's stderr separately even when `logs` succeeds.
     let include_stderr = args.first().is_some_and(|arg| arg == "logs");
     let run = async move {
-        util::command::new_command("docker")
+        util::command::new_command(executable)
             .args(&args)
             .kill_on_drop(true)
             .output()
@@ -89,10 +96,13 @@ async fn docker(args: Vec<String>, executor: gpui::BackgroundExecutor) -> Result
     Ok(text)
 }
 struct DockerTool {
+    executable: PathBuf,
     containers: Vec<Container>,
     selected: Option<String>,
     busy: bool,
     error: Option<String>,
+    missing_executable: bool,
+    show_details: bool,
     output: Entity<editor::Editor>,
     focus: FocusHandle,
     pending: Task<()>,
@@ -106,10 +116,18 @@ impl DockerTool {
             editor
         });
         let mut tool = Self {
+            executable: KeyValueStore::global(cx)
+                .read_kvp(DOCKER_EXECUTABLE_KEY)
+                .log_err()
+                .flatten()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| "docker".into()),
             containers: Vec::new(),
             selected: None,
             busy: false,
             error: None,
+            missing_executable: false,
+            show_details: false,
             output,
             focus: cx.focus_handle(),
             pending: Task::ready(()),
@@ -131,6 +149,55 @@ impl DockerTool {
             cx,
         );
     }
+    fn locate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Locate Docker executable".into()),
+        });
+        self.busy = true;
+        cx.notify();
+        self.pending = cx.spawn_in(window, async move |this, cx| {
+            let result: Result<Option<PathBuf>> = async {
+                let Some(path) = prompt.await??.and_then(|paths| paths.into_iter().next()) else {
+                    return Ok(None);
+                };
+                let executor = cx.background_executor().clone();
+                let version = cx
+                    .background_spawn(docker(path.clone(), vec!["--version".into()], executor))
+                    .await?;
+                anyhow::ensure!(
+                    version.starts_with("Docker version "),
+                    "The selected file is not a Docker CLI executable"
+                );
+                Ok(Some(path))
+            }
+            .await;
+            this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok(Some(path)) => {
+                        this.executable = path;
+                        let path = this.executable.to_string_lossy().into_owned();
+                        let store = KeyValueStore::global(cx);
+                        cx.background_spawn(async move {
+                            store.write_kvp(DOCKER_EXECUTABLE_KEY.into(), path).await
+                        })
+                        .detach_and_log_err(cx);
+                        this.refresh(window, cx);
+                    }
+                    Ok(None) => {}
+                    Err(error) => this.error = Some(format!("{error:#}")),
+                }
+                cx.notify();
+            })
+            .log_err();
+        });
+    }
     fn run(
         &mut self,
         args: Vec<String>,
@@ -143,9 +210,10 @@ impl DockerTool {
         }
         self.busy = true;
         self.error = None;
+        self.show_details = false;
         let executor = cx.background_executor().clone();
         let operation = args.first().cloned().unwrap_or_default();
-        let work = cx.background_spawn(docker(args, executor));
+        let work = cx.background_spawn(docker(self.executable.clone(), args, executor));
         self.pending = cx.spawn_in(window, async move |this, cx| {
             let result = work.await;
             this.update_in(cx, |this, window, cx| {
@@ -153,6 +221,7 @@ impl DockerTool {
                 match result {
                     Ok(text) if listing => match containers(&text) {
                         Ok(containers) => {
+                            this.missing_executable = false;
                             if this.selected.as_ref().is_some_and(|id| {
                                 !containers.iter().any(|container| &container.id == id)
                             }) {
@@ -170,7 +239,18 @@ impl DockerTool {
                             this.refresh(window, cx);
                         }
                     }
-                    Err(error) => this.error = Some(format!("{error:#}")),
+                    Err(error) => {
+                        this.missing_executable = error.chain().any(|cause| {
+                            cause
+                                .downcast_ref::<std::io::Error>()
+                                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+                        });
+                        this.error = Some(format!("{error:#}"));
+                        if listing {
+                            this.containers.clear();
+                            this.selected = None;
+                        }
+                    }
                 }
                 cx.notify();
             })
@@ -186,12 +266,90 @@ impl Focusable for DockerTool {
 }
 impl Render for DockerTool {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.containers.is_empty() {
+            let description = if self.busy {
+                "Connecting to Docker…"
+            } else if self.missing_executable {
+                "No Docker executable found. Locate or install Docker to run Docker containers."
+            } else if self.error.is_some() {
+                "Cannot connect to Docker. Start the engine or check the selected Docker executable."
+            } else {
+                "No containers in the current Docker context."
+            };
+            return v_flex()
+                .size_full()
+                .track_focus(&self.focus)
+                .child(tool_empty_state(
+                    if self.error.is_some() {
+                        IconName::Warning
+                    } else {
+                        DockerKind::ICON
+                    },
+                    "Docker",
+                    description,
+                    Some(
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("locate-docker", "Locate Docker…")
+                                            .disabled(self.busy)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.locate(window, cx)
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("retry-docker", "Refresh")
+                                            .disabled(self.busy)
+                                            .on_click(cx.listener(|this, _, window, cx| {
+                                                this.refresh(window, cx)
+                                            })),
+                                    ),
+                            )
+                            .when(self.error.is_some(), |this| {
+                                this.child(
+                                    Button::new(
+                                        "docker-details",
+                                        if self.show_details {
+                                            "Hide Details"
+                                        } else {
+                                            "Show Details"
+                                        },
+                                    )
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.show_details = !this.show_details;
+                                            cx.notify();
+                                        },
+                                    )),
+                                )
+                            })
+                            .when(self.show_details, |this| {
+                                this.child(
+                                    Label::new(self.error.clone().unwrap_or_default())
+                                        .size(LabelSize::Small)
+                                        .color(Color::Muted),
+                                )
+                            })
+                            .into_any_element(),
+                    ),
+                ))
+                .into_any_element();
+        }
         let mut toolbar = h_flex()
             .h(px(32.))
             .px_2()
             .gap_1()
             .child(Label::new("Containers · local Docker context").size(LabelSize::Small))
             .child(div().flex_1())
+            .child(
+                IconButton::new("docker-executable", IconName::Settings)
+                    .disabled(self.busy)
+                    .tooltip(Tooltip::text("Locate Docker"))
+                    .on_click(cx.listener(|this, _, window, cx| this.locate(window, cx))),
+            )
             .child(
                 IconButton::new("refresh-containers", IconName::ArrowCircle)
                     .disabled(self.busy)
@@ -299,6 +457,7 @@ impl Render for DockerTool {
                     .border_color(cx.theme().colors().border)
                     .child(self.output.clone()),
             )
+            .into_any_element()
     }
 }
 

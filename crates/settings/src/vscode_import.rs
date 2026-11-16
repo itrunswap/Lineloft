@@ -929,6 +929,8 @@ impl VsCodeSettings {
         skip_default(TerminalSettingsContent {
             run_font_family: None,
             run_font_size: None,
+            run_force_color: None,
+            run_highlight_log_levels: None,
             alternate_scroll: None,
             blinking: self
                 .read_bool("terminal.integrated.cursorBlinking")

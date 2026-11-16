@@ -26,6 +26,8 @@ pub struct TerminalSettings {
     pub font_family: Option<FontFamilyName>,
     pub run_font_family: Option<FontFamilyName>,
     pub run_font_size: Option<Pixels>,
+    pub run_force_color: bool,
+    pub run_highlight_log_levels: bool,
     pub font_fallbacks: Option<FontFallbacks>,
     pub font_features: Option<FontFeatures>,
     pub font_weight: Option<FontWeight>,
@@ -93,6 +95,8 @@ impl settings::Settings for TerminalSettings {
             font_family: user_content.font_family,
             run_font_family: user_content.run_font_family,
             run_font_size: user_content.run_font_size.map(|size| size.into_gpui()),
+            run_force_color: user_content.run_force_color.unwrap_or(true),
+            run_highlight_log_levels: user_content.run_highlight_log_levels.unwrap_or(true),
             font_fallbacks: user_content.font_fallbacks.map(|fallbacks| {
                 FontFallbacks::from_fonts(
                     fallbacks

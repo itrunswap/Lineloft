@@ -10,14 +10,15 @@ use util::ResultExt;
 use workspace::{Member, Pane, PaneAxis, Workspace};
 
 use crate::session::running::{
-    self, DebugTerminal, RunningState, SubView, breakpoint_list::BreakpointList, console::Console,
+    self, RunningState, SubView, breakpoint_list::BreakpointList, console::Console,
     loaded_source_list::LoadedSourceList, memory_view::MemoryView, module_list::ModuleList,
-    stack_frame_list::StackFrameList, variable_list::VariableList,
+    program_console::ProgramConsole, stack_frame_list::StackFrameList, variable_list::VariableList,
 };
 
 #[derive(Clone, Hash, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) enum DebuggerPaneItem {
     Console,
+    Evaluate,
     Variables,
     BreakpointList,
     Frames,
@@ -31,15 +32,22 @@ impl DebuggerPaneItem {
     pub(crate) fn all() -> &'static [DebuggerPaneItem] {
         static VARIANTS: &[DebuggerPaneItem] = &[
             DebuggerPaneItem::Console,
+            DebuggerPaneItem::Evaluate,
             DebuggerPaneItem::Variables,
             DebuggerPaneItem::BreakpointList,
             DebuggerPaneItem::Frames,
             DebuggerPaneItem::Modules,
             DebuggerPaneItem::LoadedSources,
-            DebuggerPaneItem::Terminal,
             DebuggerPaneItem::MemoryView,
         ];
         VARIANTS
+    }
+
+    pub(crate) fn current(self) -> Self {
+        match self {
+            Self::Terminal => Self::Console,
+            other => other,
+        }
     }
 
     pub(crate) fn is_supported(&self, capabilities: &Capabilities) -> bool {
@@ -57,20 +65,25 @@ impl DebuggerPaneItem {
 
     pub(crate) fn to_shared_string(self) -> SharedString {
         match self {
-            DebuggerPaneItem::Console => SharedString::new_static("Console"),
+            DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => {
+                SharedString::new_static("Console")
+            }
+            DebuggerPaneItem::Evaluate => SharedString::new_static("Evaluate"),
             DebuggerPaneItem::Variables => SharedString::new_static("Variables"),
             DebuggerPaneItem::BreakpointList => SharedString::new_static("Breakpoints"),
             DebuggerPaneItem::Frames => SharedString::new_static("Frames"),
             DebuggerPaneItem::Modules => SharedString::new_static("Modules"),
             DebuggerPaneItem::LoadedSources => SharedString::new_static("Sources"),
-            DebuggerPaneItem::Terminal => SharedString::new_static("Terminal"),
             DebuggerPaneItem::MemoryView => SharedString::new_static("Memory View"),
         }
     }
     pub(crate) fn tab_tooltip(self) -> SharedString {
         let tooltip = match self {
-            DebuggerPaneItem::Console => {
-                "Displays program output and allows manual input of debugger commands"
+            DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => {
+                "Program output and input for this debug session"
+            }
+            DebuggerPaneItem::Evaluate => {
+                "Evaluate expressions in the selected thread and stack frame"
             }
             DebuggerPaneItem::Variables => {
                 "Shows current values of local and global variables in the current stack frame"
@@ -82,9 +95,6 @@ impl DebuggerPaneItem {
             DebuggerPaneItem::Modules => "Shows all modules or libraries loaded by the program",
             DebuggerPaneItem::LoadedSources => {
                 "Lists all source files currently loaded and used by the debugger"
-            }
-            DebuggerPaneItem::Terminal => {
-                "Provides an interactive terminal session within the debugging environment"
             }
             DebuggerPaneItem::MemoryView => "Allows inspection of memory contents",
         };
@@ -100,8 +110,92 @@ impl From<DebuggerPaneItem> for SharedString {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct SerializedLayout {
+    #[serde(default)]
+    pub(crate) version: u32,
     pub(crate) panes: SerializedPaneLayout,
     pub(crate) dock_axis: Axis,
+}
+
+const LAYOUT_VERSION: u32 = 1;
+
+impl SerializedLayout {
+    pub(crate) fn migrate(&mut self) {
+        if self.version >= LAYOUT_VERSION {
+            return;
+        }
+        let mut migrated_default = false;
+        if let SerializedPaneLayout::Group {
+            children, flexes, ..
+        } = &mut self.panes
+            && let [
+                SerializedPaneLayout::Pane(left),
+                SerializedPaneLayout::Pane(center),
+                SerializedPaneLayout::Pane(right),
+            ] = children.as_slice()
+            && left.children == [DebuggerPaneItem::Frames, DebuggerPaneItem::BreakpointList]
+            && center.children == [DebuggerPaneItem::Console, DebuggerPaneItem::Variables]
+            && right.children == [DebuggerPaneItem::Terminal]
+        {
+            // The old default always reserved a third column, even without a terminal.
+            // Only that exact tab arrangement is collapsed; custom groups keep their geometry.
+            let left = left.clone();
+            *children = vec![
+                SerializedPaneLayout::Pane(left),
+                SerializedPaneLayout::Pane(SerializedPane {
+                    children: vec![
+                        DebuggerPaneItem::Console,
+                        DebuggerPaneItem::Variables,
+                        DebuggerPaneItem::Evaluate,
+                    ],
+                    active_item: Some(DebuggerPaneItem::Console),
+                }),
+            ];
+            *flexes = Some(vec![0.5, 1.5]);
+            migrated_default = true;
+        }
+        if !migrated_default {
+            let has_terminal = self.panes.contains(DebuggerPaneItem::Terminal);
+            self.panes.migrate_items(!has_terminal);
+        }
+        self.version = LAYOUT_VERSION;
+    }
+}
+
+impl SerializedPaneLayout {
+    fn contains(&self, item: DebuggerPaneItem) -> bool {
+        match self {
+            Self::Pane(pane) => pane.children.contains(&item),
+            Self::Group { children, .. } => children.iter().any(|child| child.contains(item)),
+        }
+    }
+
+    fn migrate_items(&mut self, add_program_console: bool) {
+        let migrate = |item| match item {
+            DebuggerPaneItem::Console => DebuggerPaneItem::Evaluate,
+            DebuggerPaneItem::Terminal => DebuggerPaneItem::Console,
+            other => other,
+        };
+        match self {
+            Self::Pane(pane) => {
+                let had_console = pane.children.contains(&DebuggerPaneItem::Console);
+                for item in &mut pane.children {
+                    *item = migrate(*item);
+                }
+                pane.active_item = pane.active_item.map(migrate);
+                if had_console && add_program_console {
+                    pane.children.insert(0, DebuggerPaneItem::Console);
+                    if pane.active_item == Some(DebuggerPaneItem::Evaluate) {
+                        pane.active_item = Some(DebuggerPaneItem::Console);
+                    }
+                }
+            }
+            Self::Group { children, .. } => {
+                for child in children {
+                    child.migrate_items(add_program_console);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -142,6 +236,7 @@ pub(crate) fn build_serialized_layout(
     cx: &App,
 ) -> SerializedLayout {
     SerializedLayout {
+        version: LAYOUT_VERSION,
         dock_axis,
         panes: build_serialized_pane_layout(pane_group, cx),
     }
@@ -210,7 +305,7 @@ pub(crate) fn deserialize_pane_layout(
     console: &Entity<Console>,
     breakpoint_list: &Entity<BreakpointList>,
     loaded_sources: &Entity<LoadedSourceList>,
-    terminal: &Entity<DebugTerminal>,
+    program_console: &Entity<ProgramConsole>,
     memory_view: &Entity<MemoryView>,
     subscriptions: &mut HashMap<EntityId, Subscription>,
     window: &mut Window,
@@ -235,7 +330,7 @@ pub(crate) fn deserialize_pane_layout(
                     console,
                     breakpoint_list,
                     loaded_sources,
-                    terminal,
+                    program_console,
                     memory_view,
                     subscriptions,
                     window,
@@ -308,7 +403,7 @@ pub(crate) fn deserialize_pane_layout(
                         pane_handle.clone(),
                         cx,
                     )),
-                    DebuggerPaneItem::Console => {
+                    DebuggerPaneItem::Evaluate => {
                         let view = SubView::console(
                             console.clone(),
                             running_state.clone(),
@@ -317,14 +412,16 @@ pub(crate) fn deserialize_pane_layout(
                         );
                         Box::new(view)
                     }
-                    DebuggerPaneItem::Terminal => Box::new(SubView::new(
-                        terminal.focus_handle(cx),
-                        terminal.clone().into(),
-                        DebuggerPaneItem::Terminal,
-                        running_state.clone(),
-                        pane_handle.clone(),
-                        cx,
-                    )),
+                    DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => {
+                        Box::new(SubView::new(
+                            program_console.focus_handle(cx),
+                            program_console.clone().into(),
+                            DebuggerPaneItem::Console,
+                            running_state.clone(),
+                            pane_handle.clone(),
+                            cx,
+                        ))
+                    }
                     DebuggerPaneItem::MemoryView => Box::new(SubView::new(
                         memory_view.focus_handle(cx),
                         memory_view.clone().into(),
@@ -378,5 +475,98 @@ impl SerializedPaneLayout {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn migrates_default_three_columns_once() {
+        for axis in [Axis::Horizontal, Axis::Vertical] {
+            let mut layout: SerializedLayout = serde_json::from_value(json!({
+                "dock_axis": axis,
+                "panes": { "Group": {
+                    "axis": axis.invert(), "flexes": [0.8, 1.1, 1.1],
+                    "children": [
+                        {"Pane": {"children": ["Frames", "BreakpointList"], "active_item": "BreakpointList"}},
+                        {"Pane": {"children": ["Console", "Variables"], "active_item": "Variables"}},
+                        {"Pane": {"children": ["Terminal"], "active_item": "Terminal"}}
+                    ]
+                }}
+            })).expect("legacy layout");
+            layout.migrate();
+            assert_eq!(layout.panes.in_order().len(), 2);
+            assert!(layout.panes.contains(DebuggerPaneItem::Console));
+            assert!(layout.panes.contains(DebuggerPaneItem::Evaluate));
+            assert!(!layout.panes.contains(DebuggerPaneItem::Terminal));
+            let saved = serde_json::to_value(&layout).expect("save layout");
+            assert_eq!(saved["panes"]["Group"]["flexes"], json!([0.5, 1.5]));
+            layout.migrate();
+            assert_eq!(
+                saved,
+                serde_json::to_value(&layout).expect("save migrated layout")
+            );
+        }
+    }
+
+    #[test]
+    fn preserves_custom_groups_and_updates_console_meanings() {
+        let mut layout: SerializedLayout = serde_json::from_value(json!({
+            "dock_axis": Axis::Vertical,
+            "panes": { "Group": {
+                "axis": Axis::Horizontal, "flexes": [1.2, 0.8],
+                "children": [
+                    {"Pane": {"children": ["Variables", "Console"], "active_item": "Console"}},
+                    {"Pane": {"children": ["Terminal", "Frames"], "active_item": "Terminal"}}
+                ]
+            }}
+        }))
+        .expect("custom layout");
+        layout.migrate();
+        let saved = serde_json::to_value(&layout).expect("save layout");
+        assert_eq!(saved["panes"]["Group"]["flexes"], json!([1.2_f32, 0.8_f32]));
+        let panes = layout.panes.in_order();
+        let [
+            SerializedPaneLayout::Pane(left),
+            SerializedPaneLayout::Pane(right),
+        ] = panes.as_slice()
+        else {
+            panic!("custom layout must retain both panes");
+        };
+        assert_eq!(left.active_item, Some(DebuggerPaneItem::Evaluate));
+        assert_eq!(right.active_item, Some(DebuggerPaneItem::Console));
+        assert_eq!(
+            left.children,
+            [DebuggerPaneItem::Variables, DebuggerPaneItem::Evaluate]
+        );
+        assert_eq!(
+            right.children,
+            [DebuggerPaneItem::Console, DebuggerPaneItem::Frames]
+        );
+    }
+
+    #[test]
+    fn adds_program_output_when_legacy_layout_had_no_terminal() {
+        let mut layout: SerializedLayout = serde_json::from_value(json!({
+            "dock_axis": Axis::Vertical,
+            "panes": { "Pane": {"children": ["Console", "Variables"], "active_item": "Console"}}
+        }))
+        .expect("legacy single pane");
+        layout.migrate();
+        let SerializedPaneLayout::Pane(pane) = layout.panes else {
+            panic!("single pane")
+        };
+        assert_eq!(
+            pane.children,
+            [
+                DebuggerPaneItem::Console,
+                DebuggerPaneItem::Evaluate,
+                DebuggerPaneItem::Variables
+            ]
+        );
+        assert_eq!(pane.active_item, Some(DebuggerPaneItem::Console));
     }
 }

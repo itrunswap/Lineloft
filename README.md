@@ -7,6 +7,8 @@ NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fl
 
 **[下载 Windows / macOS 安装包](https://github.com/itrunswap/novcode/releases)** · [项目与运行配置](docs/src/novcode-project-environments.md) · [完整使用说明](docs/novcode/USER_GUIDE.zh-CN.md)
 
+当前版本：**1.27.1**。本次更新包含 Java 多模块启动准备、可视化运行配置、调试输出整合、工具面板多实例修复、控制台颜色及字体／终端配置优化。具体变更见 [发布说明](RELEASE_NOTES.md)。
+
 ## 下载与安装
 
 在 Releases 中选择对应平台的附件，不要把 GitHub 自动生成的 `Source code.zip` 当成安装包。
@@ -28,10 +30,10 @@ macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文�
 - 文件树、搜索、Git、历史、符号、断点、终端、Debug、Debugger Console。
 - 自动识别项目与运行目标，手动编辑运行配置，运行实例切换、停止和重启。
 - 全局与当前项目的工具链设置；JDK、Maven、Node、Python、Go 的环境发现与选择。
-- 文本比较、Markdown Preview、Docker CLI 容器视图及构建根视图。
+- 文本比较、按需加载的内嵌网页 Preview、Markdown Preview、Docker CLI 容器视图及构建根视图。
 - 界面、编辑器、终端、运行／调试控制台的独立字体设置。
 
-Preview 当前支持 Markdown；Docker 需要本机 Docker CLI 和可用引擎；Solution 显示识别出的构建根，不是 IntelliJ 项目模型。语言导航和调试能力取决于对应语言服务／调试适配器。500 MB 是优化目标，不是所有项目和语言服务组合的内存保证。
+网页 Preview 在输入网址并加载后才启动浏览器组件；支持多个独立页面，关闭标签释放对应视图。Windows 需要 WebView2 Runtime，macOS 使用 WKWebView，Linux 使用 WebKitGTK 4.1（目前支持 X11，原生 Wayland 可使用外部浏览器）。Markdown 文件使用单独的 Markdown Preview。Docker 需要本机 Docker CLI 和可用引擎；Solution 显示识别出的构建根，不是 IntelliJ 项目模型。语言导航和调试能力取决于对应语言服务／调试适配器。500 MB 是优化目标，不是所有项目和语言服务组合的内存保证。
 
 ## 从源码运行
 
@@ -98,6 +100,16 @@ start-novcode.cmd --profile release
 
 只需要便携 ZIP 时省略 `--installer`。输出目录必须尚不存在，避免覆盖旧包。`--offline` 可复用已下载的构建依赖，例如 `build-novcode.cmd --profile release --offline --jobs 1`。
 
+较小内存的机器可在构建前设置以下环境变量，以关闭发布包中的调试符号和跨 crate LTO，仍保留 Release 优化；GitHub 构建使用相同设置。首次启用这些变量会使旧缓存重新编译：
+
+```bat
+set CARGO_PROFILE_RELEASE_DEBUG=0
+set CARGO_PROFILE_RELEASE_LTO=false
+set CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+set CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG=0
+build-novcode.cmd --profile release --jobs 1
+```
+
 ### macOS 应用与 DMG
 
 ```sh
@@ -109,12 +121,12 @@ python3 script/novcode/package.py --profile release --dmg --output dist/novcode/
 
 ### GitHub Releases
 
-1. 将已经检查的源码提交到 `main`，创建版本标签，例如 `v1.27.0-novcode.1`。
+1. 将已经检查的源码提交到 `main`，创建与源码版本对应的标签，例如 `v1.27.1`。
 2. 推送标签后，在 Actions → **Release NovCode** 手动填写标签与平台，启动发布构建。
 3. 工作流在 Windows、macOS Apple Silicon、macOS Intel 上构建原生包并上传到同一个草稿 Release。
 4. 所有必需平台的附件及校验文件就绪后自动发布；失败时保留草稿与构建日志，避免把不完整发布标成可用版本。
 
-CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、限制并发，以适应标准 runner 内存。默认不构建 AI、云协作等可选功能；高级功能通过 `--features ai,mcp,collaboration,notebooks,dev-containers` 按需选择，不改变默认轻量包。
+CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、限制并发，以适应标准 runner 内存。私有仓库运行 GitHub 托管构建机需要账户有可用的 Actions 额度；构建任务若因账单／预算限制未启动，需要仓库所有者先处理 GitHub Billing 设置。默认不构建 AI、云协作等可选功能；高级功能通过 `--features ai,mcp,collaboration,notebooks,dev-containers` 按需选择，不改变默认轻量包。
 
 ## 源码组织
 
@@ -130,6 +142,6 @@ CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、�
 
 ## 来源与许可证
 
-NovCode 是独立派生项目，不代表 Zed Industries 或 JetBrains。基线来自 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35`；当前暂时沿用 1.27.0 兼容版本号及内部 Cargo 包名 `zed`。原始项目说明保留在 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
+NovCode 是独立派生项目，不代表 Zed Industries 或 JetBrains。基线来自 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35`；NovCode 当前发布版本为 1.27.1，内部 Cargo 包名保留为 `zed`。原始项目说明保留在 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
 
 保留源文件版权、[GPL](LICENSE-GPL)、[Apache](LICENSE-APACHE) 和第三方许可证，各组件以自身声明为准。发布包携带许可证与对应源码提交。Fleet 作为布局与交互参考，使用 NovCode 自有品牌和图标。默认关闭 Zed 云账号、自动更新及遥测上传；扩展和语言工具仍会按需访问下载源。

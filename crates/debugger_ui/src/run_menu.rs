@@ -523,6 +523,10 @@ impl RunDelegate {
     }
 
     fn edit(&self, target: Option<Target>, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        let context = match &target {
+            Some(Target::Debug(_, _, context)) => (*context.task_context).clone(),
+            _ => self.contexts.active_context().cloned().unwrap_or_default(),
+        };
         let (configuration, source) = match target {
             Some(Target::Task(kind, task)) => (
                 Configuration::Task(task.original_task().clone()),
@@ -535,7 +539,15 @@ impl RunDelegate {
         let worktree = self.contexts.worktree();
         cx.emit(DismissEvent);
         window.defer(cx, move |window, cx| {
-            RunConfiguration::open(workspace, configuration, source, worktree, window, cx);
+            RunConfiguration::open(
+                workspace,
+                configuration,
+                source,
+                worktree,
+                context,
+                window,
+                cx,
+            );
         });
     }
 
@@ -724,19 +736,7 @@ impl PickerDelegate for RunDelegate {
             .with_handle(self.menu_handles.get(*self.matches.get(ix)?)?.clone())
             .menu(move |window, cx| {
                 let picker = picker.clone();
-                let target = target.clone();
                 Some(ContextMenu::build(window, cx, |mut menu, _, _| {
-                    if running_id.is_some() {
-                        let picker = picker.clone();
-                        let target = target.clone();
-                        menu = menu.entry("Restart", None, move |window, cx| {
-                            picker
-                                .update(cx, |picker, cx| {
-                                    picker.delegate.restart(target.clone(), window, cx)
-                                })
-                                .log_err();
-                        });
-                    }
                     if let Some(target) = debug_target.clone() {
                         let picker = picker.clone();
                         menu = menu.entry("Debug", None, move |window, cx| {
@@ -772,10 +772,24 @@ impl PickerDelegate for RunDelegate {
                     .tooltip(Tooltip::text("More Actions")),
             );
         let stop_target = entry.target.clone();
+        let restart_target = entry.target.clone();
         let actions = h_flex()
+            .id(("run-row-actions", ix))
+            .debug_selector(move || format!("run-row-actions-{ix}").into())
             .gap_1()
+            // Popover triggers consume mouse down, but the picker confirms on click.
+            .on_click(|_, _, cx| cx.stop_propagation())
             .when_some(running_id, |this, id| {
                 this.child(
+                    IconButton::new(("run-restart", ix), IconName::RotateCw)
+                        .disabled(self.stopping.contains(&id))
+                        .tooltip(Tooltip::text("Restart This Instance"))
+                        .on_click(cx.listener(move |picker, _, window, cx| {
+                            cx.stop_propagation();
+                            picker.delegate.restart(restart_target.clone(), window, cx);
+                        })),
+                )
+                .child(
                     IconButton::new(("run-stop", ix), IconName::Stop)
                         .icon_color(Color::Error)
                         .disabled(self.stopping.contains(&id))
@@ -794,6 +808,7 @@ impl PickerDelegate for RunDelegate {
                 .is_some_and(|previous| self.entries[*previous].group != entry.group);
         Some(
             v_flex()
+                .debug_selector(move || format!("run-configuration-{ix}").into())
                 .when(group_header, |this| {
                     this.child(
                         div().px_3().pt_2().pb_1().child(
@@ -830,10 +845,7 @@ impl PickerDelegate for RunDelegate {
                                 )
                             },
                         )
-                        .end_slot(actions)
-                        .on_click(cx.listener(move |picker, _, window, cx| {
-                            picker.delegate.activate(entry.target.clone(), window, cx)
-                        })),
+                        .end_slot(actions),
                 )
                 .into_any_element(),
         )
@@ -908,7 +920,107 @@ mod tests {
     use super::*;
     use project::{FakeFs, Project};
     use serde_json::json;
+    use std::{cell::RefCell, rc::Rc};
     use util::path;
+
+    struct RecordingTerminalProvider(Rc<RefCell<Vec<String>>>);
+
+    impl workspace::TerminalProvider for RecordingTerminalProvider {
+        fn spawn(
+            &self,
+            task: task::SpawnInTerminal,
+            _: &mut Window,
+            _: &mut App,
+        ) -> Task<Option<anyhow::Result<std::process::ExitStatus>>> {
+            self.0.borrow_mut().push(task.full_label);
+            Task::ready(None)
+        }
+    }
+
+    #[gpui::test]
+    async fn run_menu_mouse_and_keyboard_submit_once(cx: &mut gpui::TestAppContext) {
+        crate::tests::init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(path!("/project"), json!({".novcode": {"tasks.json": "[{\"label\":\"Click service\",\"command\":\"echo\"}]"}})).await;
+        let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
+        let window = crate::tests::init_test_workspace(&project, cx).await;
+        let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
+        cx.update(|_, cx| cx.bind_keys([gpui::KeyBinding::new("enter", menu::Confirm, None)]));
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let launches = Rc::new(RefCell::new(Vec::new()));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_terminal_provider(RecordingTerminalProvider(launches.clone()));
+            RunMenu::show(workspace, None, window, cx);
+        });
+        cx.run_until_parked();
+        let bounds = cx
+            .debug_bounds("run-configuration-0")
+            .expect("visible run configuration");
+        cx.simulate_click(
+            gpui::point(
+                bounds.left() + gpui::px(40.),
+                bounds.bottom() - gpui::px(12.),
+            ),
+            gpui::Modifiers::none(),
+        );
+        cx.run_until_parked();
+        assert_eq!(&*launches.borrow(), &["Click service"]);
+        assert!(workspace.read_with(cx, |workspace, cx| {
+            workspace.active_modal::<RunMenu>(cx).is_none()
+        }));
+
+        workspace.update_in(cx, |workspace, window, cx| {
+            RunMenu::show(workspace, None, window, cx)
+        });
+        cx.run_until_parked();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(&*launches.borrow(), &["Click service", "Click service"]);
+    }
+
+    #[gpui::test]
+    async fn run_menu_more_actions_opens_configuration_without_running(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        crate::tests::init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(
+            path!("/project"),
+            json!({".novcode": {"tasks.json": "[{\"label\":\"Edit service\",\"command\":\"echo\"}]"}}),
+        )
+        .await;
+        let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
+        let window = crate::tests::init_test_workspace(&project, cx).await;
+        let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let launches = Rc::new(RefCell::new(Vec::new()));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_terminal_provider(RecordingTerminalProvider(launches.clone()));
+            RunMenu::show(workspace, None, window, cx);
+        });
+        cx.run_until_parked();
+        let actions = cx.debug_bounds("run-row-actions-0").unwrap();
+        cx.simulate_click(actions.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(launches.borrow().is_empty());
+        assert!(workspace.read_with(cx, |workspace, cx| {
+            workspace.active_modal::<RunMenu>(cx).is_some()
+        }));
+        let edit = cx
+            .debug_bounds("MENU_ITEM-Edit Configuration…")
+            .expect("More Actions should open the configuration menu");
+        cx.simulate_click(edit.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(launches.borrow().is_empty());
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(workspace.active_modal::<RunMenu>(cx).is_none());
+            assert_eq!(workspace.items_of_type::<RunConfiguration>(cx).count(), 1);
+        });
+    }
 
     #[gpui::test]
     async fn run_menu_loads_only_current_project_and_dismisses(cx: &mut gpui::TestAppContext) {

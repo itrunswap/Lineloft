@@ -11,19 +11,19 @@ use editor::{
 };
 use fuzzy::StringMatchCandidate;
 use gpui::{
-    Action as _, AppContext, Context, Entity, FocusHandle, Focusable, HighlightStyle, Hsla, Render,
-    Subscription, Task, TextStyle, WeakEntity, actions,
+    Action as _, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
+    Hsla, Render, Subscription, Task, TextStyle, WeakEntity, actions,
 };
 use language::{Anchor, Buffer, CharScopeContext, CodeLabel, TextBufferSnapshot, ToOffset};
 use menu::{Confirm, SelectNext, SelectPrevious};
 use project::{
     CompletionDisplayOptions, CompletionResponse,
-    debugger::session::{CompletionsQuery, OutputToken, Session},
+    debugger::session::{CompletionsQuery, OutputSource, OutputToken, Session},
     lsp_store::CompletionDocumentation,
     search_history::{SearchHistory, SearchHistoryCursor},
 };
 use settings::Settings;
-use std::{ops::Range, rc::Rc};
+use std::{collections::VecDeque, ops::Range, rc::Rc};
 use theme::Theme;
 use theme_settings::ThemeSettings;
 use ui::{ContextMenu, Divider, PopoverMenu, SplitButton, Tooltip, prelude::*};
@@ -49,6 +49,10 @@ pub struct Console {
     focus_handle: FocusHandle,
     history: SearchHistory,
     cursor: SearchHistoryCursor,
+    source: OutputSource,
+    empty_message: SharedString,
+    retained_events: VecDeque<OutputEvent>,
+    retained_bytes: usize,
 }
 
 impl Console {
@@ -59,7 +63,75 @@ impl Console {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let console = cx.new(|cx| {
+        let console = Self::output_editor(window, cx);
+        let focus_handle = cx.focus_handle();
+
+        let this = cx.weak_entity();
+        let query_bar = cx.new(|cx| {
+            let mut editor = Editor::single_line(window, cx);
+            editor.set_placeholder_text("Evaluate in the selected stack frame", window, cx);
+            editor.set_use_autoclose(false);
+            editor.set_show_gutter(false, cx);
+            editor.set_show_wrap_guides(false, cx);
+            editor.set_show_indent_guides(false, cx);
+            editor.set_completion_provider(Some(Rc::new(ConsoleQueryBarCompletionProvider(this))));
+            editor
+        });
+
+        let _subscriptions = vec![
+            cx.subscribe(&stack_frame_list, Self::handle_stack_frame_list_events),
+            cx.observe_in(&session, window, |this, _, window, cx| {
+                this.update_output(window, cx);
+                cx.notify();
+            }),
+            cx.on_focus(&focus_handle, window, |console, window, cx| {
+                if console.can_evaluate(cx) {
+                    console.query_bar.focus_handle(cx).focus(window, cx);
+                } else {
+                    console.console.focus_handle(cx).focus(window, cx);
+                }
+            }),
+        ];
+
+        Self {
+            session,
+            console,
+            query_bar,
+            variable_list,
+            _subscriptions,
+            stack_frame_list,
+            update_output_task: None,
+            last_token: OutputToken(0),
+            focus_handle,
+            history: SearchHistory::new(
+                None,
+                project::search_history::QueryInsertionBehavior::ReplacePreviousIfContains,
+            ),
+            cursor: Default::default(),
+            source: OutputSource::Evaluation,
+            empty_message:
+                "Pause at a breakpoint to evaluate an expression in the selected stack frame."
+                    .into(),
+            retained_events: VecDeque::new(),
+            retained_bytes: 0,
+        }
+    }
+
+    pub(crate) fn program_output(
+        session: Entity<Session>,
+        stack_frame_list: Entity<StackFrameList>,
+        variable_list: Entity<VariableList>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut console = Self::new(session, stack_frame_list, variable_list, window, cx);
+        console.source = OutputSource::Adapter;
+        console.empty_message = "Waiting for program output. Attached processes may keep their output in the terminal where they were started.".into();
+        console
+    }
+
+    fn output_editor(window: &mut Window, cx: &mut App) -> Entity<Editor> {
+        cx.new(|cx| {
             let mut editor = Editor::multi_line(window, cx);
             editor.set_mode(EditorMode::Full {
                 scale_ui_elements_with_buffer_font_size: true,
@@ -86,47 +158,7 @@ impl Console {
             editor.disable_mouse_wheel_zoom();
             editor.set_soft_wrap_mode(language::language_settings::SoftWrap::EditorWidth, cx);
             editor
-        });
-        let focus_handle = cx.focus_handle();
-
-        let this = cx.weak_entity();
-        let query_bar = cx.new(|cx| {
-            let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Evaluate an expression", window, cx);
-            editor.set_use_autoclose(false);
-            editor.set_show_gutter(false, cx);
-            editor.set_show_wrap_guides(false, cx);
-            editor.set_show_indent_guides(false, cx);
-            editor.set_completion_provider(Some(Rc::new(ConsoleQueryBarCompletionProvider(this))));
-
-            editor
-        });
-
-        let _subscriptions = vec![
-            cx.subscribe(&stack_frame_list, Self::handle_stack_frame_list_events),
-            cx.on_focus(&focus_handle, window, |console, window, cx| {
-                if console.is_running(cx) {
-                    console.query_bar.focus_handle(cx).focus(window, cx);
-                }
-            }),
-        ];
-
-        Self {
-            session,
-            console,
-            query_bar,
-            variable_list,
-            _subscriptions,
-            stack_frame_list,
-            update_output_task: None,
-            last_token: OutputToken(0),
-            focus_handle,
-            history: SearchHistory::new(
-                None,
-                project::search_history::QueryInsertionBehavior::ReplacePreviousIfContains,
-            ),
-            cursor: Default::default(),
-        }
+        })
     }
 
     #[cfg(test)]
@@ -134,8 +166,21 @@ impl Console {
         &self.console
     }
 
-    fn is_running(&self, cx: &Context<Self>) -> bool {
-        self.session.read(cx).is_started()
+    pub(crate) fn searchable_editor(&self) -> &Entity<Editor> {
+        &self.console
+    }
+
+    fn can_evaluate(&self, cx: &App) -> bool {
+        let session = self.session.read(cx);
+        self.source == OutputSource::Evaluation
+            && session.is_started()
+            && !session.is_terminated()
+            && session.any_stopped_thread()
+            && self
+                .stack_frame_list
+                .read(cx)
+                .opened_stack_frame_id()
+                .is_some()
     }
 
     fn handle_stack_frame_list_events(
@@ -151,15 +196,51 @@ impl Console {
     }
 
     pub(crate) fn show_indicator(&self, cx: &App) -> bool {
-        self.session.read(cx).has_new_output(self.last_token)
+        self.session
+            .read(cx)
+            .output(self.last_token, self.source)
+            .0
+            .next()
+            .is_some()
     }
 
     fn add_messages(
         &mut self,
-        events: Vec<OutputEvent>,
+        mut events: Vec<OutputEvent>,
         window: &mut Window,
-        cx: &mut App,
+        cx: &mut Context<Self>,
     ) -> Task<Result<()>> {
+        const MAX_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+        const RETAIN_OUTPUT_BYTES: usize = MAX_OUTPUT_BYTES / 2;
+        for event in &mut events {
+            if event.output.len() > RETAIN_OUTPUT_BYTES {
+                let mut start = event.output.len() - RETAIN_OUTPUT_BYTES;
+                while !event.output.is_char_boundary(start) {
+                    start += 1;
+                }
+                event.output.drain(..start);
+            }
+            self.retained_bytes += event.output.len();
+            self.retained_events.push_back(event.clone());
+        }
+        if self.retained_bytes > MAX_OUTPUT_BYTES || self.retained_events.len() > 5000 {
+            while self.retained_bytes > RETAIN_OUTPUT_BYTES || self.retained_events.len() > 2500 {
+                let Some(event) = self.retained_events.pop_front() else {
+                    break;
+                };
+                self.retained_bytes -= event.output.len();
+            }
+            // Replacing the editor also releases its undo history and ANSI highlight anchors.
+            let focused = self.console.focus_handle(cx).contains_focused(window, cx);
+            self.console = Self::output_editor(window, cx);
+            if focused {
+                self.console.focus_handle(cx).focus(window, cx);
+            }
+            events = self.retained_events.iter().cloned().collect();
+            cx.emit(());
+        }
+        let highlight_log_levels =
+            terminal::terminal_settings::TerminalSettings::get_global(cx).run_highlight_log_levels;
         self.console.update(cx, |_, cx| {
             cx.spawn_in(window, async move |console, cx| {
                 let mut len = console
@@ -181,6 +262,9 @@ impl Console {
                             let output = parsed_output.text;
                             to_insert.extend(output.chars());
                             let mut spans = parsed_output.foreground_spans;
+                            if highlight_log_levels {
+                                terminal::highlight_log_levels(&output, &mut spans);
+                            }
                             let mut background_spans = parsed_output.background_spans;
 
                             for (range, _) in spans.iter_mut() {
@@ -258,6 +342,9 @@ impl Console {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.can_evaluate(cx) || self.query_bar.read(cx).text(cx).trim().is_empty() {
+            return;
+        }
         let expression = self.query_bar.update(cx, |editor, cx| {
             let expression = editor.text(cx);
             cx.defer_in(window, |editor, window, cx| {
@@ -310,6 +397,9 @@ impl Console {
     }
 
     fn evaluate(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_evaluate(cx) || self.query_bar.read(cx).text(cx).trim().is_empty() {
+            return;
+        }
         let expression = self.query_bar.update(cx, |editor, cx| {
             let expression = editor.text(cx);
             cx.defer_in(window, |editor, window, cx| {
@@ -425,10 +515,11 @@ impl Console {
         }
         let session = self.session.clone();
         let token = self.last_token;
+        let source = self.source;
         self.update_output_task = Some(cx.spawn_in(window, async move |this, cx| {
             let Some((last_processed_token, task)) = session
                 .update_in(cx, |session, window, cx| {
-                    let (output, last_processed_token) = session.output(token);
+                    let (output, last_processed_token) = session.output(token, source);
 
                     this.update(cx, |this, cx| {
                         if last_processed_token == this.last_token {
@@ -451,9 +542,13 @@ impl Console {
                 return;
             };
             _ = task.await.log_err();
-            _ = this.update(cx, |this, _| {
+            _ = this.update_in(cx, |this, window, cx| {
                 this.last_token = last_processed_token;
                 this.update_output_task.take();
+                if this.session.read(cx).has_new_output(this.last_token) {
+                    this.update_output(window, cx);
+                }
+                cx.notify();
             });
         }));
     }
@@ -463,6 +558,17 @@ impl Render for Console {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let query_focus_handle = self.query_bar.focus_handle(cx);
         self.update_output(window, cx);
+        let empty_message = if self.session.read(cx).is_terminated() {
+            if self.source == OutputSource::Evaluation {
+                "Session ended without any expression evaluations.".into()
+            } else {
+                "Session ended without output. For attached processes, check the original terminal or log file.".into()
+            }
+        } else if self.source == OutputSource::Evaluation && self.can_evaluate(cx) {
+            "Enter an expression below to evaluate it in the selected stack frame.".into()
+        } else {
+            self.empty_message.clone()
+        };
 
         v_flex()
             .track_focus(&self.focus_handle)
@@ -472,8 +578,40 @@ impl Render for Console {
             .size_full()
             .border_2()
             .bg(cx.theme().colors().editor_background)
-            .child(self.render_console(cx))
-            .when(self.is_running(cx), |this| {
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .relative()
+                    .child(self.render_console(cx))
+                    .when(self.retained_events.is_empty(), |this| {
+                        this.child(
+                            div().absolute().inset_0().p_4().child(
+                                Label::new(empty_message)
+                                    .color(Color::Muted)
+                                    .size(LabelSize::Small),
+                            ),
+                        )
+                    }),
+            )
+            .when(
+                self.source == OutputSource::Evaluation && !self.can_evaluate(cx),
+                |this| {
+                    this.child(
+                        div().px_2().py_1().child(
+                            Label::new(if self.session.read(cx).is_terminated() {
+                                "Session ended. Evaluation history is preserved."
+                            } else {
+                                "Pause and select a stack frame to evaluate."
+                            })
+                            .color(Color::Muted)
+                            .size(LabelSize::Small),
+                        ),
+                    )
+                },
+            )
+            .when(self.can_evaluate(cx), |this| {
                 this.child(Divider::horizontal()).child(
                     h_flex()
                         .on_action(cx.listener(Self::previous_query))
@@ -521,6 +659,8 @@ impl Focusable for Console {
         self.focus_handle.clone()
     }
 }
+
+impl EventEmitter<()> for Console {}
 
 struct ConsoleQueryBarCompletionProvider(WeakEntity<Console>);
 

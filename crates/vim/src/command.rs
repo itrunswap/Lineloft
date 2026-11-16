@@ -2470,6 +2470,7 @@ impl ShellExec {
                     label: command.clone(),
                     command: Some(command.clone()),
                     args: Vec::new(),
+                    literal_args: false,
                     command_label: command.clone(),
                     cwd,
                     env: HashMap::default(),

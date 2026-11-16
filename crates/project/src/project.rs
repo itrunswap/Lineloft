@@ -12,6 +12,8 @@ pub mod development_project;
 pub mod development_toolchains;
 pub mod git_store;
 pub mod image_store;
+pub mod java_launch;
+pub mod launch_preparation;
 pub mod lsp_command;
 pub mod lsp_store;
 pub mod manifest_tree;

@@ -182,6 +182,7 @@ impl DapLocator for GoLocator {
                 .unwrap();
 
                 Some(DebugScenario {
+                    before_launch: Default::default(),
                     label: resolved_label.to_string().into(),
                     adapter: adapter.0.clone(),
                     build: None,
@@ -226,6 +227,7 @@ impl DapLocator for GoLocator {
                 .unwrap();
 
                 Some(DebugScenario {
+                    before_launch: Default::default(),
                     label: resolved_label.to_string().into(),
                     adapter: adapter.0.clone(),
                     build: None,

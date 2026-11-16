@@ -448,6 +448,11 @@ impl ShellKind {
         }
     }
 
+    /// Quotes an argument for the Windows C runtime, without applying shell escaping.
+    pub fn quote_windows_argument(arg: &str) -> Cow<'_, str> {
+        Self::quote_windows(arg, true)
+    }
+
     fn quote_windows(arg: &str, enclose: bool) -> Cow<'_, str> {
         if arg.is_empty() {
             return Cow::Borrowed("\"\"");
@@ -512,6 +517,9 @@ impl ShellKind {
 
     fn needs_quoting_powershell(s: &str) -> bool {
         s.is_empty()
+            // PowerShell parses an unquoted -Dfoo.bar=value as multiple arguments,
+            // even when invoking a native executable or a Maven batch wrapper.
+            || (s.starts_with('-') && s.contains('.'))
             || s.chars().any(|c| {
                 c.is_whitespace()
                     || matches!(
@@ -790,6 +798,18 @@ mod tests {
 
     #[test]
     fn test_try_quote_powershell() {
+        for shell in [ShellKind::PowerShell, ShellKind::Pwsh] {
+            assert_eq!(
+                shell.try_quote("-Dmaven.test.skip=true").as_deref(),
+                Some("'-Dmaven.test.skip=true'")
+            );
+            assert_eq!(
+                shell
+                    .try_quote("-Dspring-boot.run.main-class=example.Main")
+                    .as_deref(),
+                Some("'-Dspring-boot.run.main-class=example.Main'")
+            );
+        }
         let shell_kind = ShellKind::PowerShell;
         assert_eq!(
             shell_kind

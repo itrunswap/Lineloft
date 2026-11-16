@@ -133,6 +133,7 @@ async fn test_debug_session_substitutes_variables_and_relativizes_paths(
         });
 
         let scenario = DebugScenario {
+            before_launch: Default::default(),
             adapter: "fake-adapter".into(),
             label: "test-debug-session".into(),
             build: None,

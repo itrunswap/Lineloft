@@ -32,7 +32,27 @@ Split terminals horizontally with `Cmd+D` (macOS) or `Ctrl+Shift+5` (Linux/Windo
 
 ## Configuring the Shell
 
-By default, Zed uses your system's default shell (from `/etc/passwd` on Unix systems). To use a different shell:
+In NovCode, open **Settings > Terminal > Environment > Default Terminal Profile**.
+Choose **System default**, an installed shell, or a saved profile. Installed shells
+are detected from `PATH` and standard installation locations. On Windows this
+includes available PowerShell, CMD, Git Bash, Nushell, and WSL executables.
+
+Choose **Add Terminal Profile…** to enter a name and executable. **Browse…** accepts
+an executable or an installation folder containing one supported shell. If the
+folder contains several shells, select the executable. Enter each argument in its
+own field, without enclosing quotes. For example, a WSL profile uses `wsl.exe`,
+then separate `-d` and `Ubuntu` arguments. Detection does not enumerate WSL
+distributions or start shell programs.
+
+**Save and Select** saves the profile locally and applies it to the selected
+Global or project setting. **Edit Current Profile…** edits the selected profile;
+**Restore Inherited Setting** removes the override. **Refresh Detected Shells**
+checks for new installations. Open a new terminal to use the change. Existing
+terminal sessions keep their shell. Remote projects accept remote executable
+paths; local executable browsing is unavailable for those project settings.
+
+Use **Edit in settings.json** to view or edit the underlying configuration.
+By default, the system shell is used. To select a different shell in JSON:
 
 ```json [settings]
 {
@@ -60,6 +80,10 @@ To pass arguments to your shell:
 ```
 
 ## Working Directory
+
+Open **Settings > Terminal > Environment > Working Directory** to control where
+new terminals start. Select **Always**, then use **Browse Folder…** or enter a
+folder path. This is separate from choosing the shell executable.
 
 Control where new terminals start:
 
@@ -127,6 +151,26 @@ To disable virtual environment detection:
 
 ## Fonts and Appearance
 
+NovCode includes JetBrains Mono, Inter Variable, Lilex, and IBM Plex Sans.
+On Windows, Inter appears as **Inter Variable Text** in the font picker.
+The font picker lists bundled and installed system fonts alphabetically, with one
+font name per row. It opens at the current font and closes after you select a font.
+JetBrains Mono suits code and console text; Inter Variable suits interface labels.
+Missing characters, including Chinese glyphs, use the available fallback fonts.
+
+Configure each area separately in Settings:
+
+| Area             | Settings page                       | JSON keys                                            |
+| ---------------- | ----------------------------------- | ---------------------------------------------------- |
+| Interface        | Appearance > UI Font                | `ui_font_family`, `ui_font_size`                     |
+| Editor           | Appearance > Buffer Font            | `buffer_font_family`, `buffer_font_size`             |
+| Terminal         | Terminal > Font                     | `terminal.font_family`, `terminal.font_size`         |
+| Run/debug output | Terminal > Run & Debug Console Font | `terminal.run_font_family`, `terminal.run_font_size` |
+
+Unset console font options inherit the terminal font, which in turn inherits the
+editor font. Fonts do not need to be installed into Windows to use bundled
+families in NovCode.
+
 The terminal can use different fonts from the editor:
 
 ```json [settings]
@@ -147,6 +191,31 @@ Line height options:
 - `"comfortable"` — 1.618 ratio, good for reading (default)
 - `"standard"` — 1.3 ratio, better for TUI applications with box-drawing characters
 - `{ "custom": 1.5 }` — Custom ratio
+
+### Run and Debug Output Colors
+
+In NovCode, open **Settings > Terminal > Run & Debug Console Font**:
+
+- **Request Colored Output** asks newly started Run/debug terminal tasks to emit
+  ANSI colors. It supplies `SPRING_OUTPUT_ANSI_ENABLED=ALWAYS`, `CLICOLOR=1`, and
+  `FORCE_COLOR=1` unless those environment variables are already set. `NO_COLOR`
+  or `FORCE_COLOR=0` disables this automatic request. Explicit task environment
+  values are retained. Normal interactive terminal sessions are unaffected.
+- **Highlight Log Levels** highlights recognized plain-text log prefixes such as
+  INFO, WARN, ERROR, DEBUG, and TRACE when no explicit foreground color is present.
+  Original ANSI colors and copied output text are preserved. Arbitrary words in
+  message bodies are not highlighted.
+
+Both options are enabled by default. Restart a running task to apply environment
+changes. A custom Logback/Log4j pattern still needs its own color tokens for
+colored timestamps and logger names; plain-level highlighting does not recreate
+an application's entire logging pattern. ANSI requests also depend on whether
+the program supports these environment variables.
+
+In **Run & Debug > Running**, the restart arrow appears immediately before the
+red stop button. It restarts that instance. The stop button stops only that
+instance; other running configurations continue. The ellipsis menu retains
+configuration editing actions.
 
 ### Cursor
 

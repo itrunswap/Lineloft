@@ -83,6 +83,7 @@ impl DapLocator for PythonLocator {
         }
 
         Some(DebugScenario {
+            before_launch: Default::default(),
             adapter: adapter.0.clone(),
             label: resolved_label.to_string().into(),
             build: None,

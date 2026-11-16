@@ -2,6 +2,7 @@ mod components;
 mod environment_page;
 mod page_data;
 pub mod pages;
+mod shell_field;
 mod toolchain_field;
 
 use agent_skills::SkillIndex;
@@ -691,7 +692,7 @@ fn init_renderers(cx: &mut App) {
         .add_basic_renderer::<settings::WorkingDirectoryDiscriminants>(render_dropdown)
         .add_basic_renderer::<settings::IncludeIgnoredContent>(render_dropdown)
         .add_basic_renderer::<settings::ShowIndentGuides>(render_dropdown)
-        .add_basic_renderer::<settings::ShellDiscriminants>(render_dropdown)
+        .add_basic_renderer::<settings::Shell>(shell_field::render)
         .add_basic_renderer::<settings::EditPredictionsMode>(render_dropdown)
         .add_basic_renderer::<settings::RelativeLineNumbers>(render_dropdown)
         .add_basic_renderer::<settings::WindowDecorations>(render_dropdown)
@@ -5668,6 +5669,8 @@ fn render_text_field<T: From<String> + Into<String> + AsRef<str> + Clone + 'stat
     {
         return toolchain_field::render(kind, field, file, title, window, cx);
     }
+    let directory_picker = (field.json_path == Some("terminal.working_directory.always"))
+        .then(|| shell_field::directory_picker(field.clone(), file.clone(), window, cx));
     let (_, initial_text) =
         SettingsStore::global(cx).get_value_from_file(file.to_settings(), field.pick);
     let initial_text = if metadata.is_some_and(|metadata| metadata.treat_missing_text_as_empty) {
@@ -5736,7 +5739,15 @@ fn render_text_field<T: From<String> + Into<String> + AsRef<str> + Clone + 'stat
             }
         })
         .into_any_element();
-    input
+    if let Some(directory_picker) = directory_picker {
+        v_flex()
+            .gap_2()
+            .child(input)
+            .child(directory_picker)
+            .into_any_element()
+    } else {
+        input
+    }
 }
 
 fn render_toggle_button<B: Into<bool> + From<bool> + Copy>(
@@ -5953,7 +5964,7 @@ fn render_font_picker(
     _metadata: Option<&SettingsFieldMetadata>,
     title: &'static str,
     description: &'static str,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
     let current_value = SettingsStore::global(cx)
@@ -5962,49 +5973,101 @@ fn render_font_picker(
         .cloned()
         .map_or_else(|| SharedString::default(), |value| value.into_gpui());
 
-    let handle = ui::PopoverMenuHandle::default();
-    PopoverMenu::new("font-picker")
-        .trigger(wire_picker_trigger_a11y(
-            render_picker_trigger_button(
-                "font_family_picker_trigger".into(),
-                current_value.clone(),
-            )
-            .aria_label(title)
-            .when(!description.is_empty(), |this| {
-                this.aria_description(description)
-            }),
-            handle.clone(),
-        ))
-        .menu(move |window, cx| {
-            let file = file.clone();
-            let current_value = current_value.clone();
+    let handle = window
+        .use_keyed_state(
+            SharedString::from(format!("font-menu-{}", field.json_path.unwrap_or(title))),
+            cx,
+            |_, _| ui::PopoverMenuHandle::default(),
+        )
+        .read(cx)
+        .clone();
+    let show_handle = handle.clone();
+    let hide_handle = handle.clone();
+    let expanded = handle.is_deployed();
+    let label: SharedString = gpui::font_name_with_fallbacks(&current_value, &current_value)
+        .to_owned()
+        .into();
+    div()
+        .w(px(320.))
+        .flex_shrink_0()
+        .rounded_sm()
+        .bg(cx.theme().colors().element_selected)
+        .hover(|style| style.bg(cx.theme().colors().element_hover))
+        .child(
+            PopoverMenu::new("font-picker")
+                .full_width(true)
+                .trigger(
+                    ui::ButtonLike::new("font_family_picker_trigger")
+                        .style(ButtonStyle::Transparent)
+                        .selected_style(ButtonStyle::Transparent)
+                        .full_width()
+                        .height(px(24.).into())
+                        .aria_role(Role::ComboBox)
+                        .aria_label(title)
+                        .aria_value(label.clone())
+                        .aria_expanded(expanded)
+                        .on_a11y_action(gpui::accesskit::Action::Expand, move |_, window, cx| {
+                            show_handle.show(window, cx);
+                        })
+                        .on_a11y_action(gpui::accesskit::Action::Collapse, move |_, _, cx| {
+                            hide_handle.hide(cx);
+                        })
+                        .when(!description.is_empty(), |this| {
+                            this.aria_description(description)
+                        })
+                        .child(
+                            h_flex()
+                                .w_full()
+                                .min_w_0()
+                                .justify_between()
+                                .gap_2()
+                                .child(Label::new(label).truncate())
+                                .child(
+                                    Icon::new(if expanded {
+                                        IconName::ChevronUp
+                                    } else {
+                                        IconName::ChevronDown
+                                    })
+                                    .size(IconSize::XSmall),
+                                ),
+                        ),
+                )
+                .menu(move |window, cx| {
+                    let file = file.clone();
+                    let current_value = current_value.clone();
 
-            Some(cx.new(move |cx| {
-                font_picker(
-                    current_value,
-                    move |font_name, window, cx| {
-                        update_settings_file(
-                            file.clone(),
-                            field.json_path,
+                    Some(cx.new(move |cx| {
+                        font_picker(
+                            current_value,
+                            move |font_name, window, cx| {
+                                update_settings_file(
+                                    file.clone(),
+                                    field.json_path,
+                                    window,
+                                    cx,
+                                    move |settings, app| {
+                                        (field.write)(
+                                            settings,
+                                            Some(font_name.to_string().into()),
+                                            app,
+                                        );
+                                    },
+                                )
+                                .log_err(); // todo(settings_ui) don't log err
+                            },
                             window,
                             cx,
-                            move |settings, app| {
-                                (field.write)(settings, Some(font_name.to_string().into()), app);
-                            },
                         )
-                        .log_err(); // todo(settings_ui) don't log err
-                    },
-                    window,
-                    cx,
-                )
-            }))
-        })
-        .anchor(gpui::Anchor::TopLeft)
-        .offset(gpui::Point {
-            x: px(0.0),
-            y: px(2.0),
-        })
-        .with_handle(handle)
+                    }))
+                })
+                .anchor(gpui::Anchor::TopLeft)
+                .attach(gpui::Anchor::BottomLeft)
+                .offset(gpui::Point {
+                    x: px(0.0),
+                    y: px(1.0),
+                })
+                .with_handle(handle),
+        )
         .into_any_element()
 }
 

@@ -130,6 +130,7 @@ impl DebugAdapter for CodeLldbDebugAdapter {
         }
 
         Ok(DebugScenario {
+            before_launch: Default::default(),
             adapter: zed_scenario.adapter,
             label: zed_scenario.label,
             config: configuration,

@@ -3,6 +3,7 @@ pub(crate) mod console;
 pub(crate) mod loaded_source_list;
 pub(crate) mod memory_view;
 pub(crate) mod module_list;
+pub(crate) mod program_console;
 pub mod stack_frame_list;
 pub mod variable_list;
 use std::{
@@ -38,6 +39,7 @@ use gpui::{
 use language::Buffer;
 use loaded_source_list::LoadedSourceList;
 use module_list::ModuleList;
+use program_console::ProgramConsole;
 use project::{
     DebugScenarioContext, Project, WorktreeId,
     debugger::session::{self, Session, SessionEvent, SessionStateEvent, ThreadId, ThreadStatus},
@@ -47,8 +49,8 @@ use serde_json::Value;
 use settings::Settings;
 use stack_frame_list::StackFrameList;
 use task::{
-    BuildTaskDefinition, DebugScenario, SharedTaskContext, Shell, ShellBuilder, SpawnInTerminal,
-    TaskContext, ZedDebugConfig, substitute_variables_in_str,
+    BuildTaskDefinition, DebugScenario, SharedTaskContext, Shell, TaskContext, ZedDebugConfig,
+    substitute_variables_in_str,
 };
 use terminal_view::TerminalView;
 use ui::{
@@ -80,6 +82,10 @@ pub struct RunningState {
     pub debug_terminal: Entity<DebugTerminal>,
     module_list: Entity<module_list::ModuleList>,
     console: Entity<Console>,
+    #[cfg(test)]
+    output: Entity<Console>,
+    program_console: Entity<ProgramConsole>,
+    revealed_first_stop: bool,
     breakpoint_list: Entity<BreakpointList>,
     panes: PaneGroup,
     active_pane: Entity<Pane>,
@@ -217,7 +223,7 @@ impl SubView {
         let this = Self::new(
             console.focus_handle(cx),
             console.into(),
-            DebuggerPaneItem::Console,
+            DebuggerPaneItem::Evaluate,
             running_state,
             host_pane,
             cx,
@@ -387,12 +393,15 @@ impl Item for SubView {
         _: &Entity<Self>,
         cx: &App,
     ) -> Option<Box<dyn workspace::searchable::SearchableItemHandle>> {
-        if self.kind != DebuggerPaneItem::Terminal {
-            return None;
+        if self.kind == DebuggerPaneItem::Console {
+            let console = self.inner.clone().downcast::<ProgramConsole>().ok()?;
+            return Some(console.read(cx).searchable(cx));
         }
-        let debug_terminal = self.inner.clone().downcast::<DebugTerminal>().ok()?;
-        let terminal_view = debug_terminal.read(cx).terminal.clone()?;
-        Some(Box::new(terminal_view))
+        if self.kind == DebuggerPaneItem::Evaluate {
+            let console = self.inner.clone().downcast::<Console>().ok()?;
+            return Some(Box::new(console.read(cx).searchable_editor().clone()));
+        }
+        None
     }
 }
 
@@ -702,6 +711,7 @@ pub(crate) fn new_debugger_pane(
 
 pub struct DebugTerminal {
     pub terminal: Option<Entity<TerminalView>>,
+    build_terminal: Option<Entity<TerminalView>>,
     focus_handle: FocusHandle,
     _subscriptions: [Subscription; 1],
 }
@@ -717,6 +727,7 @@ impl DebugTerminal {
 
         Self {
             terminal: None,
+            build_terminal: None,
             focus_handle,
             _subscriptions: [focus_subscription],
         }
@@ -891,6 +902,25 @@ impl RunningState {
             )
         });
 
+        let output = cx.new(|cx| {
+            Console::program_output(
+                session.clone(),
+                stack_frame_list.clone(),
+                variable_list.clone(),
+                window,
+                cx,
+            )
+        });
+        let program_console = cx.new(|cx| {
+            ProgramConsole::new(
+                session.clone(),
+                debug_terminal.clone(),
+                output.clone(),
+                window,
+                cx,
+            )
+        });
+
         let breakpoint_list = BreakpointList::new(
             Some(session.clone()),
             workspace.clone(),
@@ -911,6 +941,12 @@ impl RunningState {
                 }
             }),
             cx.observe(&module_list, |_, _, cx| cx.notify()),
+            cx.subscribe_in(&program_console, window, |this, _, &(), window, cx| {
+                this.refresh_terminal_toolbars(window, cx);
+            }),
+            cx.subscribe_in(&console, window, |this, _, &(), window, cx| {
+                this.refresh_terminal_toolbars(window, cx);
+            }),
             cx.subscribe_in(&session, window, |this, _, event, window, cx| {
                 match event {
                     SessionEvent::Stopped(thread_id) => {
@@ -925,6 +961,11 @@ impl RunningState {
 
                         if let Some(thread_id) = thread_id {
                             this.select_thread(*thread_id, window, cx);
+                        }
+                        if !this.revealed_first_stop {
+                            this.revealed_first_stop = true;
+                            this.reveal_item(DebuggerPaneItem::Frames, false, window, cx);
+                            this.reveal_item(DebuggerPaneItem::Variables, false, window, cx);
                         }
                         if let Some(panel) = panel {
                             let id = this.session_id;
@@ -962,11 +1003,16 @@ impl RunningState {
             cx.on_focus_out(&focus_handle, window, |this, _, window, cx| {
                 this.serialize_layout(window, cx);
             }),
-            cx.subscribe(
+            cx.subscribe_in(
                 &session,
-                |this, session, event: &SessionStateEvent, cx| match event {
+                window,
+                |this, session, event: &SessionStateEvent, window, cx| match event {
                     SessionStateEvent::Shutdown if session.read(cx).is_building() => {
                         this.shutdown(cx);
+                    }
+                    SessionStateEvent::Restart => {
+                        this.revealed_first_stop = false;
+                        this.reveal_item(DebuggerPaneItem::Console, false, window, cx);
                     }
                     _ => {}
                 },
@@ -974,7 +1020,8 @@ impl RunningState {
         ];
 
         let mut pane_close_subscriptions = HashMap::default();
-        let panes = if let Some(root) = serialized_pane_layout.and_then(|serialized_layout| {
+        let panes = if let Some(root) = serialized_pane_layout.and_then(|mut serialized_layout| {
+            serialized_layout.migrate();
             persistence::deserialize_pane_layout(
                 serialized_layout.panes,
                 dock_axis != serialized_layout.dock_axis,
@@ -986,7 +1033,7 @@ impl RunningState {
                 &console,
                 &breakpoint_list,
                 &loaded_source_list,
-                &debug_terminal,
+                &program_console,
                 &memory_view,
                 &mut pane_close_subscriptions,
                 window,
@@ -1004,7 +1051,7 @@ impl RunningState {
                 &variable_list,
                 &console,
                 &breakpoint_list,
-                &debug_terminal,
+                &program_console,
                 dock_axis,
                 &mut pane_close_subscriptions,
                 window,
@@ -1013,6 +1060,18 @@ impl RunningState {
 
             workspace::PaneGroup::with_root(root)
         };
+        for pane in panes.panes() {
+            let console_index = pane
+                .read(cx)
+                .items_of_type::<SubView>()
+                .position(|view| view.read(cx).view_kind() == DebuggerPaneItem::Console);
+            if let Some(index) = console_index {
+                pane.update(cx, |pane, cx| {
+                    pane.activate_item(index, false, false, window, cx)
+                });
+                break;
+            }
+        }
         let active_pane = panes.first_pane();
 
         Self {
@@ -1031,6 +1090,10 @@ impl RunningState {
             active_pane,
             module_list,
             console,
+            #[cfg(test)]
+            output,
+            program_console,
+            revealed_first_stop: false,
             breakpoint_list,
             loaded_sources_list: loaded_source_list,
             pane_close_subscriptions,
@@ -1094,13 +1157,45 @@ impl RunningState {
             .as_ref()
             .and_then(|remote| remote.read(cx).shell());
 
+        let launch_fs = project.read(cx).fs().clone();
+        let launch_root = task_context
+            .task_variables
+            .get(&task::VariableName::WorktreeRoot)
+            .map(std::path::PathBuf::from)
+            .or_else(|| task_context.cwd.clone())
+            .unwrap_or_default();
+        let launch_directories = project
+            .read(cx)
+            .detected_projects(cx)
+            .into_iter()
+            .filter(|detected| worktree_id.is_none_or(|id| id == detected.worktree_id))
+            .filter_map(|detected| {
+                let tree = project.read(cx).worktree_for_id(detected.worktree_id, cx)?;
+                let directory = tree.read(cx).abs_path().join(detected.path.as_std_path());
+                directory.starts_with(&launch_root).then_some(directory)
+            })
+            .collect::<Vec<_>>();
+        let is_local = project.read(cx).is_local();
+
         cx.spawn_in(window, async move |this, cx| {
+            let mut scenario = scenario;
+            Self::relativize_paths(None, &mut scenario.config, &task_context);
+            Self::substitute_variables_in_config(&mut scenario.config, &task_context);
+            Workspace::save_for_task(&weak_workspace, task::SaveStrategy::All, cx).await?;
+            if is_local || !scenario.before_launch.is_automatic() {
+                let prefer_wrapper = project.read_with(cx, |project, cx| {
+                    let directory = scenario.config["cwd"].as_str().map(std::path::Path::new).unwrap_or(&launch_root);
+                    project.resolved_project_environment(directory, cx).is_none_or(|environment| environment.settings.prefer_wrapper != Some(false))
+                });
+                scenario.build = project::launch_preparation::debug_build(&launch_fs, &launch_root, &launch_directories, &scenario, prefer_wrapper).await?;
+            }
             let DebugScenario {
                 adapter,
                 label,
                 build,
                 mut config,
                 tcp_connection,
+                before_launch: _,
             } = scenario;
             Self::relativize_paths(None, &mut config, &task_context);
             Self::substitute_variables_in_config(&mut config, &task_context);
@@ -1205,19 +1300,23 @@ impl RunningState {
                     task.resolved.shell = Shell::Program(remote_shell);
                 }
 
-                let builder = ShellBuilder::new(&task.resolved.shell, is_windows);
-                let command_label = builder.command_label(&task.resolved.command_label);
-                let (command, args) =
-                    builder.build(task.resolved.command.clone(), &task.resolved.args);
-
-                let task_with_shell = SpawnInTerminal {
-                    command_label,
-                    command: Some(command),
-                    args,
-                    ..task.resolved.clone()
+                let legacy_build = !task_template.literal_args && task_template.before_launch.is_automatic();
+                let environment = project.read_with(cx, |project, cx| is_local.then(|| task.resolved.cwd.as_deref().and_then(|directory| project.resolved_project_environment(directory, cx))).flatten());
+                if let Some(environment) = &environment {
+                    environment.apply_run(&mut task.resolved, &task_template.env)?;
+                }
+                let prepared = project::launch_preparation::prepare_run(&launch_fs, &launch_root, environment.as_ref(), &task_template, &task_context, task.resolved.clone(), is_windows).await?;
+                let task_with_shell = if legacy_build {
+                    // Existing debug configurations used ShellBuilder's quoting and variable
+                    // expansion, unlike regular shell tasks. Keep their original semantics.
+                    let (command, args) = task::ShellBuilder::new(&prepared.shell, is_windows)
+                        .build(prepared.command.clone(), &prepared.args);
+                    task::SpawnInTerminal { command: Some(command), args, ..prepared }
+                } else {
+                    terminal_view::terminal_panel::prepare_task_for_spawn(&prepared, &prepared.shell, is_windows)
                 };
 
-                Workspace::save_for_task(&weak_workspace, task_with_shell.save, cx).await;
+                Workspace::save_for_task(&weak_workspace, task_with_shell.save, cx).await?;
 
                 let terminal = project
                     .update(cx, |project, cx| {
@@ -1239,9 +1338,9 @@ impl RunningState {
                 })?;
 
                 this.update_in(cx, |this, window, cx| {
-                    this.ensure_pane_item(DebuggerPaneItem::Terminal, window, cx);
+                    this.ensure_pane_item(DebuggerPaneItem::Console, window, cx);
                     this.debug_terminal.update(cx, |debug_terminal, cx| {
-                        debug_terminal.terminal = Some(terminal_view);
+                        debug_terminal.build_terminal = Some(terminal_view);
                         cx.notify();
                     });
                     this.refresh_terminal_toolbars(window, cx);
@@ -1323,7 +1422,7 @@ impl RunningState {
 
         let cwd = (!request.cwd.is_empty())
             .then(|| PathBuf::from(&request.cwd))
-            .or_else(|| session.binary().unwrap().cwd.clone());
+            .or_else(|| session.binary().and_then(|binary| binary.cwd.clone()));
 
         let mut envs: HashMap<String, String> =
             self.session.read(cx).task_context().project_env.clone();
@@ -1371,6 +1470,7 @@ impl RunningState {
             .or_else(|| command.clone())
             .unwrap_or_else(|| "Debug terminal".to_string());
         let kind = task::SpawnInTerminal {
+            literal_args: false,
             id: task::TaskId("debug".to_string()),
             full_label: title.clone(),
             label: title.clone(),
@@ -1416,7 +1516,7 @@ impl RunningState {
             })?;
 
             running.update_in(cx, |running, window, cx| {
-                running.ensure_pane_item(DebuggerPaneItem::Terminal, window, cx);
+                running.ensure_pane_item(DebuggerPaneItem::Console, window, cx);
                 running.debug_terminal.update(cx, |debug_terminal, cx| {
                     debug_terminal.terminal = Some(terminal_view);
                     cx.notify();
@@ -1445,7 +1545,7 @@ impl RunningState {
         let host_pane = pane.downgrade();
 
         match item_kind {
-            DebuggerPaneItem::Console => Box::new(SubView::console(
+            DebuggerPaneItem::Evaluate => Box::new(SubView::console(
                 self.console.clone(),
                 running_state,
                 host_pane,
@@ -1489,10 +1589,10 @@ impl RunningState {
                 host_pane,
                 cx,
             )),
-            DebuggerPaneItem::Terminal => Box::new(SubView::new(
-                self.debug_terminal.focus_handle(cx),
-                self.debug_terminal.clone().into(),
-                item_kind,
+            DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => Box::new(SubView::new(
+                self.program_console.focus_handle(cx),
+                self.program_console.clone().into(),
+                DebuggerPaneItem::Console,
                 running_state,
                 host_pane,
                 cx,
@@ -1514,6 +1614,7 @@ impl RunningState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let item_kind = item_kind.current();
         if self.pane_items_status(cx).get(&item_kind) == Some(&true) {
             return;
         };
@@ -1529,8 +1630,12 @@ impl RunningState {
         let panes: Vec<Entity<Pane>> = self.panes.panes().into_iter().cloned().collect();
         for pane in panes {
             let is_active_terminal = pane.read(cx).active_item().is_some_and(|item| {
-                item.act_as::<SubView>(cx)
-                    .is_some_and(|s| s.read(cx).kind == DebuggerPaneItem::Terminal)
+                item.act_as::<SubView>(cx).is_some_and(|s| {
+                    matches!(
+                        s.read(cx).kind,
+                        DebuggerPaneItem::Console | DebuggerPaneItem::Evaluate
+                    )
+                })
             });
             if !is_active_terminal {
                 continue;
@@ -1713,7 +1818,7 @@ impl RunningState {
 
     #[cfg(test)]
     pub fn console(&self) -> &Entity<Console> {
-        &self.console
+        &self.output
     }
 
     #[cfg(test)]
@@ -1727,22 +1832,29 @@ impl RunningState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let item = item.current();
         self.ensure_pane_item(item, window, cx);
+        self.reveal_item(item, true, window, cx);
+    }
 
-        let (variable_list_position, pane) = self
-            .panes
-            .panes()
-            .into_iter()
-            .find_map(|pane| {
-                pane.read(cx)
-                    .items_of_type::<SubView>()
-                    .position(|view| view.read(cx).view_kind() == item)
-                    .map(|view| (view, pane))
-            })
-            .unwrap();
+    fn reveal_item(
+        &mut self,
+        item: DebuggerPaneItem,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((position, pane)) = self.panes.panes().into_iter().find_map(|pane| {
+            pane.read(cx)
+                .items_of_type::<SubView>()
+                .position(|view| view.read(cx).view_kind() == item)
+                .map(|view| (view, pane))
+        }) else {
+            return;
+        };
 
         pane.update(cx, |this, cx| {
-            this.activate_item(variable_list_position, true, true, window, cx);
+            this.activate_item(position, focus, focus, window, cx);
         });
     }
 
@@ -1873,8 +1985,7 @@ impl RunningState {
     }
 
     pub fn rerun_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((scenario, context)) = self.scenario.take().zip(self.scenario_context.take())
-            && scenario.build.is_some()
+        if let Some((scenario, context)) = self.scenario.clone().zip(self.scenario_context.clone())
         {
             let DebugScenarioContext {
                 task_context,
@@ -1936,7 +2047,7 @@ impl RunningState {
 
         if is_building {
             self.debug_terminal.update(cx, |terminal, cx| {
-                if let Some(view) = terminal.terminal.as_ref() {
+                if let Some(view) = terminal.build_terminal.as_ref() {
                     view.update(cx, |view, cx| {
                         view.terminal()
                             .update(cx, |terminal, _| terminal.kill_active_task())
@@ -1987,7 +2098,7 @@ impl RunningState {
         variable_list: &Entity<VariableList>,
         console: &Entity<Console>,
         breakpoints: &Entity<BreakpointList>,
-        debug_terminal: &Entity<DebugTerminal>,
+        program_console: &Entity<ProgramConsole>,
         dock_axis: Axis,
         subscriptions: &mut HashMap<EntityId, Subscription>,
         window: &mut Window,
@@ -2026,7 +2137,15 @@ impl RunningState {
 
         let center_pane = new_debugger_pane(workspace.clone(), project.clone(), window, cx);
         let center_pane_handle = center_pane.downgrade();
-        let center_console = SubView::console(
+        let center_console = SubView::new(
+            program_console.focus_handle(cx),
+            program_console.clone().into(),
+            DebuggerPaneItem::Console,
+            running_state.clone(),
+            center_pane_handle.clone(),
+            cx,
+        );
+        let center_evaluate = SubView::console(
             console.clone(),
             running_state.clone(),
             center_pane_handle.clone(),
@@ -2045,39 +2164,24 @@ impl RunningState {
             this.add_item(Box::new(center_console), true, false, None, window, cx);
 
             this.add_item(Box::new(center_variables), true, false, None, window, cx);
+            this.add_item(Box::new(center_evaluate), true, false, None, window, cx);
             this.activate_item(0, false, false, window, cx);
         });
 
-        let rightmost_pane = new_debugger_pane(workspace.clone(), project, window, cx);
-        let rightmost_terminal = SubView::new(
-            debug_terminal.focus_handle(cx),
-            debug_terminal.clone().into(),
-            DebuggerPaneItem::Terminal,
-            running_state,
-            rightmost_pane.downgrade(),
-            cx,
-        );
-        rightmost_pane.update(cx, |this, cx| {
-            this.add_item(Box::new(rightmost_terminal), false, false, None, window, cx);
-        });
+        subscriptions.extend([&leftmost_pane, &center_pane].into_iter().map(|entity| {
+            (
+                entity.entity_id(),
+                cx.subscribe_in(entity, window, Self::handle_pane_event),
+            )
+        }));
 
-        subscriptions.extend(
-            [&leftmost_pane, &center_pane, &rightmost_pane]
-                .into_iter()
-                .map(|entity| {
-                    (
-                        entity.entity_id(),
-                        cx.subscribe_in(entity, window, Self::handle_pane_event),
-                    )
-                }),
-        );
-
-        let group_root = workspace::PaneAxis::new(
+        let group_root = workspace::PaneAxis::load(
             dock_axis.invert(),
-            [leftmost_pane, center_pane, rightmost_pane]
+            [leftmost_pane, center_pane]
                 .into_iter()
                 .map(workspace::Member::Pane)
                 .collect(),
+            Some(vec![0.5, 1.5]),
         );
 
         Member::Axis(group_root)
@@ -2106,6 +2210,61 @@ mod tests {
     use project::{FakeFs, Project};
     use serde_json::json;
     use util::path;
+
+    #[gpui::test]
+    async fn unified_console_layout_preserves_user_tab_after_first_stop(cx: &mut TestAppContext) {
+        init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree(path!("/project"), json!({"main.rs": "fn main() {}"}))
+            .await;
+        let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
+        let workspace = init_test_workspace(&project, cx).await;
+        let cx = &mut VisualTestContext::from_window(*workspace, cx);
+        let session = start_debug_session(&workspace, cx, |_| {}).expect("debug session");
+        let running = crate::tests::active_debug_session_panel(workspace, cx)
+            .read_with(cx, |session, _| session.running_state().clone());
+        let selected_kind = |running: &RunningState, cx: &App| {
+            running
+                .panes
+                .last_pane()
+                .read(cx)
+                .active_item()
+                .and_then(|item| item.downcast::<SubView>())
+                .map(|item| item.read(cx).view_kind())
+        };
+        running.update_in(cx, |running, window, cx| {
+            assert_eq!(running.panes.panes().len(), 2);
+            assert_eq!(selected_kind(running, cx), Some(DebuggerPaneItem::Console));
+            running.ensure_pane_item(DebuggerPaneItem::Terminal, window, cx);
+            assert_eq!(running.panes.panes().len(), 2);
+            assert_eq!(
+                running
+                    .pane_items_status(cx)
+                    .get(&DebuggerPaneItem::Evaluate),
+                Some(&true)
+            );
+            assert!(
+                !running
+                    .pane_items_status(cx)
+                    .contains_key(&DebuggerPaneItem::Terminal)
+            );
+        });
+        session.update(cx, |_, cx| cx.emit(SessionEvent::Stopped(None)));
+        cx.run_until_parked();
+        running.update_in(cx, |running, window, cx| {
+            assert_eq!(
+                selected_kind(running, cx),
+                Some(DebuggerPaneItem::Variables)
+            );
+            running.activate_item(DebuggerPaneItem::Console, window, cx);
+        });
+        session.update(cx, |_, cx| cx.emit(SessionEvent::Stopped(None)));
+        cx.run_until_parked();
+        running.read_with(cx, |running, cx| {
+            assert_eq!(selected_kind(running, cx), Some(DebuggerPaneItem::Console));
+            assert_eq!(running.panes.panes().len(), 2);
+        });
+    }
 
     #[gpui::test]
     async fn stale_subview_host_during_tab_drop_does_not_read_updating_source_pane(

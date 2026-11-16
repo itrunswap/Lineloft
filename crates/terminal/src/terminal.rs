@@ -209,6 +209,77 @@ pub fn strip_ansi_text(input: &[u8]) -> String {
     handler.text
 }
 
+pub fn apply_run_color_env(env: &mut HashMap<String, String>, enabled: bool) {
+    if !enabled
+        || env.keys().any(|key| key.eq_ignore_ascii_case("NO_COLOR"))
+        || env
+            .iter()
+            .any(|(key, value)| key.eq_ignore_ascii_case("FORCE_COLOR") && value == "0")
+    {
+        return;
+    }
+    for (key, value) in [
+        ("SPRING_OUTPUT_ANSI_ENABLED", "ALWAYS"),
+        ("CLICOLOR", "1"),
+        ("FORCE_COLOR", "1"),
+    ] {
+        if !env
+            .keys()
+            .any(|existing| existing.eq_ignore_ascii_case(key))
+        {
+            env.insert(key.into(), value.into());
+        }
+    }
+}
+
+/// Detect a level in a log prefix, never a word buried inside a message body.
+pub fn log_level_span(line: &str) -> Option<(StdRange<usize>, Color)> {
+    static LEVEL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^\s*(?:(?:\d{4}-\d{2}-\d{2}[T ])?[0-9]{2}:[0-9:.]+(?:Z|[+-][0-9:]+)?\s+)?(?:\[[^\]\r\n]*\]\s*)*(?:-\s+\S+\s+-\s+)?\[?(ERROR|FATAL|WARN|WARNING|INFO|DEBUG|TRACE)\b").expect("valid log level pattern")
+    });
+    let end = line
+        .char_indices()
+        .nth(256)
+        .map_or(line.len(), |(offset, _)| offset);
+    let level = LEVEL.captures(&line[..end])?.get(1)?;
+    let color = match level.as_str() {
+        "ERROR" | "FATAL" => NamedColor::Red,
+        "WARN" | "WARNING" => NamedColor::Yellow,
+        "INFO" => NamedColor::Green,
+        "DEBUG" => NamedColor::Cyan,
+        "TRACE" => NamedColor::Magenta,
+        _ => return None,
+    };
+    Some((level.range(), Color::Named(color)))
+}
+
+pub fn highlight_log_levels(output: &str, spans: &mut AnsiSpans) {
+    // The ANSI parser emits ordered spans. Walk them once so large logs do not
+    // repeatedly scan all existing colors (including the fallback colors).
+    let mut foreground = spans.iter().filter(|(_, color)| color.is_some()).peekable();
+    let mut fallback_spans = Vec::new();
+    let mut offset = 0;
+    for line in output.split_inclusive('\n') {
+        if let Some((range, color)) = log_level_span(line) {
+            let range = offset + range.start..offset + range.end;
+            while foreground
+                .peek()
+                .is_some_and(|(existing, _)| existing.end <= range.start)
+            {
+                foreground.next();
+            }
+            if !foreground
+                .peek()
+                .is_some_and(|(existing, _)| existing.start < range.end)
+            {
+                fallback_spans.push((range, Some(color)));
+            }
+        }
+        offset += line.len();
+    }
+    spans.extend(fallback_spans);
+}
+
 #[derive(Default)]
 struct StyledAnsiTextHandler {
     text: String,
@@ -3737,6 +3808,92 @@ mod tests {
     use parking_lot::Mutex;
     use rand::{Rng, distr, rngs::StdRng};
     use task::{Shell, ShellBuilder};
+
+    #[test]
+    fn run_colors_preserve_explicit_environment_choices() {
+        let mut environment = HashMap::default();
+        apply_run_color_env(&mut environment, true);
+        assert_eq!(
+            environment
+                .get("SPRING_OUTPUT_ANSI_ENABLED")
+                .map(String::as_str),
+            Some("ALWAYS")
+        );
+        assert_eq!(
+            environment.get("FORCE_COLOR").map(String::as_str),
+            Some("1")
+        );
+        for (key, value) in [("NO_COLOR", ""), ("force_color", "0")] {
+            let mut environment = HashMap::from_iter([(key.into(), value.into())]);
+            let original = environment.clone();
+            apply_run_color_env(&mut environment, true);
+            assert_eq!(environment, original);
+        }
+        let mut environment =
+            HashMap::from_iter([("spring_output_ansi_enabled".into(), "NEVER".into())]);
+        apply_run_color_env(&mut environment, true);
+        assert!(!environment.contains_key("SPRING_OUTPUT_ANSI_ENABLED"));
+        let mut disabled = HashMap::default();
+        apply_run_color_env(&mut disabled, false);
+        assert!(disabled.is_empty());
+    }
+
+    #[test]
+    fn run_log_levels_recognize_prefixes_without_coloring_message_words() {
+        for (line, level) in [
+            ("[INFO] Scanning for projects", "INFO"),
+            (
+                "2026-11-16T16:40:13.123+08:00 WARN 123 --- [main] app : 中文",
+                "WARN",
+            ),
+            (
+                "2026-11-16 16:40:13.123 [http-thread] [] - com.app.Log[line:101] - ERROR - message",
+                "ERROR",
+            ),
+            ("18:40:13.123 [main] DEBUG app : test", "DEBUG"),
+            ("WARNING: test", "WARNING"),
+        ] {
+            let (range, _) = log_level_span(line).expect(line);
+            assert_eq!(&line[range], level);
+        }
+        for line in [
+            "message mentions ERROR",
+            "{\"level\":\"INFO\"}",
+            "    at java.lang.Thread.run",
+            "INFOField = 1",
+            "中文 INFO 内容",
+        ] {
+            assert!(log_level_span(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn run_log_colors_keep_ansi_and_unicode_offsets() {
+        let parsed = parse_ansi_text(b"\x1b[35mERROR custom color\x1b[0m\n");
+        let mut spans = parsed.foreground_spans;
+        let original = spans.clone();
+        highlight_log_levels(&parsed.text, &mut spans);
+        assert_eq!(spans, original);
+        let output = "INFO 中文\n[ERROR] failure\n";
+        let mut spans = Vec::new();
+        highlight_log_levels(output, &mut spans);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(&output[spans[0].0.clone()], "INFO");
+        assert_eq!(&output[spans[1].0.clone()], "ERROR");
+        assert_eq!(spans[1].1, Some(Color::Named(NamedColor::Red)));
+
+        let parsed = parse_ansi_text(
+            "INFO plain\n\x1b[35mERROR custom\x1b[0m\nWARN plain\n"
+                .repeat(1_000)
+                .as_bytes(),
+        );
+        let mut spans = parsed.foreground_spans;
+        highlight_log_levels(&parsed.text, &mut spans);
+        assert_eq!(
+            spans.iter().filter(|(_, color)| color.is_some()).count(),
+            3_000
+        );
+    }
 
     #[test]
     fn test_init_command_startup_marker_commands_do_not_contain_marker() {

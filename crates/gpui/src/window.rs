@@ -886,6 +886,27 @@ impl Hitbox {
     }
 }
 
+fn native_surface_bounds(id: HitboxId, hitboxes: &[Hitbox]) -> Option<Bounds<Pixels>> {
+    let index = hitboxes.iter().position(|hitbox| hitbox.id == id)?;
+    let hitbox = &hitboxes[index];
+    let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
+    // Resizing the native viewport to a clipped rectangle changes page layout instead
+    // of clipping it. Hide during panel transitions until the full viewport fits.
+    if bounds != hitbox.bounds || bounds.size.width <= px(0.) || bounds.size.height <= px(0.) {
+        return None;
+    }
+    if hitboxes.iter().skip(index + 1).any(|overlay| {
+        overlay.behavior != HitboxBehavior::Normal
+            && overlay
+                .bounds
+                .intersect(&overlay.content_mask.bounds)
+                .intersects(&bounds)
+    }) {
+        return None;
+    }
+    Some(bounds)
+}
+
 /// How the hitbox affects mouse behavior.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum HitboxBehavior {
@@ -1267,6 +1288,7 @@ pub struct Window {
     pub(crate) bounds_observers: SingleSubscriberSet<AnyObserver>,
     appearance: WindowAppearance,
     pub(crate) appearance_observers: SingleSubscriberSet<AnyObserver>,
+    frame_observers: SingleSubscriberSet<AnyObserver>,
     pub(crate) button_layout_observers: SingleSubscriberSet<AnyObserver>,
     active: Rc<Cell<bool>>,
     visibility: WindowVisibility,
@@ -2227,6 +2249,7 @@ impl Window {
             bounds_observers: SingleSubscriberSet::new(),
             appearance,
             appearance_observers: SingleSubscriberSet::new(),
+            frame_observers: SingleSubscriberSet::new(),
             button_layout_observers: SingleSubscriberSet::new(),
             active,
             visibility,
@@ -2377,6 +2400,36 @@ impl Window {
                 callback(window, cx);
                 true
             }))
+    }
+
+    /// Registers a callback after a new element frame has been committed.
+    /// Native child surfaces can use this to synchronize geometry and visibility without polling.
+    pub fn observe_frame(
+        &self,
+        mut callback: impl FnMut(&mut Window, &mut App) + 'static,
+    ) -> Subscription {
+        self.frame_observers.insert(Box::new(move |window, cx| {
+            callback(window, cx);
+            true
+        }))
+    }
+
+    /// Returns the visible bounds of an unobstructed native child surface.
+    /// Native children paint above the GPU surface, so they must be hidden when a
+    /// later blocking hitbox, tooltip or prompt overlaps them, or their element is unmounted.
+    pub fn native_surface_bounds(&self, hitbox: &Hitbox) -> Option<Bounds<Pixels>> {
+        if !self.is_visible() || self.has_active_prompt() {
+            return None;
+        }
+        let bounds = native_surface_bounds(hitbox.id, &self.rendered_frame.hitboxes)?;
+        if self
+            .tooltip_bounds
+            .as_ref()
+            .is_some_and(|tooltip| tooltip.bounds.intersects(&bounds))
+        {
+            return None;
+        }
+        Some(bounds)
     }
 
     /// Registers a callback to be invoked when the window button layout changes.
@@ -3608,6 +3661,9 @@ impl Window {
             self.refresh();
         }
         self.needs_present.set(true);
+        self.frame_observers
+            .clone()
+            .retain(|observer| observer(self, cx));
 
         #[cfg(feature = "profiler")]
         {
@@ -8000,6 +8056,52 @@ mod tests {
             assert_eq!(handles.handles.len(), 0);
             assert!(handles.dropped_handles.is_empty());
         });
+    }
+
+    #[test]
+    fn fleet_native_surface_visibility_tracks_clipping_and_overlays() {
+        use super::{Hitbox, HitboxBehavior, HitboxId, native_surface_bounds};
+        let bounds = Bounds::new(point(px(20.), px(40.)), size(px(200.), px(100.)));
+        let surface = Hitbox {
+            id: HitboxId(1),
+            bounds,
+            content_mask: ContentMask { bounds },
+            behavior: HitboxBehavior::Normal,
+        };
+        assert_eq!(
+            native_surface_bounds(surface.id, &[surface.clone()]),
+            Some(bounds)
+        );
+        assert_eq!(native_surface_bounds(surface.id, &[]), None);
+        let mut clipped = surface.clone();
+        clipped.content_mask.bounds.size.height = px(50.);
+        assert_eq!(native_surface_bounds(surface.id, &[clipped]), None);
+        let overlay = Hitbox {
+            id: HitboxId(2),
+            bounds: Bounds::new(point(px(30.), px(50.)), size(px(30.), px(30.))),
+            content_mask: ContentMask { bounds },
+            behavior: HitboxBehavior::BlockMouse,
+        };
+        assert_eq!(
+            native_surface_bounds(surface.id, &[surface.clone(), overlay.clone()]),
+            None
+        );
+        assert_eq!(
+            native_surface_bounds(surface.id, &[overlay, surface.clone()]),
+            Some(bounds)
+        );
+        let unrelated = Hitbox {
+            id: HitboxId(3),
+            bounds: Bounds::new(point(px(300.), px(50.)), size(px(30.), px(30.))),
+            content_mask: ContentMask {
+                bounds: Bounds::new(point(px(0.), px(0.)), size(px(500.), px(500.))),
+            },
+            behavior: HitboxBehavior::BlockMouse,
+        };
+        assert_eq!(
+            native_surface_bounds(surface.id, &[surface.clone(), unrelated]),
+            Some(bounds)
+        );
     }
 
     #[gpui::test]

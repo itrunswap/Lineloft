@@ -1,0 +1,16 @@
+{
+  "version": "v4.1",
+  "license": "OFL-1.1",
+  "files": [
+    {
+      "file": "InterVariable.ttf",
+      "url": "https://raw.githubusercontent.com/rsms/inter/v4.1/docs/font-files/InterVariable.ttf",
+      "sha256": "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf"
+    },
+    {
+      "file": "OFL.txt",
+      "url": "https://raw.githubusercontent.com/rsms/inter/v4.1/LICENSE.txt",
+      "sha256": "262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a"
+    }
+  ]
+}

@@ -7,19 +7,17 @@ use crate::{
     },
 };
 use breadcrumbs::Breadcrumbs;
-use collections::HashMap;
+use collections::{HashMap, HashSet};
 use db::kvp::KeyValueStore;
-use futures::{channel::oneshot, future::join_all};
 use gpui::{
-    Action, Anchor, App, AsyncApp, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle,
-    Focusable, IntoElement, ParentElement, Pixels, Render, Styled, Task, TaskExt, WeakEntity,
-    Window, actions,
+    Action, Anchor, App, AsyncWindowContext, Context, Entity, EventEmitter, FocusHandle, Focusable,
+    IntoElement, ParentElement, Pixels, Render, Styled, Task, TaskExt, WeakEntity, Window, actions,
 };
 use itertools::Itertools;
 use project::{Fs, Project};
 
 use settings::{Settings, TerminalDockPosition};
-use task::{RevealStrategy, RevealTarget, Shell, ShellBuilder, SpawnInTerminal, TaskId};
+use task::{RevealStrategy, RevealTarget, Shell, ShellBuilder, SpawnInTerminal};
 use terminal::{Terminal, terminal_settings::TerminalSettings};
 use ui::{
     ButtonLike, Clickable, CommonAnimationExt, ContextMenu, FluentBuilder, PopoverMenu,
@@ -84,7 +82,7 @@ pub struct TerminalPanel {
     pending_terminals_to_add: usize,
     restoring: bool,
     _restoration: Task<()>,
-    deferred_tasks: HashMap<TaskId, Task<()>>,
+    pending_task_spawns: HashSet<(String, Option<PathBuf>)>,
     assistant_enabled: bool,
     active: bool,
     instance_id: Option<String>,
@@ -106,7 +104,7 @@ impl TerminalPanel {
             pending_terminals_to_add: 0,
             restoring: false,
             _restoration: Task::ready(()),
-            deferred_tasks: HashMap::default(),
+            pending_task_spawns: HashSet::default(),
             assistant_enabled: false,
             active: false,
             instance_id: None,
@@ -700,12 +698,13 @@ impl TerminalPanel {
             .detach_and_log_err(cx);
     }
 
+    /// Returns `None` when an existing or pending run handles the request, without another completion waiter.
     pub fn spawn_task(
         &mut self,
         task: &SpawnInTerminal,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Task<Result<WeakEntity<Terminal>>> {
+    ) -> Task<Result<Option<WeakEntity<Terminal>>>> {
         let Some(workspace) = self.workspace.upgrade() else {
             return Task::ready(Err(anyhow!("failed to read workspace")));
         };
@@ -732,54 +731,69 @@ impl TerminalPanel {
 
         let task = prepare_task_for_spawn(task, &shell, is_windows);
 
-        if task.allow_concurrent_runs && task.use_new_terminal {
-            return self.spawn_in_new_terminal(task, window, cx);
-        }
-
-        let mut terminals_for_task = self.terminals_for_task(&task.full_label, cx);
-        let Some(existing) = terminals_for_task.pop() else {
-            return self.spawn_in_new_terminal(task, window, cx);
-        };
-
-        let (existing_item_index, task_pane, existing_terminal) = existing;
-        if task.allow_concurrent_runs {
-            return self.replace_terminal(
-                task,
-                task_pane,
-                existing_item_index,
-                existing_terminal,
-                window,
-                cx,
-            );
-        }
-
-        let (tx, rx) = oneshot::channel();
-
-        self.deferred_tasks.insert(
-            task.id.clone(),
-            cx.spawn_in(window, async move |terminal_panel, cx| {
-                wait_for_terminals_tasks(terminals_for_task, cx).await;
-                let task = terminal_panel.update_in(cx, |terminal_panel, window, cx| {
-                    if task.use_new_terminal {
-                        terminal_panel.spawn_in_new_terminal(task, window, cx)
-                    } else {
-                        terminal_panel.replace_terminal(
-                            task,
-                            task_pane,
-                            existing_item_index,
-                            existing_terminal,
-                            window,
-                            cx,
-                        )
-                    }
-                });
-                if let Ok(task) = task {
-                    tx.send(task.await).ok();
+        // Task IDs include editor context, which can change between clicks on the same configuration.
+        let task_key = (task.full_label.clone(), task.cwd.clone());
+        let mut terminals = self.terminals_for_task(&task, cx);
+        if !task.allow_concurrent_runs {
+            if self.pending_task_spawns.contains(&task_key) {
+                return Task::ready(Ok(None));
+            }
+            if let Some(terminal) = terminals.iter().rev().find(|terminal| {
+                terminal
+                    .read(cx)
+                    .terminal()
+                    .read(cx)
+                    .task()
+                    .is_some_and(|task| task.status == terminal::TaskStatus::Running)
+            }) {
+                if task.reveal != RevealStrategy::Never {
+                    self.reveal_task_terminal_with_focus(
+                        terminal,
+                        task.reveal == RevealStrategy::Always,
+                        window,
+                        cx,
+                    );
                 }
-            }),
-        );
+                // Only the original scheduler may consume the terminal's completion channel.
+                return Task::ready(Ok(None));
+            }
+            self.pending_task_spawns.insert(task_key.clone());
+        }
 
-        cx.spawn(async move |_, _| rx.await?)
+        let cleanup = (!task.allow_concurrent_runs).then(|| {
+            let terminal_panel = cx.weak_entity();
+            let task_key = task_key.clone();
+            let cx = cx.to_async();
+            defer(move || {
+                cx.spawn(async move |cx| {
+                    if let Some(terminal_panel) = terminal_panel.upgrade() {
+                        terminal_panel.update(cx, |panel, _| {
+                            panel.pending_task_spawns.remove(&task_key);
+                        });
+                    }
+                })
+                .detach();
+            })
+        });
+        let spawn = if !task.use_new_terminal
+            && let Some(terminal) = terminals.pop()
+        {
+            self.replace_terminal(task, terminal, window, cx)
+        } else {
+            self.spawn_in_new_terminal(task, window, cx)
+        };
+        cx.spawn(async move |terminal_panel, cx| {
+            let result = spawn.await;
+            if let Some(cleanup) = cleanup {
+                if let Some(terminal_panel) = terminal_panel.upgrade() {
+                    terminal_panel.update(cx, |panel, _| {
+                        panel.pending_task_spawns.remove(&task_key);
+                    });
+                }
+                cleanup.abort();
+            }
+            result.map(Some)
+        })
     }
 
     fn spawn_in_new_terminal(
@@ -831,7 +845,12 @@ impl TerminalPanel {
             return;
         }
 
-        let Some(terminal_panel) = workspace.panel::<Self>(cx) else {
+        let terminal_panel = workspace
+            .panel_instances::<Self>(cx)
+            .into_iter()
+            .find(|panel| panel.focus_handle(cx).contains_focused(window, cx))
+            .or_else(|| workspace.panel::<Self>(cx));
+        let Some(terminal_panel) = terminal_panel else {
             return;
         };
 
@@ -880,6 +899,16 @@ impl TerminalPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.reveal_task_terminal_with_focus(terminal, true, window, cx);
+    }
+
+    fn reveal_task_terminal_with_focus(
+        &self,
+        terminal: &Entity<TerminalView>,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(workspace) = self.workspace.upgrade() else {
             return;
         };
@@ -897,9 +926,15 @@ impl TerminalPanel {
             if let Some(index) = index {
                 let pane = pane.clone();
                 if panes.contains(&pane) {
-                    cx.emit(PanelEvent::Activate);
+                    let panel_id = self.entity_id;
+                    let workspace = workspace.clone();
+                    window.defer(cx, move |window, cx| {
+                        workspace.update(cx, |workspace, cx| {
+                            Self::reveal_instance(workspace, panel_id, focus, window, cx);
+                        });
+                    });
                 }
-                self.activate_terminal_view(&pane, index, true, window, cx);
+                self.activate_terminal_view(&pane, index, focus, window, cx);
                 return;
             }
         }
@@ -919,54 +954,30 @@ impl TerminalPanel {
             let terminal = terminal.clone();
             window.defer(cx, move |window, cx| {
                 workspace.update(cx, |workspace, cx| {
-                    workspace.activate_tool(other.entity_id(), None, window, cx)
+                    Self::reveal_instance(workspace, other.entity_id(), focus, window, cx);
                 });
                 other.update(cx, |panel, cx| {
-                    panel.reveal_task_terminal(&terminal, window, cx)
+                    panel.reveal_task_terminal_with_focus(&terminal, focus, window, cx)
                 });
             });
         }
     }
 
-    fn terminals_for_task(
-        &self,
-        label: &str,
-        cx: &mut App,
-    ) -> Vec<(usize, Entity<Pane>, Entity<TerminalView>)> {
-        let Some(workspace) = self.workspace.upgrade() else {
-            return Vec::new();
-        };
-
-        let pane_terminal_views = |pane: Entity<Pane>| {
-            pane.read(cx)
-                .items()
-                .enumerate()
-                .filter_map(|(index, item)| Some((index, item.act_as::<TerminalView>(cx)?)))
-                .filter_map(|(index, terminal_view)| {
-                    let task_state = terminal_view.read(cx).terminal().read(cx).task()?;
-                    if &task_state.spawned_task.full_label == label {
-                        Some((index, terminal_view))
-                    } else {
-                        None
-                    }
-                })
-                .map(move |(index, terminal_view)| (index, pane.clone(), terminal_view))
-        };
-
-        self.center
-            .panes()
+    fn terminals_for_task(&self, task: &SpawnInTerminal, cx: &App) -> Vec<Entity<TerminalView>> {
+        self.task_terminals(cx)
             .into_iter()
-            .cloned()
-            .flat_map(pane_terminal_views)
-            .chain(
-                workspace
+            .filter(|terminal| {
+                terminal
                     .read(cx)
-                    .panes()
-                    .iter()
-                    .cloned()
-                    .flat_map(pane_terminal_views),
-            )
-            .sorted_by_key(|(_, _, terminal_view)| terminal_view.entity_id())
+                    .terminal()
+                    .read(cx)
+                    .task()
+                    .is_some_and(|state| {
+                        state.spawned_task.full_label == task.full_label
+                            && state.spawned_task.cwd == task.cwd
+                    })
+            })
+            .sorted_by_key(|terminal| terminal.entity_id())
             .collect()
     }
 
@@ -1063,10 +1074,22 @@ impl TerminalPanel {
                     && !workspace.has_active_modal(window, cx);
                 match reveal_strategy {
                     RevealStrategy::Always if take_focus => {
-                        workspace.focus_panel::<Self>(window, cx);
+                        Self::reveal_instance(
+                            workspace,
+                            terminal_panel.entity_id(),
+                            true,
+                            window,
+                            cx,
+                        );
                     }
                     RevealStrategy::Always | RevealStrategy::NoFocus => {
-                        workspace.open_panel::<Self>(window, cx);
+                        Self::reveal_instance(
+                            workspace,
+                            terminal_panel.entity_id(),
+                            false,
+                            window,
+                            cx,
+                        );
                     }
                     RevealStrategy::Never => {}
                 }
@@ -1123,10 +1146,22 @@ impl TerminalPanel {
                         && !workspace.has_active_modal(window, cx);
                     match reveal_strategy {
                         RevealStrategy::Always if take_focus => {
-                            workspace.focus_panel::<Self>(window, cx);
+                            Self::reveal_instance(
+                                workspace,
+                                terminal_panel.entity_id(),
+                                true,
+                                window,
+                                cx,
+                            );
                         }
                         RevealStrategy::Always | RevealStrategy::NoFocus => {
-                            workspace.open_panel::<Self>(window, cx);
+                            Self::reveal_instance(
+                                workspace,
+                                terminal_panel.entity_id(),
+                                false,
+                                window,
+                                cx,
+                            );
                         }
                         RevealStrategy::Never => {}
                     }
@@ -1247,14 +1282,11 @@ impl TerminalPanel {
     fn replace_terminal(
         &self,
         spawn_task: SpawnInTerminal,
-        task_pane: Entity<Pane>,
-        terminal_item_index: usize,
         terminal_to_replace: Entity<TerminalView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Result<WeakEntity<Terminal>>> {
         let reveal = spawn_task.reveal;
-        let task_workspace = self.workspace.clone();
         cx.spawn_in(window, async move |terminal_panel, cx| {
             let project = terminal_panel.update(cx, |this, cx| {
                 this.workspace
@@ -1269,88 +1301,43 @@ impl TerminalPanel {
                 terminal_to_replace.set_terminal(new_terminal.clone(), window, cx);
             })?;
 
-            let reveal_target = terminal_panel.update(cx, |panel, _| {
-                if panel.center.panes().iter().any(|p| **p == task_pane) {
-                    RevealTarget::Dock
-                } else {
-                    RevealTarget::Center
-                }
-            })?;
-
-            match reveal {
-                RevealStrategy::Always => match reveal_target {
-                    RevealTarget::Center => {
-                        task_workspace.update_in(cx, |workspace, window, cx| {
-                            let did_activate = workspace.activate_item(
-                                &terminal_to_replace,
-                                true,
-                                true,
-                                window,
-                                cx,
-                            );
-
-                            anyhow::ensure!(did_activate, "Failed to retrieve terminal pane");
-
-                            anyhow::Ok(())
-                        })??;
-                    }
-                    RevealTarget::Dock => {
-                        terminal_panel.update_in(cx, |terminal_panel, window, cx| {
-                            terminal_panel.activate_terminal_view(
-                                &task_pane,
-                                terminal_item_index,
-                                true,
-                                window,
-                                cx,
-                            )
-                        })?;
-
-                        cx.spawn(async move |cx| {
-                            task_workspace
-                                .update_in(cx, |workspace, window, cx| {
-                                    workspace.focus_panel::<Self>(window, cx)
-                                })
-                                .ok()
-                        })
-                        .detach();
-                    }
-                },
-                RevealStrategy::NoFocus => match reveal_target {
-                    RevealTarget::Center => {
-                        task_workspace.update_in(cx, |workspace, window, cx| {
-                            workspace.active_pane().focus_handle(cx).focus(window, cx);
-                        })?;
-                    }
-                    RevealTarget::Dock => {
-                        terminal_panel.update_in(cx, |terminal_panel, window, cx| {
-                            terminal_panel.activate_terminal_view(
-                                &task_pane,
-                                terminal_item_index,
-                                false,
-                                window,
-                                cx,
-                            )
-                        })?;
-
-                        cx.spawn(async move |cx| {
-                            task_workspace
-                                .update_in(cx, |workspace, window, cx| {
-                                    workspace.open_panel::<Self>(window, cx)
-                                })
-                                .ok()
-                        })
-                        .detach();
-                    }
-                },
-                RevealStrategy::Never => {}
+            if reveal != RevealStrategy::Never {
+                terminal_panel.update_in(cx, |panel, window, cx| {
+                    panel.reveal_task_terminal_with_focus(
+                        &terminal_to_replace,
+                        reveal == RevealStrategy::Always,
+                        window,
+                        cx,
+                    );
+                })?;
             }
 
             Ok(new_terminal.downgrade())
         })
     }
 
+    fn reveal_instance(
+        workspace: &mut Workspace,
+        panel_id: gpui::EntityId,
+        focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            workspace.reveal_tool(panel_id, focus, window, cx);
+        } else if focus {
+            workspace.focus_panel::<Self>(window, cx);
+        } else {
+            workspace.open_panel::<Self>(window, cx);
+        }
+    }
+
     fn has_no_terminals(&self, cx: &App) -> bool {
-        self.active_pane.read(cx).items_len() == 0 && self.pending_terminals_to_add == 0
+        self.center
+            .panes()
+            .iter()
+            .all(|pane| pane.read(cx).items_len() == 0)
+            && self.pending_terminals_to_add == 0
     }
 
     pub fn assistant_enabled(&self) -> bool {
@@ -1451,7 +1438,13 @@ pub fn prepare_task_for_spawn(
         task.command_label.clone()
     };
     let command_label = builder.command_label(&display_command);
-    let (command, args) = builder.build_no_quote(task.command.clone(), &task.args);
+    let (command, args) = if task.literal_args {
+        builder
+            .literal_args()
+            .build(task.command.clone(), &task.args)
+    } else {
+        builder.build_no_quote(task.command.clone(), &task.args)
+    };
 
     SpawnInTerminal {
         command_label,
@@ -1537,20 +1530,6 @@ pub fn new_terminal_pane(
     cx.observe(&pane, |_, _, cx| cx.notify()).detach();
 
     pane
-}
-
-async fn wait_for_terminals_tasks(
-    terminals_for_task: Vec<(usize, Entity<Pane>, Entity<TerminalView>)>,
-    cx: &mut AsyncApp,
-) {
-    let pending_tasks = terminals_for_task.iter().map(|(_, _, terminal)| {
-        terminal.update(cx, |terminal_view, cx| {
-            terminal_view
-                .terminal()
-                .update(cx, |terminal, cx| terminal.wait_for_completed_task(cx))
-        })
-    });
-    join_all(pending_tasks).await;
 }
 
 struct FailedToSpawnTerminal {
@@ -1913,6 +1892,9 @@ impl Panel for TerminalPanel {
             return;
         }
         cx.defer_in(window, |this, window, cx| {
+            if !this.active || this.restoring || !this.has_no_terminals(cx) {
+                return;
+            }
             let Ok(kind) = this
                 .workspace
                 .update(cx, |workspace, cx| default_working_directory(workspace, cx))
@@ -2001,13 +1983,14 @@ impl workspace::TerminalProvider for TerminalProvider {
                 .ok()?
                 .await;
             match terminal {
-                Ok(terminal) => {
+                Ok(Some(terminal)) => {
                     let exit_status = terminal
                         .read_with(cx, |terminal, cx| terminal.wait_for_completed_task(cx))
                         .ok()?
                         .await?;
                     Some(Ok(exit_status))
                 }
+                Ok(None) => None,
                 Err(e) => Some(Err(e)),
             }
         })
@@ -2086,7 +2069,7 @@ mod tests {
                 launch_override: false,
             })
         });
-        workspace.update_in(cx, |workspace, window, cx| {
+        let panels = workspace.update_in(cx, |workspace, window, cx| {
             workspace.set_random_database_id();
             let primary = TerminalPanel::instance_serialization_key(workspace, None);
             let first_key = TerminalPanel::instance_serialization_key(workspace, Some("first"));
@@ -2143,10 +2126,52 @@ mod tests {
                 assert_eq!(panes.len(), 1);
                 assert_eq!(panes[0].read(cx).items_len(), 1);
             }
-            workspace.close_tool_panel(panels[0].entity_id(), window, cx);
+            workspace.focus_center_pane(window, cx);
+            let focus = window.focused(cx);
+            TerminalPanel::reveal_instance(workspace, panels[1].entity_id(), false, window, cx);
+            assert_eq!(window.focused(cx), focus);
+            assert_eq!(
+                workspace
+                    .bottom_dock()
+                    .read(cx)
+                    .active_panel()
+                    .unwrap()
+                    .panel_id(),
+                panels[1].entity_id()
+            );
+            TerminalPanel::reveal_instance(workspace, panels[0].entity_id(), true, window, cx);
+            assert_eq!(
+                workspace
+                    .bottom_dock()
+                    .read(cx)
+                    .active_panel()
+                    .unwrap()
+                    .panel_id(),
+                panels[0].entity_id()
+            );
+            panels
+        });
+        cx.run_until_parked();
+        let pane = panels[0].read_with(cx, |panel, _| panel.active_pane.clone());
+        let closing = pane.update_in(cx, |pane, window, cx| {
+            let id = pane.active_item().unwrap().item_id();
+            pane.close_item_by_id(id, workspace::SaveIntent::Close, window, cx)
+        });
+        closing.await.unwrap();
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
             assert_eq!(
                 workspace.panel_instances::<TerminalPanel>(cx),
                 vec![panels[1].clone()]
+            );
+            let dock = workspace.bottom_dock().read(cx);
+            assert!(
+                dock.is_open(),
+                "Closing a terminal must not hide its neighbors"
+            );
+            assert_eq!(
+                dock.active_panel().unwrap().panel_id(),
+                panels[1].entity_id()
             );
             assert_eq!(panels[1].read(cx).active_pane.read(cx).items_len(), 1);
         });
@@ -2303,6 +2328,209 @@ mod tests {
                 })
             })
             .unwrap();
+    }
+
+    fn long_running_task() -> SpawnInTerminal {
+        SpawnInTerminal {
+            full_label: "Run service".into(),
+            command: Some(if cfg!(windows) { "ping.exe" } else { "sleep" }.into()),
+            args: if cfg!(windows) {
+                vec!["-n".into(), "60".into(), "127.0.0.1".into()]
+            } else {
+                vec!["60".into()]
+            },
+            cwd: Some(std::env::temp_dir()),
+            reveal: RevealStrategy::Never,
+            ..Default::default()
+        }
+    }
+
+    #[gpui::test]
+    async fn test_run_task_deduplicates_starting_and_running_then_reuses_tab(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        init_test(cx);
+        let (window, panel) = init_workspace_with_panel(cx).await;
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let task = long_running_task();
+        let (first, duplicate) = panel.update_in(cx, |panel, window, cx| {
+            let first = panel.spawn_task(&task, window, cx);
+            let duplicate = panel.spawn_task(&task, window, cx);
+            assert_eq!(panel.pending_task_spawns.len(), 1);
+            (first, duplicate)
+        });
+        assert!(duplicate.await.unwrap().is_none());
+        let first = first.await.unwrap().unwrap().upgrade().unwrap();
+        let first_view = panel.read_with(cx, |panel, cx| {
+            assert!(panel.pending_task_spawns.is_empty());
+            let terminals = panel.task_terminals(cx);
+            assert_eq!(terminals.len(), 1);
+            terminals[0].entity_id()
+        });
+
+        let duplicate =
+            panel.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
+        assert!(duplicate.await.unwrap().is_none());
+        let completion = first.update(cx, |terminal, cx| {
+            let completion = terminal.wait_for_completed_task(cx);
+            terminal.kill_active_task();
+            completion
+        });
+        assert!(completion.await.is_some());
+
+        let rerun = panel.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
+        let rerun = rerun.await.unwrap().unwrap().upgrade().unwrap();
+        assert_ne!(first.entity_id(), rerun.entity_id());
+        panel.read_with(cx, |panel, cx| {
+            let terminals = panel.task_terminals(cx);
+            assert_eq!(terminals.len(), 1);
+            assert_eq!(terminals[0].entity_id(), first_view);
+        });
+        let completion = rerun.update(cx, |terminal, cx| {
+            let completion = terminal.wait_for_completed_task(cx);
+            terminal.kill_active_task();
+            completion
+        });
+        assert!(completion.await.is_some());
+    }
+
+    #[gpui::test]
+    async fn test_run_task_cancellation_and_failure_release_starting_guard(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        init_test(cx);
+        let (window, panel) = init_workspace_with_panel(cx).await;
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let task = SpawnInTerminal {
+            shell: Shell::Program("__nonexistent_shell__".into()),
+            ..long_running_task()
+        };
+        panel.update_in(cx, |panel, window, cx| {
+            let spawn = panel.spawn_task(&task, window, cx);
+            assert_eq!(panel.pending_task_spawns.len(), 1);
+            drop(spawn);
+        });
+        cx.run_until_parked();
+        assert!(panel.read_with(cx, |panel, _| panel.pending_task_spawns.is_empty()));
+        let spawn = panel.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
+        assert!(spawn.await.is_err());
+        assert!(panel.read_with(cx, |panel, _| panel.pending_task_spawns.is_empty()));
+    }
+
+    #[gpui::test]
+    async fn test_run_task_preserves_explicit_parallel_runs_and_directory_isolation(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        init_test(cx);
+        let (window, panel) = init_workspace_with_panel(cx).await;
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let task = long_running_task();
+        let parallel = SpawnInTerminal {
+            allow_concurrent_runs: true,
+            use_new_terminal: true,
+            ..task.clone()
+        };
+        let other_directory = SpawnInTerminal {
+            cwd: Some(std::env::current_dir().unwrap()),
+            ..task.clone()
+        };
+        assert_ne!(task.cwd, other_directory.cwd);
+        let spawns = panel.update_in(cx, |panel, window, cx| {
+            [&task, &parallel, &parallel, &other_directory]
+                .map(|task| panel.spawn_task(task, window, cx))
+        });
+        let mut terminals = Vec::new();
+        for spawn in spawns {
+            terminals.push(spawn.await.unwrap().unwrap().upgrade().unwrap());
+        }
+        assert_eq!(
+            panel.read_with(cx, |panel, cx| panel.task_terminals(cx).len()),
+            4
+        );
+        for terminal in terminals {
+            let completion = terminal.update(cx, |terminal, cx| {
+                let completion = terminal.wait_for_completed_task(cx);
+                terminal.kill_active_task();
+                completion
+            });
+            assert!(completion.await.is_some());
+        }
+    }
+
+    #[gpui::test]
+    async fn test_run_task_reuses_finished_tab_in_another_fleet_panel(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        init_test(cx);
+        let (window, primary) = init_workspace_with_panel(cx).await;
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            })
+        });
+        let other = workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_random_database_id();
+            let panel = cx.new(|cx| TerminalPanel::new(workspace, window, cx));
+            workspace
+                .add_tool_panel(
+                    panel.clone(),
+                    "other-run-terminal".into(),
+                    DockPosition::Bottom,
+                    false,
+                    window,
+                    cx,
+                )
+                .unwrap();
+            panel
+        });
+        let task = SpawnInTerminal {
+            full_label: "Finished task".into(),
+            cwd: Some(std::env::temp_dir()),
+            reveal: RevealStrategy::Never,
+            ..echo_task()
+        };
+        let first = other.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
+        let first = first.await.unwrap().unwrap().upgrade().unwrap();
+        assert!(
+            first
+                .read_with(cx, |terminal, cx| terminal.wait_for_completed_task(cx))
+                .await
+                .is_some()
+        );
+        let view_id = other.read_with(cx, |panel, cx| {
+            panel.active_pane.read(cx).active_item().unwrap().item_id()
+        });
+        let task = SpawnInTerminal {
+            reveal: RevealStrategy::Always,
+            ..task
+        };
+        let rerun = primary.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
+        let rerun = rerun.await.unwrap().unwrap().upgrade().unwrap();
+        assert!(
+            rerun
+                .read_with(cx, |terminal, cx| terminal.wait_for_completed_task(cx))
+                .await
+                .is_some()
+        );
+        cx.run_until_parked();
+        primary.read_with(cx, |panel, cx| {
+            assert_eq!(panel.active_pane.read(cx).items_len(), 0);
+            assert_eq!(panel.task_terminals(cx).len(), 1);
+        });
+        other.read_with(cx, |panel, cx| {
+            assert_eq!(panel.active_pane.read(cx).items_len(), 1);
+            assert_eq!(
+                panel.active_pane.read(cx).active_item().unwrap().item_id(),
+                view_id
+            );
+        });
     }
 
     #[gpui::test]
