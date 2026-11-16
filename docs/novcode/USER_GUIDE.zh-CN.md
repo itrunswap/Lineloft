@@ -1,7 +1,7 @@
 # NovCode 完整使用手册
 
-适用版本：2026-11-11 的 Windows x64 Release，安装包版本 `1.27.0-stable`。
-核对日期：2026-11-11。默认工作台为 Fleet 风格；也可以切回 Classic。
+适用版本：Windows x64 Release `1.27.1-stable`。
+核对日期：2026-11-16。全新配置默认使用 Classic 工作台；在 Settings → Appearance → Workbench 中选择 Fleet Preview 并重启即可切换。升级保留已有的工作台选择。
 
 本手册面向使用 NovCode 开发项目的用户，覆盖从安装、环境选择，到运行、调试、测试和 Git 提交的完整流程。配置格式已经按当前 NovCode 源码核对。示例是可按项目修改的模板，不表示已在你的业务项目中执行过。
 
@@ -2418,7 +2418,7 @@ Boot、浏览器和测试全部加起来都不超过 500 MB”。JDTLS 的
 - **用户数据**：设置、历史、数据库和工具缓存可能在同一数据目录，不应为了释放空间整体删除。
 
 日常开发不需要同时保留多套 NovCode Debug/Release 构建。具体源码构建目录说明见
-[目录指南](DIRECTORY_GUIDE.md)。
+[源码组织](../../README.md#源码组织)。
 
 ## 20. 常见问题排查
 

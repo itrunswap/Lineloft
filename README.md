@@ -24,6 +24,8 @@ macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文�
 
 语言服务及调试器会按需下载；JDK、Maven、Node.js、Python、Go 和项目依赖需要根据项目安装。下载完成、语言服务启动和项目导入是不同阶段，可在闪电菜单查看状态。
 
+首次使用全新配置时默认显示 Classic 工作台。要切换为 Fleet 风格，打开 Settings → Appearance → Workbench，选择 **Fleet Preview** 并按提示重启；在 Theme 中可选择 **NovCode Dark** 或 **NovCode Light**。升级会保留已有的界面选择。
+
 ## 已实现的功能
 
 - Fleet / Classic 工作台切换；左右下工具面板、多个工具实例、拖动收起、单行工具标签。
