@@ -540,9 +540,9 @@ impl Render for TitleBar {
                     ).on_click(cx.listener(|this, _, window, cx| {
                         this.workspace.update(cx, |workspace, cx| {
                             if let Some(provider) = workspace.debugger_provider() {
-                                provider.spawn_task_or_modal(workspace, &zed_actions::Spawn::modal(), window, cx, cx);
+                                provider.spawn_task_or_modal(workspace, &zed_actions::Spawn::modal(), window, cx);
                             } else {
-                                workspace.focus_handle(cx).dispatch_action(&zed_actions::Spawn::modal(), window, cx, cx);
+                                workspace.focus_handle(cx).dispatch_action(&zed_actions::Spawn::modal(), window, cx);
                             }
                         }).log_err();
                     })))

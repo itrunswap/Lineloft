@@ -317,7 +317,7 @@ impl ApplicationMenu {
         menus
     }
 
-    fn render_fleet_menu(&mut self, window: &mut Window, _cx: &mut Context<Self>) -> AnyElement {
+    fn render_fleet_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let menus = self.fleet_menus();
         let Some(entry) = self.entries.first() else {
             return div().into_any_element();
@@ -350,6 +350,7 @@ impl ApplicationMenu {
                             "fleet-main-menu",
                             IconName::WorkbenchMenu,
                             window,
+                            cx,
                         )
                         .aria_label("Application menu")
                         .tooltip(Tooltip::text("Main Menu")),

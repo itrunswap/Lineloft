@@ -326,21 +326,24 @@ mod tests {
                 })
             });
             picker.update(cx, |_, cx| cx.notify());
-            cx.run_until_parked();
-            let (rows, row_height) = picker.update_in(cx, |p, window, cx| {
-                (
-                    p.visible_rows(window, cx),
-                    WorkbenchStyle::picker_row_height(cx),
-                )
-            });
-            assert_eq!(row_height, px(2. * size as f32));
-            assert_eq!(
-                cx.debug_bounds("font-menu-list").unwrap().size.height,
-                row_height * rows as f32
-            );
-            cx.simulate_keystrokes("pagedown");
-            assert_eq!(picker.read_with(cx, |p, _| p.selected_index), rows);
-            cx.simulate_keystrokes("pageup");
+            for scale in [1., 1.25, 1.5, 2.] {
+                cx.simulate_scale_factor_change(scale);
+                cx.run_until_parked();
+                let (rows, row_height) = picker.update_in(cx, |p, window, cx| {
+                    (
+                        p.visible_rows(window, cx),
+                        WorkbenchStyle::picker_row_height(cx),
+                    )
+                });
+                assert_eq!(row_height, px(2. * size as f32));
+                assert_eq!(
+                    cx.debug_bounds("font-menu-list").unwrap().size.height,
+                    row_height * rows as f32
+                );
+                cx.simulate_keystrokes("pagedown");
+                assert_eq!(picker.read_with(cx, |p, _| p.selected_index), rows);
+                cx.simulate_keystrokes("pageup");
+            }
         }
     }
 }

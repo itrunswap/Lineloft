@@ -5219,6 +5219,7 @@ impl LspStore {
                     let sampler = Arc::new(Mutex::new(
                         crate::service_resources::ServiceResourceSampler::default(),
                     ));
+                    let mut sampled_services = false;
                     loop {
                         cx.background_executor().timer(Duration::from_secs(5)).await;
                         let Ok(services) = store.update(cx, |store, cx| {
@@ -5238,17 +5239,21 @@ impl LspStore {
                         }) else {
                             break;
                         };
+                        if services.is_empty() && !sampled_services {
+                            continue;
+                        }
+                        sampled_services = !services.is_empty();
                         let sampler = sampler.clone();
                         let samples = cx
                             .background_spawn(async move { sampler.lock().sample(services) })
                             .await;
                         if store
                             .update(cx, |store, cx| {
-                                if let Some(local) = store.as_local_mut() {
-                                    if !samples.is_empty() || !local.service_resources.is_empty() {
-                                        local.service_resources = samples;
-                                        cx.notify();
-                                    }
+                                if let Some(local) = store.as_local_mut()
+                                    && (!samples.is_empty() || !local.service_resources.is_empty())
+                                {
+                                    local.service_resources = samples;
+                                    cx.notify();
                                 }
                             })
                             .is_err()

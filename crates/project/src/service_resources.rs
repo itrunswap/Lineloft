@@ -116,11 +116,14 @@ impl ServiceResourceSampler {
         &mut self,
         services: Vec<(LanguageServerId, u32)>,
     ) -> HashMap<LanguageServerId, ServiceResourceSample> {
-        let ids = services.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
-        self.roots.retain(|id, _| ids.contains(id));
         if services.is_empty() {
+            // sysinfo retains its system-wide process table between refreshes.
+            self.system = System::new();
+            self.roots.clear();
             return HashMap::default();
         }
+        let ids = services.iter().map(|(id, _)| *id).collect::<HashSet<_>>();
+        self.roots.retain(|id, _| ids.contains(id));
         self.system.refresh_specifics(
             RefreshKind::nothing()
                 .with_processes(ProcessRefreshKind::nothing().without_tasks().with_memory()),
