@@ -513,7 +513,10 @@ impl LocalLspStore {
             if start_mode == LanguageServerStartMode::Automatic && !self.can_auto_start_seed(&key) {
                 return None;
             }
+            // A successful initialization clears the pending failure. Starting the
+            // service again after a settings change must not consume a crash retry.
             if start_mode == LanguageServerStartMode::Automatic
+                && self.language_server_failures.contains_key(&key)
                 && let Some((attempts, last_attempt)) =
                     self.language_server_recovery_attempts.get_mut(&key)
             {

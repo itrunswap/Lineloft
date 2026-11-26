@@ -288,6 +288,38 @@ async fn test_service_lifecycle_disconnect_restores_unsaved_document(cx: &mut Te
         store.read_with(cx, |store, cx| store.service_snapshots(cx))[0].state,
         "Running"
     );
+
+    // A recovered server can still participate in normal Smart Mode changes.
+    for _ in 0..4 {
+        for enabled in [false, true] {
+            cx.update(|cx| {
+                SettingsStore::update_global(cx, |store, cx| {
+                    store.update_user_settings(cx, |settings| {
+                        settings
+                            .global_lsp_settings
+                            .get_or_insert_default()
+                            .auto_start = Some(enabled);
+                    });
+                });
+            });
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_secs(2));
+            cx.run_until_parked();
+            assert_eq!(
+                store.read_with(cx, |store, _| store.language_server_statuses().count()),
+                usize::from(enabled),
+            );
+        }
+        replacement = servers
+            .next()
+            .now_or_never()
+            .flatten()
+            .expect("settings restart");
+        let opened = replacement
+            .receive_notification::<lsp::notification::DidOpenTextDocument>()
+            .await;
+        assert_eq!(opened.text_document.text, unsaved_text);
+    }
 }
 
 #[gpui::test]
