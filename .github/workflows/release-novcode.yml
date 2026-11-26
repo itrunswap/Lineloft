@@ -12,19 +12,23 @@ on:
       platform:
         description: Platforms to build
         type: choice
-        options: [all, macos, windows]
+        options: [all, macos, windows, macos-arm64, macos-x64]
         default: all
+      arm_runner:
+        description: Apple Silicon runner image
+        type: choice
+        options: [macos-26, macos-15]
+        default: macos-26
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
-
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    concurrency:
+      group: prepare-release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
     permissions:
       contents: write
     outputs:
@@ -35,6 +39,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           RELEASE_PLATFORM: ${{ inputs.platform || 'all' }}
+          ARM_RUNNER: ${{ inputs.arm_runner || 'macos-26' }}
         run: |
           python3 - <<'PY'
           import json, os, re
@@ -43,11 +48,11 @@ jobs:
               raise SystemExit('Use a version tag such as v1.27.1')
           entries = [
               {'os': 'windows-2022', 'platform': 'windows', 'arch': 'x64'},
-              {'os': 'macos-15', 'platform': 'macos', 'arch': 'arm64'},
+              {'os': os.environ['ARM_RUNNER'], 'platform': 'macos', 'arch': 'arm64'},
               {'os': 'macos-15-intel', 'platform': 'macos', 'arch': 'x64'},
           ]
           chosen = os.environ['RELEASE_PLATFORM']
-          entries = [entry for entry in entries if chosen == 'all' or entry['platform'] == chosen]
+          entries = [entry for entry in entries if chosen in ('all', entry['platform'], entry['platform'] + '-' + entry['arch'])]
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('matrix=' + json.dumps({'include': entries}) + '\n')
           PY
@@ -71,6 +76,9 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    concurrency:
+      group: build-release-${{ inputs.tag || github.ref_name }}-${{ matrix.platform }}-${{ matrix.arch }}
+      cancel-in-progress: false
     timeout-minutes: 300
     permissions:
       contents: write
@@ -140,6 +148,9 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
     permissions:
       contents: write
       actions: read

@@ -443,7 +443,6 @@ impl WebPreview {
             .with_visible(false)
             .with_focused(false)
             .with_autoplay(false)
-            .with_background_color((24, 25, 26, 255))
             .with_navigation_handler(move |address| {
                 let allowed = allowed_navigation(&address);
                 if !allowed {
