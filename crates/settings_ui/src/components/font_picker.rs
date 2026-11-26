@@ -3,10 +3,20 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     App, Context, DismissEvent, EventEmitter, FocusHandle, Focusable, KeyDownEvent, Role,
-    ScrollStrategy, SharedString, UniformListScrollHandle, Window, uniform_list,
+    ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, uniform_list,
 };
 use theme::FontFamilyCache;
 use ui::{ListItem, ScrollAxes, Scrollbars, WithScrollbar, WorkbenchStyle, prelude::*};
+
+actions!(
+    font_picker,
+    [
+        /// Moves the font selection up one visible page.
+        PreviousPage,
+        /// Moves the font selection down one visible page.
+        NextPage,
+    ]
+);
 
 pub struct FontPicker {
     fonts: Vec<SharedString>,
@@ -55,7 +65,7 @@ impl FontPicker {
         self.fonts.len().min(available_rows.clamp(1, 8))
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let key = &event.keystroke;
         if key.modifiers.control
             || key.modifiers.platform
@@ -65,41 +75,31 @@ impl FontPicker {
         {
             return;
         }
-        let next = match key.key.as_str() {
-            "pageup" => self
-                .selected_index
-                .saturating_sub(self.visible_rows(window, cx)),
-            "pagedown" => self
-                .selected_index
-                .saturating_add(self.visible_rows(window, cx)),
-            _ => {
-                let character = key.key_char.as_deref().unwrap_or(&key.key);
-                if character.chars().count() != 1 || character.chars().any(char::is_control) {
-                    return;
-                }
-                let now = Instant::now();
-                if self.last_typed.is_none_or(|previous| {
-                    now.duration_since(previous) > Duration::from_millis(900)
-                }) {
-                    self.prefix.clear();
-                }
-                self.last_typed = Some(now);
-                let typed = character.to_lowercase();
-                let cycle = self.prefix == typed;
-                if !cycle {
-                    self.prefix.push_str(&typed);
-                }
-                let start = self.selected_index + usize::from(cycle);
-                let Some(index) = (0..self.fonts.len())
-                    .map(|offset| (start + offset) % self.fonts.len())
-                    .find(|index| self.fonts[*index].to_lowercase().starts_with(&self.prefix))
-                else {
-                    return;
-                };
-                index
-            }
+        let character = key.key_char.as_deref().unwrap_or(&key.key);
+        if character.chars().count() != 1 || character.chars().any(char::is_control) {
+            return;
+        }
+        let now = Instant::now();
+        if self
+            .last_typed
+            .is_none_or(|previous| now.duration_since(previous) > Duration::from_millis(900))
+        {
+            self.prefix.clear();
+        }
+        self.last_typed = Some(now);
+        let typed = character.to_lowercase();
+        let cycle = self.prefix == typed;
+        if !cycle {
+            self.prefix.push_str(&typed);
+        }
+        let start = self.selected_index + usize::from(cycle);
+        let Some(index) = (0..self.fonts.len())
+            .map(|offset| (start + offset) % self.fonts.len())
+            .find(|index| self.fonts[*index].to_lowercase().starts_with(&self.prefix))
+        else {
+            return;
         };
-        self.select(next, cx);
+        self.select(index, cx);
         cx.stop_propagation();
     }
 
@@ -131,9 +131,17 @@ impl Render for FontPicker {
             .rounded(px(6.))
             .occlude()
             .track_focus(&self.focus_handle)
-            .key_context("menu")
+            .key_context("menu FontPicker")
             .on_action(cx.listener(Self::confirm))
             .on_key_down(cx.listener(Self::key_down))
+            .on_action(cx.listener(|this, _: &PreviousPage, window, cx| {
+                let page = this.visible_rows(window, cx);
+                this.select(this.selected_index.saturating_sub(page), cx);
+            }))
+            .on_action(cx.listener(|this, _: &NextPage, window, cx| {
+                let page = this.visible_rows(window, cx);
+                this.select(this.selected_index.saturating_add(page), cx);
+            }))
             .on_action(cx.listener(|this, _: &menu::SelectFirst, _, cx| this.select(0, cx)))
             .on_action(cx.listener(|this, _: &menu::SelectLast, _, cx| {
                 this.select(this.fonts.len().saturating_sub(1), cx);
@@ -284,6 +292,13 @@ mod tests {
             settings::init(cx);
             theme_settings::init(theme::LoadThemes::JustBase, cx);
             menu::init();
+            cx.bind_keys(
+                settings::KeymapFile::load_asset_allow_partial_failure(
+                    settings::DEFAULT_KEYMAP_PATH,
+                    cx,
+                )
+                .expect("platform keymap"),
+            );
             cx.set_global(settings::ActiveWorkbenchUi {
                 mode: settings::WorkbenchUi::Fleet,
                 launch_override: false,
@@ -316,6 +331,10 @@ mod tests {
             "Juniper"
         );
         cx.simulate_keystrokes("pageup");
+        assert_eq!(picker.read_with(cx, |p, _| p.selected_index), 0);
+        cx.simulate_keystrokes("end");
+        assert_eq!(picker.read_with(cx, |p, _| p.selected_index), 9);
+        cx.simulate_keystrokes("home");
         assert_eq!(picker.read_with(cx, |p, _| p.selected_index), 0);
         for size in [13, 16, 20, 24] {
             cx.update(|_, cx| {

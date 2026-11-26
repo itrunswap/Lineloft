@@ -55,6 +55,13 @@
     },
   },
   {
+    "context": "FontPicker",
+    "bindings": {
+      "pageup": "font_picker::PreviousPage",
+      "pagedown": "font_picker::NextPage",
+    },
+  },
+  {
     "context": "Editor",
     "bindings": {
       "escape": "editor::Cancel",

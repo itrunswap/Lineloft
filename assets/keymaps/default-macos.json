@@ -53,6 +53,13 @@
     },
   },
   {
+    "context": "FontPicker",
+    "bindings": {
+      "pageup": "font_picker::PreviousPage",
+      "pagedown": "font_picker::NextPage",
+    },
+  },
+  {
     "context": "Editor",
     "use_key_equivalents": true,
     "bindings": {

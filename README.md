@@ -7,7 +7,7 @@ NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fl
 
 **[下载 Windows / macOS 安装包](https://github.com/itrunswap/novcode/releases)** · [项目与运行配置](docs/src/novcode-project-environments.md) · [完整使用说明](docs/novcode/USER_GUIDE.zh-CN.md)
 
-当前版本为 **1.27.3**。本版更新工作台字号、主题、键盘选字体和语言服务回收，并修复服务崩溃恢复后反复开关智能模式的问题。具体变更见 [发布说明](RELEASE_NOTES.md)。
+当前版本为 **1.27.4**。本版更新工作台字号、主题、键盘选字体和语言服务回收，并修复服务崩溃恢复后反复开关智能模式的问题。具体变更见 [发布说明](RELEASE_NOTES.md)。
 
 ## 下载与安装
 
@@ -124,7 +124,7 @@ python3 script/novcode/package.py --profile release --dmg --output dist/novcode/
 ### GitHub Releases
 
 1. 将源码提交到 `main`，确认 Actions 中的 **Source checks** 对这个提交通过。
-2. 推送与 Cargo 版本一致的标签（例如 `v1.27.3`）会自动启动三个平台的构建。需要单独重试某个平台时，在 Actions → **Release NovCode** 手动选择已有标签与平台。
+2. 推送与 Cargo 版本一致的标签（例如 `v1.27.4`）会自动启动三个平台的构建。需要单独重试某个平台时，在 Actions → **Release NovCode** 手动选择已有标签与平台。
 3. 工作流在 Windows、macOS Apple Silicon、macOS Intel 上构建原生包并上传到同一个草稿 Release。
 4. 所有必需平台的附件及校验文件就绪后自动发布；失败时保留草稿与构建日志，避免把不完整发布标成可用版本。
 
