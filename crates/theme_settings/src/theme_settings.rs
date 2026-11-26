@@ -55,6 +55,11 @@ impl ThemeSettingsProvider for ThemeSettingsProviderImpl {
         ThemeSettings::get_global(cx).ui_font_size(cx)
     }
 
+    fn workbench_font_size(&self, cx: &App) -> Option<Pixels> {
+        ::settings::ActiveWorkbenchUi::is_fleet(cx)
+            .then(|| ThemeSettings::get_global(cx).workbench_font_size(cx))
+    }
+
     fn buffer_font_size(&self, cx: &App) -> Pixels {
         ThemeSettings::get_global(cx).buffer_font_size(cx)
     }
@@ -323,6 +328,9 @@ pub fn refine_theme(theme: &ThemeContent) -> Theme {
     theme::apply_theme_color_defaults(&mut theme_colors_refinement, &refined_player_colors);
     refined_theme_colors.refine(&theme_colors_refinement);
 
+    let mut inherited_tab_colors = theme::InheritedTabColors::all();
+    inherited_tab_colors.resolve(&mut refined_theme_colors, &theme_colors_refinement);
+
     let mut refined_accent_colors = match theme.appearance {
         AppearanceContent::Light => AccentColors::light(),
         AppearanceContent::Dark => AccentColors::dark(),
@@ -359,6 +367,7 @@ pub fn refine_theme(theme: &ThemeContent) -> Theme {
         id: uuid::Uuid::new_v4().to_string(),
         name: theme.name.clone().into(),
         appearance,
+        inherited_tab_colors,
         styles: ThemeStyles {
             system: SystemColors::default(),
             window_background_appearance,
@@ -444,4 +453,75 @@ pub fn increase_buffer_font_size(cx: &mut App) {
 /// This will be effective until the app is restarted.
 pub fn decrease_buffer_font_size(cx: &mut App) {
     adjust_buffer_font_size(cx, |size| size - px(1.0));
+}
+
+#[cfg(test)]
+mod workbench_theme_tests {
+    use super::*;
+
+    const THEMES: &[u8] = include_bytes!("../../../assets/themes/novcode/novcode.json");
+
+    fn assert_declared_values(
+        actual: &serde_json::Value,
+        expected: &serde_json::Value,
+        path: &str,
+    ) {
+        match expected {
+            serde_json::Value::Object(fields) => {
+                for (key, value) in fields {
+                    assert_declared_values(&actual[key], value, &format!("{path}.{key}"));
+                }
+            }
+            serde_json::Value::Array(values) => {
+                assert_eq!(actual.as_array().unwrap().len(), values.len(), "{path}");
+                for (index, value) in values.iter().enumerate() {
+                    assert_declared_values(&actual[index], value, &format!("{path}[{index}]"));
+                }
+            }
+            serde_json::Value::Number(number) => {
+                assert_eq!(actual.as_f64(), number.as_f64(), "{path}");
+            }
+            _ => assert_eq!(actual, expected, "{path}"),
+        }
+    }
+
+    #[test]
+    fn bundled_workbench_themes_preserve_all_declared_colors() {
+        let family = deserialize_user_theme(THEMES).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(THEMES).unwrap();
+        assert_eq!(family.themes.len(), 5);
+        for (content, raw) in family.themes.iter().zip(raw["themes"].as_array().unwrap()) {
+            let serialized = serde_json::to_value(&content.style).unwrap();
+            assert_declared_values(&serialized, &raw["style"], &content.name);
+            let theme = refine_theme(content);
+            let colors = theme.colors();
+            assert_ne!(colors.tab_focused_background, colors.tab_active_background);
+            assert_ne!(colors.tab_focused_border, colors.tab_active_border);
+            assert!(colors.editor_inactive_selection_background.a > 0.);
+            assert_ne!(theme.styles.player.0[0].selection, colors.editor_background);
+        }
+    }
+
+    #[test]
+    fn legacy_theme_names_resolve_without_duplicate_picker_entries() {
+        let registry = ThemeRegistry::default();
+        load_user_theme(&registry, THEMES).unwrap();
+        for (old, new) in [
+            ("NovCode Dark", "NovCode Islands Dark"),
+            ("NovCode Light", "NovCode Islands Light"),
+        ] {
+            assert_eq!(registry.get(old).unwrap().name.as_ref(), new);
+            assert!(
+                !registry
+                    .list_names()
+                    .iter()
+                    .any(|name| name.as_ref() == old)
+            );
+            let mut custom = (*registry.get(new).unwrap()).clone();
+            custom.name = old.to_owned().into();
+            registry.insert_themes([custom]);
+            assert_eq!(registry.get(old).unwrap().name.as_ref(), old);
+        }
+        assert!(registry.get("Missing Theme").is_err());
+    }
 }

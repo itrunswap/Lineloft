@@ -26,4 +26,41 @@ jobs:
           python-version: "3.13"
       - name: Build and packaging regression tests
         working-directory: script/novcode
-        run: python -m unittest test_develop test_package test_import_config test_audit_capabilities -v
+        run: python -m unittest test_develop test_package test_import_config test_audit_capabilities test_workbench_appearance -v
+
+  rust:
+    runs-on: macos-15
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [workbench, services]
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.13"
+      - name: Install native build prerequisites
+        run: |
+          brew install cmake protobuf
+          xcrun --sdk macosx --find metal
+      - name: Check formatting of changed Rust sources
+        if: matrix.suite == 'workbench'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then BASE=HEAD^; fi
+          git diff --name-only --diff-filter=ACMR -z "$BASE" HEAD -- '*.rs' > "$RUNNER_TEMP/novcode-rust-files"
+          while IFS= read -r -d '' file; do
+            rustfmt --check --edition 2024 --config skip_children=true "$file"
+          done < "$RUNNER_TEMP/novcode-rust-files"
+      - name: Run native Rust checks and regression tests
+        run: python3 script/novcode/develop.py exec -- python3 script/novcode/check_rust.py ${{ matrix.suite }}

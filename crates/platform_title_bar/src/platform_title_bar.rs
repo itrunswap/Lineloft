@@ -215,7 +215,10 @@ impl Render for PlatformTitleBar {
         let decorations = window.window_decorations();
         let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
         let height = if fleet {
-            workspace::workbench_layout::WorkbenchTokens::TITLE_BAR_HEIGHT
+            ui::WorkbenchStyle::scaled(
+                workspace::workbench_layout::WorkbenchTokens::TITLE_BAR_HEIGHT,
+                cx,
+            )
         } else {
             platform_title_bar_height(window)
         };

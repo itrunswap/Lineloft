@@ -42,6 +42,7 @@ pub struct ThemeSettings {
     ///
     /// Changing this will impact the size of all UI elements.
     ui_font_size: Pixels,
+    workbench_font_size: Pixels,
     /// The font used for UI elements.
     pub ui_font: Font,
     /// The font size used for buffers, and the terminal.
@@ -393,6 +394,10 @@ impl ThemeSettings {
         clamp_font_size(font_size)
     }
 
+    pub fn workbench_font_size(&self, cx: &App) -> Pixels {
+        clamp_font_size(self.workbench_font_size * (self.ui_font_size(cx) / self.ui_font_size))
+    }
+
     /// Returns the agent panel font size. Falls back to the UI font size if unset.
     pub fn agent_ui_font_size(&self, cx: &App) -> Pixels {
         cx.try_global::<AgentUiFontSize>()
@@ -529,6 +534,16 @@ impl ThemeSettings {
             arc_theme = Arc::new(theme);
         }
 
+        let legacy_name = match arc_theme.name.as_ref() {
+            "NovCode Islands Dark" => Some("NovCode Dark"),
+            "NovCode Islands Light" => Some("NovCode Light"),
+            _ => None,
+        };
+        if let Some(theme_overrides) = legacy_name.and_then(|name| self.theme_overrides.get(name)) {
+            let mut theme = (*arc_theme).clone();
+            ThemeSettings::modify_theme(&mut theme, theme_overrides);
+            arc_theme = Arc::new(theme);
+        }
         if let Some(theme_overrides) = self.theme_overrides.get(arc_theme.name.as_ref()) {
             let mut theme = (*arc_theme).clone();
             ThemeSettings::modify_theme(&mut theme, theme_overrides);
@@ -551,6 +566,9 @@ impl ThemeSettings {
             base_theme.appearance.is_light(),
         );
         base_theme.styles.colors.refine(&theme_color_refinement);
+        base_theme
+            .inherited_tab_colors
+            .resolve(&mut base_theme.styles.colors, &theme_color_refinement);
         base_theme.styles.status.refine(&status_color_refinement);
         merge_player_colors(&mut base_theme.styles.player, &theme_overrides.players);
         merge_accent_colors(&mut base_theme.styles.accents, &theme_overrides.accents);
@@ -727,6 +745,12 @@ impl settings::Settings for ThemeSettings {
         let icon_theme_selection: IconThemeSelection = content.icon_theme.clone().unwrap().into();
         Self {
             ui_font_size: clamp_font_size(content.ui_font_size.unwrap().into_gpui()),
+            workbench_font_size: clamp_font_size(
+                content
+                    .workbench_font_size
+                    .map(|size| size.into_gpui())
+                    .unwrap_or(px(13.)),
+            ),
             ui_font: Font {
                 family: content.ui_font_family.as_ref().unwrap().0.clone().into(),
                 features: content.ui_font_features.clone().unwrap().into_gpui(),
@@ -795,6 +819,112 @@ impl settings::Settings for ThemeSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn default_theme_settings() -> ThemeSettings {
+        let content = serde_json_lenient::from_str(&::settings::default_settings()).unwrap();
+        ThemeSettings::from_settings(&content)
+    }
+
+    #[test]
+    fn legacy_theme_overrides_apply_before_canonical_overrides() {
+        let mut settings = default_theme_settings();
+        settings.theme_overrides.insert(
+            "NovCode Dark".into(),
+            style_with_colors(::settings::ThemeColorsContent {
+                text: Some("#ABCDEF".into()),
+                text_muted: Some("#123456".into()),
+                ..Default::default()
+            }),
+        );
+        settings.theme_overrides.insert(
+            "NovCode Islands Dark".into(),
+            style_with_colors(::settings::ThemeColorsContent {
+                text: Some("#FEDCBA".into()),
+                ..Default::default()
+            }),
+        );
+        let mut theme = theme_with_colors(Default::default());
+        theme.name = "NovCode Islands Dark".into();
+        let theme = settings.apply_theme_overrides(Arc::new(theme));
+        assert_eq!(
+            theme.colors().text,
+            ::theme::try_parse_color("#FEDCBA").unwrap()
+        );
+        assert_eq!(
+            theme.colors().text_muted,
+            ::theme::try_parse_color("#123456").unwrap()
+        );
+    }
+
+    #[test]
+    fn existing_themes_inherit_tab_colors_and_retain_editor_focus_behavior() {
+        let theme = theme_with_colors(::settings::ThemeColorsContent {
+            text: Some("#ABCDEF".into()),
+            ..Default::default()
+        });
+        assert_eq!(theme.colors().tab_active_foreground, theme.colors().text);
+        assert_eq!(theme.colors().tab_inactive_foreground, theme.colors().text);
+        assert_eq!(theme.colors().editor_focused_line_background.a, 0.);
+        assert_eq!(theme.colors().editor_inactive_selection_background.a, 0.);
+    }
+
+    #[test]
+    fn tab_inheritance_respects_explicit_colors_across_override_layers() {
+        let mut theme = theme_with_colors(::settings::ThemeColorsContent {
+            text: Some("#111111".into()),
+            // Even an explicit value identical to the original fallback stays pinned.
+            tab_active_foreground: Some("#111111".into()),
+            ..Default::default()
+        });
+        let first = style_with_colors(::settings::ThemeColorsContent {
+            text: Some("#223344".into()),
+            border: Some("#123456".into()),
+            tab_focused_border: Some("#87654321".into()),
+            ..Default::default()
+        });
+        ThemeSettings::modify_theme(&mut theme, &first);
+        assert_eq!(theme.colors().tab_inactive_foreground, theme.colors().text);
+        assert_eq!(theme.colors().tab_active_border, theme.colors().border);
+        let second = style_with_colors(::settings::ThemeColorsContent {
+            text: Some("#334455".into()),
+            panel_background: Some("#777777".into()),
+            border_focused: Some("#fedcba".into()),
+            ..Default::default()
+        });
+        ThemeSettings::modify_theme(&mut theme, &second);
+        let colors = theme.colors();
+        assert_eq!(
+            colors.tab_active_foreground,
+            theme::try_parse_color("#111111").unwrap()
+        );
+        assert_eq!(colors.tab_inactive_foreground, colors.text);
+        assert_eq!(
+            colors.tab_focused_border,
+            theme::try_parse_color("#87654321").unwrap()
+        );
+        assert_eq!(
+            colors.tab_focused_background,
+            colors
+                .panel_background
+                .blend(colors.element_selection_background)
+        );
+    }
+
+    #[gpui::test]
+    fn workbench_text_size_is_independent_of_base_size_and_follows_zoom(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(|cx| {
+            let mut settings = default_theme_settings();
+            settings.ui_font_size = px(15.);
+            settings.workbench_font_size = px(13.);
+            assert_eq!(settings.workbench_font_size(cx), px(13.));
+            settings.ui_font_size = px(16.);
+            assert_eq!(settings.workbench_font_size(cx), px(13.));
+            cx.set_global(UiFontSize(px(24.)));
+            assert_eq!(settings.workbench_font_size(cx), px(19.5));
+        });
+    }
 
     fn theme_with_colors(colors: ::settings::ThemeColorsContent) -> Theme {
         crate::refine_theme(&crate::ThemeContent {

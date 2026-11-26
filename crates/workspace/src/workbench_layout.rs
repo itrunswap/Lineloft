@@ -1,7 +1,7 @@
 use collections::HashMap;
 use db::kvp::KeyValueStore;
 use gpui::{
-    App, AppContext, Entity, EntityId, Global, Hsla, Pixels, Rems, TaskExt, UpdateGlobal, px, rems,
+    App, AppContext, Entity, EntityId, Global, Hsla, Pixels, Rems, TaskExt, UpdateGlobal, px,
 };
 use serde::{Deserialize, Serialize};
 use settings::{ActiveWorkbenchUi, WorkbenchUi};
@@ -12,7 +12,7 @@ use crate::{DockData, DockStructure, WorkspaceId};
 
 pub fn status_label_size(cx: &App) -> ui::LabelSize {
     if ActiveWorkbenchUi::is_fleet(cx) {
-        ui::LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+        ui::LabelSize::Custom(WorkbenchTokens::label_size(cx))
     } else {
         ui::LabelSize::Small
     }
@@ -34,7 +34,7 @@ pub fn selection_tab(
             gpui::transparent_black()
         }))
         .size(ui::ButtonSize::None)
-        .height(px(28.).into())
+        .height(ui::WorkbenchStyle::row_height(cx).into())
         .toggle_state(selected)
         .aria_label(label.clone())
         .child(
@@ -47,7 +47,7 @@ pub fn selection_tab(
                 })
                 .child(
                     Label::new(label)
-                        .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                        .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                         .color(Color::Default)
                         .when(selected, |this| this.weight(gpui::FontWeight::SEMIBOLD))
                         .single_line(),
@@ -227,13 +227,11 @@ pub struct WorkbenchTokens {
 
 impl WorkbenchTokens {
     pub const TITLE_BAR_HEIGHT: Pixels = px(35.);
-    pub const TITLE_BUTTON_SIZE: Pixels = px(28.);
     pub const TITLE_ICON_SIZE: Pixels = px(16.);
     pub const TITLE_BUTTON_GAP: Pixels = px(4.);
-    pub const LABEL_SIZE: Rems = rems(13. / 15.);
-    pub const TOOL_HEADER_HEIGHT: Pixels = px(40.);
-    pub const TOOL_TAB_HEIGHT: Pixels = px(28.);
-    pub const TREE_ROW_HEIGHT: Pixels = px(26.);
+    pub fn label_size(cx: &App) -> Rems {
+        ui::WorkbenchStyle::label_size(cx)
+    }
     pub const TREE_INDENT: Pixels = px(16.);
 
     pub fn navigation_width(window: &gpui::Window) -> Pixels {

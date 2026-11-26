@@ -960,9 +960,14 @@ impl EditorElement {
                 }
 
                 let mut player = editor.current_user_player_color(cx);
-                if !editor.is_focused(window) {
+                if !editor.is_focused(window) || !window.is_window_active() {
                     const UNFOCUS_EDITOR_SELECTION_OPACITY: f32 = 0.5;
-                    player.selection = player.selection.opacity(UNFOCUS_EDITOR_SELECTION_OPACITY);
+                    let inactive = cx.theme().colors().editor_inactive_selection_background;
+                    player.selection = if inactive.a > 0. {
+                        inactive
+                    } else {
+                        player.selection.opacity(UNFOCUS_EDITOR_SELECTION_OPACITY)
+                    };
                 }
                 selections.push((player, layouts));
 
@@ -5083,6 +5088,7 @@ impl EditorElement {
     }
 
     fn paint_background(&self, layout: &EditorLayout, window: &mut Window, cx: &mut App) {
+        let focused = self.editor.read(cx).is_focused(window) && window.is_window_active();
         window.paint_layer(layout.hitbox.bounds, |window| {
             let scroll_top = layout.position_map.scroll_position.y;
             let gutter_bg = cx.theme().colors().editor_gutter_background;
@@ -5136,7 +5142,13 @@ impl EditorElement {
                                 CurrentLineHighlight::None => None,
                             };
                         if let Some(range) = highlight_h_range {
-                            let active_line_bg = cx.theme().colors().editor_active_line_background;
+                            let colors = cx.theme().colors();
+                            let active_line_bg =
+                                if focused && colors.editor_focused_line_background.a > 0. {
+                                    colors.editor_focused_line_background
+                                } else {
+                                    colors.editor_active_line_background
+                                };
                             let bounds = Bounds {
                                 origin: point(
                                     range.start,

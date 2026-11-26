@@ -582,9 +582,9 @@ impl Item for ImageView {
                 .map(|entry| {
                     entry_git_aware_label_color(git_status, entry.is_ignored, params.selected)
                 })
-                .unwrap_or_else(|| params.text_color())
+                .unwrap_or_else(|| params.text_color(cx))
         } else {
-            params.text_color()
+            params.text_color(cx)
         };
 
         Label::new(self.tab_content_text(params.detail.unwrap_or_default(), cx))

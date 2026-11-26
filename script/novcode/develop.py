@@ -311,6 +311,9 @@ def source_revision(root):
 
 
 def build(arguments, environment):
+    starting_revision = source_revision(arguments.source)
+    if starting_revision["source_commit"]:
+        environment["ZED_COMMIT_SHA"] = starting_revision["source_commit"]
     channel = (arguments.source / "crates/zed/RELEASE_CHANNEL").read_text(encoding="utf-8").strip()
     environment["RELEASE_CHANNEL"] = channel
     environment["ZED_RELEASE_CHANNEL"] = channel
@@ -357,7 +360,9 @@ def build(arguments, environment):
             "licenses_sha256": license_hash,
             "binaries": {name: file_hash(output / name) for name in artifacts},
         }
-        record.update(source_revision(arguments.source))
+        ending_revision = source_revision(arguments.source)
+        record.update(starting_revision)
+        record["source_dirty"] |= ending_revision != starting_revision
         (output / "novcode-build.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(f"Build ready: {output}")
 

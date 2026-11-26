@@ -14,7 +14,7 @@ import time
 import tomllib
 import zipfile
 
-from develop import ROOT, file_hash, read_json
+from develop import ROOT, file_hash, read_json, source_revision
 
 
 def copy(source, destination, executable=False):
@@ -96,6 +96,8 @@ def package(root, binaries, output, installer=False, dmg=False, require_clean=Fa
     record = read_json(record_path)
     if require_clean and (not record.get("source_commit") or record.get("source_dirty", True)):
         raise ValueError("Release packages require a recorded clean source commit; commit and rebuild first")
+    if require_clean and source_revision(root) != {"source_commit": record["source_commit"], "source_dirty": False}:
+        raise ValueError("The checkout differs from the recorded build commit; rebuild before packaging")
     if dmg and sys.platform != "darwin":
         raise ValueError("DMG images must be built on macOS")
     if record["profile"] == "dev":

@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Populate git sha environment variable if git is available
+    println!("cargo:rerun-if-env-changed=ZED_COMMIT_SHA");
     println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
     println!(
         "cargo:rustc-env=TARGET={}",

@@ -280,6 +280,8 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce
 {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
+        let workbench_label_size = crate::WorkbenchStyle::label_size(cx);
+        let workbench_row_height = crate::WorkbenchStyle::row_height(cx);
         let custom_height = match self.size {
             ToggleButtonGroupSize::Custom(height) => Some(height),
             _ => None,
@@ -328,7 +330,7 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce
                     .when_some(custom_height, |button, height| button.height(height.into()))
                     .when(
                         fleet && self.size == ToggleButtonGroupSize::Default,
-                        |button| button.height(crate::WorkbenchStyle::ROW_HEIGHT.into()),
+                        |button| button.height(workbench_row_height.into()),
                     )
                     .child(
                         h_flex()
@@ -353,9 +355,7 @@ impl<T: ButtonBuilder, const COLS: usize, const ROWS: usize> RenderOnce
                                 Label::new(label)
                                     .size(self.label_size)
                                     .when(fleet, |this| {
-                                        this.size(LabelSize::Custom(
-                                            crate::WorkbenchStyle::LABEL_SIZE,
-                                        ))
+                                        this.size(LabelSize::Custom(workbench_label_size))
                                     })
                                     .when(entry_index == self.selected_index || selected, |this| {
                                         if fleet {

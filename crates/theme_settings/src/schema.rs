@@ -464,6 +464,34 @@ pub fn theme_colors_refinement(
             .tab_active_background
             .as_ref()
             .and_then(|color| try_parse_color(color).ok()),
+        tab_focused_background: this
+            .tab_focused_background
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        tab_focused_border: this
+            .tab_focused_border
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        tab_active_border: this
+            .tab_active_border
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        tab_active_foreground: this
+            .tab_active_foreground
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        tab_inactive_foreground: this
+            .tab_inactive_foreground
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        editor_focused_line_background: this
+            .editor_focused_line_background
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
+        editor_inactive_selection_background: this
+            .editor_inactive_selection_background
+            .as_ref()
+            .and_then(|color| try_parse_color(color).ok()),
         search_match_background,
         search_active_match_background,
         panel_background,

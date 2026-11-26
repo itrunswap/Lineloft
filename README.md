@@ -7,7 +7,7 @@ NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fl
 
 **[下载 Windows / macOS 安装包](https://github.com/itrunswap/novcode/releases)** · [项目与运行配置](docs/src/novcode-project-environments.md) · [完整使用说明](docs/novcode/USER_GUIDE.zh-CN.md)
 
-当前版本：**1.27.1**。本次更新包含 Java 多模块启动准备、可视化运行配置、调试输出整合、工具面板多实例修复、控制台颜色及字体／终端配置优化。具体变更见 [发布说明](RELEASE_NOTES.md)。
+当前版本为 **1.27.2**。本版更新工作台字号、主题、键盘选字体和空闲语言服务回收。具体变更见 [发布说明](RELEASE_NOTES.md)。
 
 ## 下载与安装
 
@@ -24,7 +24,7 @@ macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文�
 
 语言服务及调试器会按需下载；JDK、Maven、Node.js、Python、Go 和项目依赖需要根据项目安装。下载完成、语言服务启动和项目导入是不同阶段，可在闪电菜单查看状态。
 
-首次使用全新配置时默认显示 Classic 工作台。要切换为 Fleet 风格，打开 Settings → Appearance → Workbench，选择 **Fleet Preview** 并按提示重启；在 Theme 中可选择 **NovCode Dark** 或 **NovCode Light**。升级会保留已有的界面选择。
+全新配置默认使用 Classic。打开 Settings → Appearance → Workbench，选择 **Fleet Preview** 并重启即可切换布局。在 Theme 中可以选择 **NovCode Islands Dark / Light**、**IDEA Dark / Light** 或 **Darcula**。在 Appearance 中可以分别调整界面、编辑器、运行与调试控制台、终端的字体。Fleet 界面字号默认 13 个逻辑像素。
 
 ## 已实现的功能
 
@@ -123,8 +123,8 @@ python3 script/novcode/package.py --profile release --dmg --output dist/novcode/
 
 ### GitHub Releases
 
-1. 将已经检查的源码提交到 `main`，创建与源码版本对应的标签，例如 `v1.27.1`。
-2. 推送标签后，在 Actions → **Release NovCode** 手动填写标签与平台，启动发布构建。
+1. 将源码提交到 `main`，确认 Actions 中的 **Source checks** 对这个提交通过。
+2. 推送与 Cargo 版本一致的标签（例如 `v1.27.2`）会自动启动三个平台的构建。需要单独重试某个平台时，在 Actions → **Release NovCode** 手动选择已有标签与平台。
 3. 工作流在 Windows、macOS Apple Silicon、macOS Intel 上构建原生包并上传到同一个草稿 Release。
 4. 所有必需平台的附件及校验文件就绪后自动发布；失败时保留草稿与构建日志，避免把不完整发布标成可用版本。
 
@@ -144,6 +144,6 @@ CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、�
 
 ## 来源与许可证
 
-NovCode 是独立派生项目，不代表 Zed Industries 或 JetBrains。基线来自 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35`；NovCode 当前发布版本为 1.27.1，内部 Cargo 包名保留为 `zed`。原始项目说明保留在 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
+NovCode 基于 [Zed](https://github.com/zed-industries/zed) 的 `c84af5b99cbc366d675064e52b23664a015b6e35` 独立开发，内部 Cargo 包名为 `zed`。原始项目说明见 [UPSTREAM_README.md](docs/novcode/UPSTREAM_README.md)。
 
 保留源文件版权、[GPL](LICENSE-GPL)、[Apache](LICENSE-APACHE) 和第三方许可证，各组件以自身声明为准。发布包携带许可证与对应源码提交。Fleet 作为布局与交互参考，使用 NovCode 自有品牌和图标。默认关闭 Zed 云账号、自动更新及遥测上传；扩展和语言工具仍会按需访问下载源。

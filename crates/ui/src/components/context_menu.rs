@@ -1685,7 +1685,7 @@ impl ContextMenu {
                                         settings::ActiveWorkbenchUi::is_fleet(cx),
                                         |this| {
                                             this.size(LabelSize::Custom(
-                                                crate::WorkbenchStyle::LABEL_SIZE,
+                                                crate::WorkbenchStyle::label_size(cx),
                                             ))
                                         },
                                     )),
@@ -1836,7 +1836,7 @@ impl ContextMenu {
             Color::Default
         };
         let label_size = if settings::ActiveWorkbenchUi::is_fleet(cx) {
-            LabelSize::Custom(crate::WorkbenchStyle::LABEL_SIZE)
+            LabelSize::Custom(crate::WorkbenchStyle::label_size(cx))
         } else {
             LabelSize::Default
         };

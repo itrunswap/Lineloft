@@ -16,6 +16,12 @@ pub trait ThemeSettingsProvider: Send + Sync + 'static {
     /// Returns the UI font size in pixels.
     fn ui_font_size(&self, cx: &App) -> Pixels;
 
+    /// The primary workbench text size, independent of rem-based layout dimensions.
+    /// Classic workbenches continue to use their existing typography scale.
+    fn workbench_font_size(&self, _cx: &App) -> Option<Pixels> {
+        None
+    }
+
     /// Returns the buffer font size in pixels.
     fn buffer_font_size(&self, cx: &App) -> Pixels;
 

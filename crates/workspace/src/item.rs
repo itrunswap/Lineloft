@@ -140,7 +140,15 @@ pub struct TabContentParams {
 
 impl TabContentParams {
     /// Returns the text color to be used for the tab content.
-    pub fn text_color(&self) -> Color {
+    pub fn text_color(&self, cx: &App) -> Color {
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            use theme::ActiveTheme;
+            return Color::Custom(if self.selected {
+                cx.theme().colors().tab_active_foreground
+            } else {
+                cx.theme().colors().tab_inactive_foreground
+            });
+        }
         if self.deemphasized {
             if self.selected {
                 Color::Muted
@@ -179,7 +187,7 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
 
         Label::new(text)
             .single_line()
-            .color(params.text_color())
+            .color(params.text_color(cx))
             .into_any_element()
     }
 

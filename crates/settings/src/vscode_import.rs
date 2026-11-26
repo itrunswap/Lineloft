@@ -1029,6 +1029,7 @@ impl VsCodeSettings {
         let (buffer_font_family, buffer_font_fallbacks) = self.read_fonts("editor.fontFamily");
         ThemeSettingsContent {
             ui_font_size: None,
+            workbench_font_size: None,
             ui_font_family: None,
             ui_font_fallbacks: None,
             ui_font_features: None,

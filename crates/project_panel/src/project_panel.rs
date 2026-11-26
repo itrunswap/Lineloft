@@ -6172,7 +6172,7 @@ impl ProjectPanel {
 
         let filename_text_color = if fleet
             && !details.is_ignored
-            && (kind.is_dir() || matches!(details.filename_text_color, Color::Modified))
+            && (kind.is_dir() || matches!(details.filename_text_color, Color::Muted))
         {
             Color::Default
         } else {
@@ -6679,7 +6679,7 @@ impl ProjectPanel {
                         px(settings.indent_size)
                     })
                     .when(fleet, |this| {
-                        this.height(WorkbenchTokens::TREE_ROW_HEIGHT - px(2.))
+                        this.height(ui::WorkbenchStyle::picker_row_height(cx) - px(2.))
                     })
                     .spacing(match settings.entry_spacing {
                         ProjectPanelEntrySpacing::Comfortable => ListItemSpacing::Dense,
@@ -6757,7 +6757,9 @@ impl ProjectPanel {
                                                             this.child(
                                                                 Label::new(glyph)
                                                                     .size(LabelSize::Custom(
-                                                                        WorkbenchTokens::LABEL_SIZE,
+                                                                        WorkbenchTokens::label_size(
+                                                                            cx,
+                                                                        ),
                                                                     ))
                                                                     .color(color),
                                                             )
@@ -6883,7 +6885,7 @@ impl ProjectPanel {
                         h_flex()
                             .h_6()
                             .when(fleet, |this| {
-                                this.h(WorkbenchTokens::TREE_ROW_HEIGHT - px(2.))
+                                this.h(ui::WorkbenchStyle::picker_row_height(cx) - px(2.))
                             })
                             .map(|this| match self.state.ancestors.get(&entry_id) {
                                 Some(folded_ancestors) => {
@@ -6909,7 +6911,7 @@ impl ProjectPanel {
                                         .single_line()
                                         .when(fleet, |this| {
                                             this.size(LabelSize::Custom(
-                                                WorkbenchTokens::LABEL_SIZE,
+                                                WorkbenchTokens::label_size(cx),
                                             ))
                                         })
                                         .color(filename_text_color)
@@ -7102,7 +7104,7 @@ impl ProjectPanel {
                                 .single_line()
                                 .color(filename_text_color)
                                 .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                                    this.size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                                    this.size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                                 })
                                 .when(bold_folder_labels && !is_file, |this| {
                                     this.weight(FontWeight::SEMIBOLD)

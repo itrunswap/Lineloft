@@ -120,7 +120,7 @@ impl Render for ServiceResourcesView {
             .collect::<Vec<_>>();
         v_flex().id("service-resources").size_full().overflow_y_scroll().p_4().gap_3().track_focus(&self.focus_handle)
             .child(Label::new(format!("Language services: {total} · budget {budget} MiB")))
-            .when(resident_bytes.is_some_and(|bytes| bytes > u64::from(budget) * 1_048_576), |view| view.child(Label::new("Language services are above the advisory budget. Disable an unused language group or allow idle services to sleep.").color(Color::Warning)))
+            .when(budget > 0 && resident_bytes.is_some_and(|bytes| bytes > budget.saturating_mul(1_048_576)), |view| view.child(Label::new("Memory budget exceeded. With idle sleep enabled, unused services can sleep after 30 seconds.").color(Color::Warning)))
             .child(Label::new("Resident memory includes each service's descendants and may include shared pages. This budget is advisory and does not include editor, terminal or debuggee memory.").color(Color::Muted))
             .child(Label::new("Group switches and Keep running apply to this workspace session. Use Settings for the persistent automatic-start and idle-timeout policy.").color(Color::Muted))
             .when(remote, |view| view.child(Label::new("Remote process accounting is unavailable on this client.").color(Color::Warning)))

@@ -319,9 +319,9 @@ impl RenderOnce for ListItem {
             );
         let choice_item = fleet && (menu_item || self.selection_background.is_some());
         let row_height = if menu_item {
-            crate::WorkbenchStyle::ROW_HEIGHT
+            crate::WorkbenchStyle::row_height(cx)
         } else {
-            crate::WorkbenchStyle::PICKER_ROW_HEIGHT
+            crate::WorkbenchStyle::picker_row_height(cx)
         };
         let selection_background = self.selection_background.unwrap_or(if menu_item {
             cx.theme().colors().element_selection_background

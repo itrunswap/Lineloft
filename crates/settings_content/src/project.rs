@@ -373,7 +373,8 @@ pub struct GlobalLspSettingsContent {
     pub idle_timeout_seconds: Option<u64>,
     /// Maximum initialization time after the server binary has been obtained.
     pub startup_timeout_seconds: Option<u64>,
-    /// Advisory resident-memory budget for language services and their child processes.
+    /// Resident-memory budget in MiB. Above it, eligible idle services can sleep after 30 seconds.
+    /// Zero disables memory-based reclamation.
     pub memory_budget_mb: Option<u64>,
     /// Whether to show the LSP servers button in the status bar.
     ///

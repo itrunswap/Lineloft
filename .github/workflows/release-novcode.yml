@@ -1,6 +1,8 @@
 name: Release NovCode
 
 on:
+  push:
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       tag:
@@ -17,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -31,8 +33,8 @@ jobs:
       - name: Select native builders
         id: select
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
-          RELEASE_PLATFORM: ${{ inputs.platform }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_PLATFORM: ${{ inputs.platform || 'all' }}
         run: |
           python3 - <<'PY'
           import json, os, re
@@ -51,13 +53,13 @@ jobs:
           PY
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - name: Prepare draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --verify-tag --draft --title "NovCode $RELEASE_TAG" --notes-file RELEASE_NOTES.md
@@ -82,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
@@ -113,12 +115,13 @@ jobs:
           dist/novcode/release/NovCode.app/Contents/MacOS/cli --app dist/novcode/release/NovCode.app --version
           file dist/novcode/release/NovCode.app/Contents/MacOS/novcode
           codesign --verify --deep --strict dist/novcode/release/NovCode.app
+          swift script/novcode/smoke_macos.swift dist/novcode/release/NovCode.app/Contents/MacOS/novcode
       - name: Upload verified release assets
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
           python script/novcode/release_assets.py verify dist/novcode/release
           while IFS= read -r -d '' asset; do
@@ -139,14 +142,17 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.ref_name }}
           persist-credentials: false
       - name: Publish when all required assets are present
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.tag }}
-        run: python3 script/novcode/release_assets.py publish "$RELEASE_TAG"
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          python3 script/novcode/release_assets.py check-source "$(git rev-parse HEAD)"
+          python3 script/novcode/release_assets.py publish "$RELEASE_TAG"

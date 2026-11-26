@@ -1319,7 +1319,7 @@ impl PickerDelegate for BranchListDelegate {
                         .h_9()
                         .px_2p5()
                         .when(fleet, |this| {
-                            this.h(ui::WorkbenchStyle::FIELD_HEIGHT)
+                            this.h(ui::WorkbenchStyle::row_height(cx))
                                 .rounded(px(4.))
                                 .bg(cx.theme().colors().editor_background)
                                 .border_1()

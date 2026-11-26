@@ -106,7 +106,10 @@ impl RenderOnce for TabBar {
             .w_full()
             .h(Tab::container_height(cx))
             .bg(cx.theme().colors().tab_bar_background)
-            .when(self.island, |this| this.px(px(4.)).h(px(40.)))
+            .when(self.island, |this| {
+                this.px(px(4.))
+                    .h(crate::WorkbenchStyle::row_height(cx) + px(12.))
+            })
             .when(!self.start_children.is_empty(), |this| {
                 this.child(
                     h_flex()

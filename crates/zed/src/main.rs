@@ -505,8 +505,8 @@ fn main() {
                 settings.workbench_ui = Some(settings::WorkbenchUi::Fleet);
                 settings.theme.theme = Some(settings::ThemeSelection::Dynamic {
                     mode: settings::ThemeAppearanceMode::System,
-                    light: settings::ThemeName("NovCode Light".into()),
-                    dark: settings::ThemeName("NovCode Dark".into()),
+                    light: settings::ThemeName("NovCode Islands Light".into()),
+                    dark: settings::ThemeName("NovCode Islands Dark".into()),
                 });
             });
         });

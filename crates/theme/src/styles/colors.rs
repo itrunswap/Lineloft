@@ -127,6 +127,16 @@ pub struct ThemeColors {
     pub tab_bar_background: Hsla,
     pub tab_inactive_background: Hsla,
     pub tab_active_background: Hsla,
+    /// Background of the selected tab in the focused pane.
+    pub tab_focused_background: Hsla,
+    /// Border of the selected tab in the focused pane.
+    pub tab_focused_border: Hsla,
+    /// Border of the selected tab in an unfocused pane.
+    pub tab_active_border: Hsla,
+    /// Text of selected tabs.
+    pub tab_active_foreground: Hsla,
+    /// Text of unselected tabs.
+    pub tab_inactive_foreground: Hsla,
     pub search_match_background: Hsla,
     pub search_active_match_background: Hsla,
     pub panel_background: Hsla,
@@ -212,6 +222,10 @@ pub struct ThemeColors {
     pub editor_gutter_background: Hsla,
     pub editor_subheader_background: Hsla,
     pub editor_active_line_background: Hsla,
+    /// Transparent retains the active line color for all focus states.
+    pub editor_focused_line_background: Hsla,
+    /// Transparent retains the default faded player selection when unfocused.
+    pub editor_inactive_selection_background: Hsla,
     pub editor_highlighted_line_background: Hsla,
     /// Line color of the line a debugger is currently stopped at
     pub editor_debugger_active_line_background: Hsla,
@@ -386,6 +400,14 @@ pub enum ThemeColorField {
     TabBarBackground,
     TabInactiveBackground,
     TabActiveBackground,
+    TabFocusedBackground,
+    TabFocusedBorder,
+    TabActiveBorder,
+    TabActiveForeground,
+    TabInactiveForeground,
+    EditorFocusedLineBackground,
+    EditorInactiveSelectionBackground,
+
     SearchMatchBackground,
     SearchActiveMatchBackground,
     PanelBackground,
@@ -511,6 +533,16 @@ impl ThemeColors {
             ThemeColorField::TabBarBackground => self.tab_bar_background,
             ThemeColorField::TabInactiveBackground => self.tab_inactive_background,
             ThemeColorField::TabActiveBackground => self.tab_active_background,
+            ThemeColorField::TabFocusedBackground => self.tab_focused_background,
+            ThemeColorField::TabFocusedBorder => self.tab_focused_border,
+            ThemeColorField::TabActiveBorder => self.tab_active_border,
+            ThemeColorField::TabActiveForeground => self.tab_active_foreground,
+            ThemeColorField::TabInactiveForeground => self.tab_inactive_foreground,
+            ThemeColorField::EditorFocusedLineBackground => self.editor_focused_line_background,
+            ThemeColorField::EditorInactiveSelectionBackground => {
+                self.editor_inactive_selection_background
+            }
+
             ThemeColorField::SearchMatchBackground => self.search_match_background,
             ThemeColorField::SearchActiveMatchBackground => self.search_active_match_background,
             ThemeColorField::PanelBackground => self.panel_background,
@@ -618,6 +650,74 @@ pub fn all_theme_colors(cx: &mut App) -> Vec<(Hsla, SharedString)> {
             (color, SharedString::from(name))
         })
         .collect()
+}
+
+/// Tracks which tab colors still inherit from the palette across user override layers.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct InheritedTabColors {
+    active_foreground: bool,
+    inactive_foreground: bool,
+    active_border: bool,
+    focused_background: bool,
+    focused_border: bool,
+}
+
+impl InheritedTabColors {
+    pub fn all() -> Self {
+        Self {
+            active_foreground: true,
+            inactive_foreground: true,
+            active_border: true,
+            focused_background: true,
+            focused_border: true,
+        }
+    }
+
+    pub fn resolve(&mut self, colors: &mut ThemeColors, layer: &ThemeColorsRefinement) {
+        fn inherit(
+            target: &mut Hsla,
+            inherited: &mut bool,
+            specified: Option<Hsla>,
+            fallback: Hsla,
+        ) {
+            *inherited &= specified.is_none();
+            if *inherited {
+                *target = fallback;
+            }
+        }
+        inherit(
+            &mut colors.tab_active_foreground,
+            &mut self.active_foreground,
+            layer.tab_active_foreground,
+            colors.text,
+        );
+        inherit(
+            &mut colors.tab_inactive_foreground,
+            &mut self.inactive_foreground,
+            layer.tab_inactive_foreground,
+            colors.text,
+        );
+        inherit(
+            &mut colors.tab_active_border,
+            &mut self.active_border,
+            layer.tab_active_border,
+            colors.border,
+        );
+        inherit(
+            &mut colors.tab_focused_background,
+            &mut self.focused_background,
+            layer.tab_focused_background,
+            colors
+                .panel_background
+                .blend(colors.element_selection_background),
+        );
+        inherit(
+            &mut colors.tab_focused_border,
+            &mut self.focused_border,
+            layer.tab_focused_border,
+            colors.border_focused,
+        );
+    }
 }
 
 #[derive(Refineable, Clone, Debug, PartialEq)]

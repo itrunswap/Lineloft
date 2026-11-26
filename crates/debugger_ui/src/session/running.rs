@@ -309,7 +309,7 @@ impl Item for SubView {
     ) -> AnyElement {
         let label = Label::new(self.kind.to_shared_string())
             .size(ui::LabelSize::Small)
-            .color(params.text_color())
+            .color(params.text_color(cx))
             .line_height_style(ui::LineHeightStyle::UiLabel);
 
         if !params.selected && self.show_indicator.as_ref()(cx) {

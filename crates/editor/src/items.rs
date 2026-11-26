@@ -799,6 +799,18 @@ impl Item for Editor {
             entry_label_color(params.selected)
         };
 
+        let label_color = if settings::ActiveWorkbenchUi::is_fleet(cx)
+            && matches!(label_color, Color::Default | Color::Muted)
+        {
+            Color::Custom(if params.selected {
+                cx.theme().colors().tab_active_foreground
+            } else {
+                cx.theme().colors().tab_inactive_foreground
+            })
+        } else {
+            label_color
+        };
+
         let description = params.detail.and_then(|detail| {
             let description = self.tab_description(detail, cx)?;
             Some(util::truncate_and_trailoff(

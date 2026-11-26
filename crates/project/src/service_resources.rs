@@ -1,9 +1,35 @@
 use collections::{HashMap, HashSet};
 use lsp::LanguageServerId;
-use std::time::Instant;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, RefreshKind, System};
 
 pub const VUE_LANGUAGE_SERVER_NAME: &str = "vue-language-server";
+
+pub(crate) fn idle_servers_to_stop(
+    candidates: Vec<(LanguageServerId, Duration)>,
+    timeout: Duration,
+    over_budget: bool,
+) -> BTreeSet<LanguageServerId> {
+    let mut expired = BTreeSet::new();
+    let mut oldest = None;
+    if !timeout.is_zero() {
+        for (id, idle) in candidates {
+            if idle >= timeout {
+                expired.insert(id);
+            } else if over_budget && idle >= Duration::from_secs(30) {
+                oldest = oldest.max(Some((idle, id)));
+            }
+        }
+    }
+    // Re-sample after a stop before putting another service to sleep under pressure.
+    if expired.is_empty()
+        && let Some((_, id)) = oldest
+    {
+        expired.insert(id);
+    }
+    expired
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ServiceGroup {
@@ -189,6 +215,27 @@ fn process_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pressure_reclaims_only_one_idle_service_per_sample() {
+        let candidates = || {
+            [12, 45, 60]
+                .into_iter()
+                .enumerate()
+                .map(|(id, seconds)| (LanguageServerId(id), Duration::from_secs(seconds)))
+                .collect()
+        };
+        assert_eq!(
+            idle_servers_to_stop(candidates(), Duration::from_secs(300), true),
+            BTreeSet::from([LanguageServerId(2)])
+        );
+        assert!(idle_servers_to_stop(candidates(), Duration::from_secs(300), false).is_empty());
+        assert!(idle_servers_to_stop(candidates(), Duration::ZERO, true).is_empty());
+        assert_eq!(
+            idle_servers_to_stop(candidates(), Duration::from_secs(40), true),
+            BTreeSet::from([LanguageServerId(1), LanguageServerId(2)])
+        );
+    }
 
     #[test]
     fn process_tree_rejects_recycled_pids_and_cycles() {

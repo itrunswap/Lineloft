@@ -1113,7 +1113,7 @@ impl PickerDelegate for ToolchainSelectorDelegate {
                         .justify_between()
                         .child(
                             Label::new("Toolchains")
-                                .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                                .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                                 .weight(gpui::FontWeight::SEMIBOLD),
                         )
                         .child(
@@ -1136,7 +1136,7 @@ impl PickerDelegate for ToolchainSelectorDelegate {
                 .child(
                     h_flex().h(px(24.)).px(px(8.)).child(
                         Button::new("add-toolchain", self.add_toolchain_text.clone())
-                            .label_size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                            .label_size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                             .on_click(|_, window, cx| {
                                 window.dispatch_action(Box::new(AddToolchain), cx)
                             }),

@@ -33,6 +33,7 @@ pub enum TabCloseSide {
 pub struct Tab {
     div: Stateful<Div>,
     selected: bool,
+    focused: bool,
     position: TabPosition,
     close_side: TabCloseSide,
     rounded: bool,
@@ -49,6 +50,7 @@ impl Tab {
                 .id(id.clone())
                 .debug_selector(|| format!("TAB-{}", id)),
             selected: false,
+            focused: false,
             position: TabPosition::First,
             close_side: TabCloseSide::End,
             rounded: false,
@@ -70,6 +72,11 @@ impl Tab {
 
     pub fn rounded(mut self, rounded: bool) -> Self {
         self.rounded = rounded;
+        self
+    }
+
+    pub fn focused(mut self, focused: bool) -> Self {
+        self.focused = focused;
         self
     }
 
@@ -131,14 +138,24 @@ impl RenderOnce for Tab {
             ),
         };
 
+        let (rounded_background, rounded_border, rounded_foreground) =
+            crate::WorkbenchStyle::tab_colors(self.selected, self.focused, cx);
         let (start_slot, end_slot) = {
             let start_slot = h_flex()
-                .size(START_TAB_SLOT_SIZE)
+                .size(if self.rounded {
+                    crate::WorkbenchStyle::scaled(START_TAB_SLOT_SIZE, cx)
+                } else {
+                    START_TAB_SLOT_SIZE
+                })
                 .justify_center()
                 .children(self.start_slot);
 
             let end_slot = h_flex()
-                .size(END_TAB_SLOT_SIZE)
+                .size(if self.rounded {
+                    crate::WorkbenchStyle::scaled(END_TAB_SLOT_SIZE, cx)
+                } else {
+                    END_TAB_SLOT_SIZE
+                })
                 .justify_center()
                 .children(self.end_slot);
 
@@ -173,22 +190,33 @@ impl RenderOnce for Tab {
             })
             .cursor_pointer()
             .when(self.rounded, |this| {
-                this.border_0()
+                this.p_0()
+                    .border_1()
+                    .border_color(rounded_border)
+                    .bg(rounded_background)
                     .rounded(px(5.))
                     .mx(px(2.))
                     .my(px(6.))
-                    .h(px(28.))
-                    .hover(|this| this.bg(cx.theme().colors().ghost_element_hover))
+                    .h(crate::WorkbenchStyle::row_height(cx))
+                    .when(!self.selected, |this| {
+                        this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover))
+                    })
             })
             .child(
                 h_flex()
                     .group("")
                     .relative()
                     .h(Tab::content_height(cx))
-                    .when(self.rounded, |this| this.h(px(28.)))
+                    .when(self.rounded, |this| {
+                        this.h(crate::WorkbenchStyle::row_height(cx) - px(2.))
+                    })
                     .px(DynamicSpacing::Base04.px(cx))
                     .gap(DynamicSpacing::Base04.rems(cx))
-                    .text_color(text_color)
+                    .text_color(if self.rounded {
+                        rounded_foreground
+                    } else {
+                        text_color
+                    })
                     .child(start_slot)
                     .children(self.children)
                     .child(end_slot),

@@ -66,7 +66,7 @@ impl FontFamilyCache {
         if self
             .state
             .try_read()
-            .is_none_or(|state| state.loaded_at.is_some())
+            .is_some_and(|state| state.loaded_at.is_some())
         {
             return;
         }
@@ -80,6 +80,9 @@ impl FontFamilyCache {
                 // We take this lock in the background executor to ensure that synchronous calls to `list_font_families` are blocked while we are prefetching,
                 // while not blocking the main thread and risking deadlocks
                 let mut lock = state.write();
+                if lock.loaded_at.is_some() {
+                    return;
+                }
                 let all_font_names = text_system
                     .all_font_names()
                     .into_iter()

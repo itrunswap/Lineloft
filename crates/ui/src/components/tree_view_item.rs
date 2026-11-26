@@ -168,7 +168,7 @@ impl RenderOnce for TreeViewItem {
 
         let item_size = rems_from_px(28_f32);
         let row_height: gpui::DefiniteLength = if fleet {
-            crate::WorkbenchStyle::NAVIGATION_ROW_HEIGHT.into()
+            crate::WorkbenchStyle::navigation_row_height(cx).into()
         } else {
             item_size.into()
         };
@@ -236,7 +236,7 @@ impl RenderOnce for TreeViewItem {
                                     .when(!fleet && !self.selected, |this| this.color(Color::Muted))
                                     .when(fleet, |this| {
                                         this.size(LabelSize::Custom(
-                                            crate::WorkbenchStyle::LABEL_SIZE,
+                                            crate::WorkbenchStyle::label_size(cx),
                                         ))
                                     }),
                             )
@@ -253,7 +253,7 @@ impl RenderOnce for TreeViewItem {
                                             })
                                             .when(fleet, |this| {
                                                 this.size(LabelSize::Custom(
-                                                    crate::WorkbenchStyle::LABEL_SIZE,
+                                                    crate::WorkbenchStyle::label_size(cx),
                                                 ))
                                             }),
                                     ),

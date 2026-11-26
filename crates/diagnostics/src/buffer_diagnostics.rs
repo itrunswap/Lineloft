@@ -850,7 +850,7 @@ impl Item for BufferDiagnosticsEditor {
                     h_flex()
                         .gap_1()
                         .child(Icon::new(IconName::XCircle).color(Color::Error))
-                        .child(Label::new(error_count.to_string()).color(params.text_color())),
+                        .child(Label::new(error_count.to_string()).color(params.text_color(cx))),
                 )
             })
             .when(warning_count > 0, |parent| {
@@ -858,7 +858,7 @@ impl Item for BufferDiagnosticsEditor {
                     h_flex()
                         .gap_1()
                         .child(Icon::new(IconName::Warning).color(Color::Warning))
-                        .child(Label::new(warning_count.to_string()).color(params.text_color())),
+                        .child(Label::new(warning_count.to_string()).color(params.text_color(cx))),
                 )
             })
             .into_any_element()

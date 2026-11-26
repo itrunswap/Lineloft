@@ -1700,7 +1700,7 @@ impl Item for MarkdownPreviewView {
             .child(
                 Label::new(title)
                     .single_line()
-                    .color(params.text_color())
+                    .color(params.text_color(cx))
                     .when(params.truncate_title_middle, |this| {
                         this.truncate_middle().flex_1()
                     }),

@@ -1705,7 +1705,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 .aria_role(gpui::Role::Button)
                                 .aria_label("Open Local Folders")
                                 .with_picker_style(cx)
-                                .height(ui::WorkbenchStyle::ROW_HEIGHT)
+                                .height(ui::WorkbenchStyle::row_height(cx))
                                 .rounded()
                                 .child(Label::new("Open Local Folders"))
                                 .end_slot(KeyBinding::for_action_in(
@@ -1729,7 +1729,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 .aria_role(gpui::Role::Button)
                                 .aria_label("Open Remote Folder")
                                 .with_picker_style(cx)
-                                .height(ui::WorkbenchStyle::ROW_HEIGHT)
+                                .height(ui::WorkbenchStyle::row_height(cx))
                                 .rounded()
                                 .child(Label::new("Open Remote Folder"))
                                 .end_slot(KeyBinding::for_action(

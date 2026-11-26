@@ -108,6 +108,7 @@ pub(crate) fn zed_default_dark() -> Theme {
         id: "one_dark".to_string(),
         name: DEFAULT_DARK_THEME.into(),
         appearance: Appearance::Dark,
+        inherited_tab_colors: Default::default(),
         styles: ThemeStyles {
             window_background_appearance: WindowBackgroundAppearance::Opaque,
             system: SystemColors::default(),
@@ -155,6 +156,13 @@ pub(crate) fn zed_default_dark() -> Theme {
                 tab_bar_background: bg,
                 tab_inactive_background: bg,
                 tab_active_background: editor,
+                tab_focused_background: blue.opacity(0.25),
+                tab_focused_border: blue,
+                tab_active_border: gpui::transparent_black(),
+                tab_active_foreground: hsla(221. / 360., 11. / 100., 86. / 100., 1.0),
+                tab_inactive_foreground: hsla(221. / 360., 11. / 100., 86. / 100., 1.0),
+                editor_focused_line_background: gpui::transparent_black(),
+                editor_inactive_selection_background: gpui::transparent_black(),
                 search_match_background: bg,
                 search_active_match_background: bg,
 

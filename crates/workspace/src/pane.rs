@@ -2950,6 +2950,7 @@ impl Pane {
         let capability = item.capability(cx);
         let tab = Tab::new(ix)
             .rounded(settings::ActiveWorkbenchUi::is_fleet(cx))
+            .focused(self.has_focus(window, cx) && window.is_window_active())
             .position(if is_first_item {
                 TabPosition::First
             } else if is_last_item {

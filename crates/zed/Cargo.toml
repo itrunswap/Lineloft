@@ -2,7 +2,7 @@
 description = "NovCode, a lightweight multi-language code editor based on Zed."
 edition.workspace = true
 name = "zed"
-version = "1.27.1"
+version = "1.27.2"
 publish.workspace = true
 license = "GPL-3.0-or-later"
 authors = ["Zed Team <hi@zed.dev>"]

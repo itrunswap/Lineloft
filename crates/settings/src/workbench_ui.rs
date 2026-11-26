@@ -32,6 +32,12 @@ impl ActiveWorkbenchUi {
             // Change the preset, not user preferences; explicit overrides still win.
             crate::SettingsStore::update_global(cx, |store, cx| {
                 store.update_default_settings(cx, |settings| {
+                    settings.theme.ui_font_family =
+                        Some(crate::FontFamilyName("Inter Variable Text".into()));
+                    settings.theme.buffer_font_family =
+                        Some(crate::FontFamilyName("JetBrains Mono".into()));
+                    settings.theme.buffer_font_size = Some(13.0.into());
+                    settings.theme.buffer_line_height = Some(crate::BufferLineHeight::Custom(1.7));
                     let tabs = settings.tabs.get_or_insert_default();
                     tabs.file_icons = Some(true);
                     tabs.git_status = Some(true);
@@ -85,7 +91,7 @@ mod tests {
         cx.update(|cx| {
             crate::init(cx);
             crate::SettingsStore::update_global(cx, |store, cx| {
-                store.set_user_settings(r#"{"workbench_ui":"fleet","tabs":{"file_icons":false},"status_bar":{"line_endings_button":false}}"#, cx).unwrap();
+                store.set_user_settings(r#"{"workbench_ui":"fleet","ui_font_family":"Custom UI","buffer_font_family":"Custom Mono","buffer_font_size":17,"buffer_line_height":"standard","tabs":{"file_icons":false},"status_bar":{"line_endings_button":false}}"#, cx).unwrap();
             });
             let preview = crate::SettingsStore::global(cx).merged_settings().preview_tabs.clone();
             ActiveWorkbenchUi::init(cx);
@@ -94,6 +100,10 @@ mod tests {
             assert_eq!(content.tabs.as_ref().unwrap().git_status, Some(true));
             assert_eq!(content.status_bar.as_ref().unwrap().line_endings_button, Some(false));
             assert_eq!(content.preview_tabs, preview);
+            assert_eq!(content.theme.ui_font_family.as_ref().unwrap().0.as_ref(), "Custom UI");
+            assert_eq!(content.theme.buffer_font_family.as_ref().unwrap().0.as_ref(), "Custom Mono");
+            assert_eq!(content.theme.buffer_font_size, Some(17.0.into()));
+            assert_eq!(content.theme.buffer_line_height, Some(crate::BufferLineHeight::Standard));
         });
     }
 

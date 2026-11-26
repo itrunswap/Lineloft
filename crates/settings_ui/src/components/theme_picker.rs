@@ -3,7 +3,7 @@ use std::sync::Arc;
 use fuzzy::{StringMatch, StringMatchCandidate};
 use gpui::{AnyElement, App, Context, DismissEvent, SharedString, Task, Window};
 use picker::{Picker, PickerDelegate};
-use theme::ThemeRegistry;
+use theme::{Appearance, ThemeRegistry};
 use ui::{ListItem, ListItemSpacing, prelude::*};
 
 type ThemePicker = Picker<ThemePickerDelegate>;
@@ -19,12 +19,19 @@ pub struct ThemePickerDelegate {
 impl ThemePickerDelegate {
     fn new(
         current_theme: SharedString,
+        appearance: Option<Appearance>,
         on_theme_changed: impl Fn(SharedString, &mut Window, &mut App) + 'static,
         cx: &mut Context<ThemePicker>,
     ) -> Self {
         let theme_registry = ThemeRegistry::global(cx);
 
-        let themes = theme_registry.list_names();
+        let mut themes: Vec<_> = theme_registry
+            .list()
+            .into_iter()
+            .filter(|theme| appearance.is_none_or(|appearance| theme.appearance == appearance))
+            .map(|theme| theme.name)
+            .collect();
+        themes.sort();
         let selected_index = themes
             .iter()
             .position(|theme| *theme == current_theme)
@@ -171,11 +178,12 @@ impl PickerDelegate for ThemePickerDelegate {
 
 pub fn theme_picker(
     current_theme: SharedString,
+    appearance: Option<Appearance>,
     on_theme_changed: impl Fn(SharedString, &mut Window, &mut App) + 'static,
     window: &mut Window,
     cx: &mut Context<ThemePicker>,
 ) -> ThemePicker {
-    let delegate = ThemePickerDelegate::new(current_theme, on_theme_changed, cx);
+    let delegate = ThemePickerDelegate::new(current_theme, appearance, on_theme_changed, cx);
 
     Picker::uniform_list(delegate, window, cx)
         .show_scrollbar(true)

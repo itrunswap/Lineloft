@@ -178,6 +178,9 @@ impl TryFrom<&ThemeColor> for gpui::Rgba {
 pub struct ThemeSettingsContent {
     /// The default font size for text in the UI.
     pub ui_font_size: Option<FontSize>,
+    /// Primary text size in the Fleet workbench, in logical pixels at normal UI zoom.
+    /// Editor and terminal fonts are configured separately.
+    pub workbench_font_size: Option<FontSize>,
     /// The name of a font to use for rendering in the UI.
     pub ui_font_family: Option<FontFamilyName>,
     /// The font fallbacks to use for rendering in the UI.
@@ -761,6 +764,27 @@ pub struct ThemeColorsContent {
 
     #[serde(rename = "tab.active_background")]
     pub tab_active_background: Option<ThemeColor>,
+    /// Background of the selected tab in the focused pane.
+    #[serde(rename = "tab.focused_background")]
+    pub tab_focused_background: Option<ThemeColor>,
+    /// Border of the selected tab in the focused pane.
+    #[serde(rename = "tab.focused_border")]
+    pub tab_focused_border: Option<ThemeColor>,
+    /// Border of the selected tab in an unfocused pane.
+    #[serde(rename = "tab.active_border")]
+    pub tab_active_border: Option<ThemeColor>,
+    /// Text of the selected tab.
+    #[serde(rename = "tab.active_foreground")]
+    pub tab_active_foreground: Option<ThemeColor>,
+    /// Text of unselected tabs.
+    #[serde(rename = "tab.inactive_foreground")]
+    pub tab_inactive_foreground: Option<ThemeColor>,
+    /// Focused current line background. Transparent falls back to editor.active_line.background.
+    #[serde(rename = "editor.focused_line.background")]
+    pub editor_focused_line_background: Option<ThemeColor>,
+    /// Unfocused selection background. Transparent retains the default faded player selection.
+    #[serde(rename = "editor.inactive_selection.background")]
+    pub editor_inactive_selection_background: Option<ThemeColor>,
 
     #[serde(rename = "search.match_background")]
     pub search_match_background: Option<ThemeColor>,

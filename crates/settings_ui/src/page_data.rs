@@ -66,7 +66,7 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
     let mut pages = vec![
         general_page(cx),
         crate::environment_page::settings_page(),
-        appearance_page(),
+        appearance_page(cx),
         keymap_page(),
         editor_page(),
         languages_and_tools_page(cx),
@@ -586,7 +586,7 @@ fn general_page(cx: &App) -> SettingsPage {
     }
 }
 
-fn appearance_page() -> SettingsPage {
+fn appearance_page(cx: &App) -> SettingsPage {
     fn workbench_section() -> [SettingsPageItem; 2] {
         [
             SettingsPageItem::SectionHeader("Workbench"),
@@ -973,7 +973,7 @@ fn appearance_page() -> SettingsPage {
 
     fn buffer_font_section() -> [SettingsPageItem; 7] {
         [
-            SettingsPageItem::SectionHeader("Buffer Font"),
+            SettingsPageItem::SectionHeader("Editor Font"),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Font Family",
                 description: "Font family for editor text.",
@@ -1150,9 +1150,32 @@ fn appearance_page() -> SettingsPage {
         ]
     }
 
-    fn ui_font_section() -> [SettingsPageItem; 6] {
+    fn spacing_section(fleet: bool) -> Vec<SettingsPageItem> {
+        if !fleet {
+            return Vec::new();
+        }
+        vec![
+            SettingsPageItem::SectionHeader("Advanced Spacing"),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Spacing Scale",
+                description: "Base size used for interface spacing. Increase it for wider gaps and padding.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("ui_font_size"),
+                    pick: |settings_content| settings_content.theme.ui_font_size.as_ref(),
+                    write: |settings_content, value, _| {
+                        settings_content.theme.ui_font_size = value;
+                    },
+                }),
+                metadata: None,
+                files: USER,
+            }),
+        ]
+    }
+
+    fn ui_font_section(fleet: bool) -> [SettingsPageItem; 6] {
         [
-            SettingsPageItem::SectionHeader("UI Font"),
+            SettingsPageItem::SectionHeader("Interface Font"),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Font Family",
                 description: "Font family for UI elements.",
@@ -1169,15 +1192,22 @@ fn appearance_page() -> SettingsPage {
             }),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Font Size",
-                description: "Font size for UI elements.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("ui_font_size"),
-                    pick: |settings_content| settings_content.theme.ui_font_size.as_ref(),
-                    write: |settings_content, value, _| {
-                        settings_content.theme.ui_font_size = value;
-                    },
-                }),
+                description: "Text size for menus, tabs, settings and the file tree.",
+                field: if fleet {
+                    Box::new(SettingField {
+                        organization_override: None,
+                        json_path: Some("workbench_font_size"),
+                        pick: |content| content.theme.workbench_font_size.as_ref(),
+                        write: |content, value, _| content.theme.workbench_font_size = value,
+                    })
+                } else {
+                    Box::new(SettingField {
+                        organization_override: None,
+                        json_path: Some("ui_font_size"),
+                        pick: |content| content.theme.ui_font_size.as_ref(),
+                        write: |content, value, _| content.theme.ui_font_size = value,
+                    })
+                },
                 metadata: None,
                 files: USER,
             }),
@@ -1720,11 +1750,15 @@ fn appearance_page() -> SettingsPage {
         ]
     }
 
+    let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
     let items: Box<[SettingsPageItem]> = concat_sections!(
         workbench_section(),
         theme_section(),
+        ui_font_section(fleet),
         buffer_font_section(),
-        ui_font_section(),
+        run_console_font_section(),
+        terminal_font_section(),
+        spacing_section(fleet),
         agent_panel_font_section(),
         markdown_preview_font_section(),
         mermaid_font_section(),
@@ -7300,6 +7334,217 @@ fn debugger_page() -> SettingsPage {
     }
 }
 
+fn terminal_font_section() -> [SettingsPageItem; 6] {
+    [
+        SettingsPageItem::SectionHeader("Terminal Font"),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Font Size",
+            description: "Font size for terminal text. If not set, defaults to buffer font size.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.font_size"),
+                pick: |settings_content| {
+                    settings_content
+                        .terminal
+                        .as_ref()
+                        .and_then(|terminal| terminal.font_size.as_ref())
+                        .or(settings_content.theme.buffer_font_size.as_ref())
+                },
+                write: |settings_content, value, _| {
+                    settings_content.terminal.get_or_insert_default().font_size = value;
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Font Family",
+            description: "Font family for terminal text. If not set, defaults to buffer font family.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.font_family"),
+                pick: |settings_content| {
+                    settings_content
+                        .terminal
+                        .as_ref()
+                        .and_then(|terminal| terminal.font_family.as_ref())
+                        .or(settings_content.theme.buffer_font_family.as_ref())
+                },
+                write: |settings_content, value, _| {
+                    settings_content
+                        .terminal
+                        .get_or_insert_default()
+                        .font_family = value;
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Font Fallbacks",
+            description: "Font fallbacks for terminal text. If not set, defaults to buffer font fallbacks.",
+            field: Box::new(
+                SettingField {
+                    organization_override: None,
+                    json_path: Some("terminal.font_fallbacks"),
+                    pick: |settings_content| {
+                        settings_content
+                            .terminal
+                            .as_ref()
+                            .and_then(|terminal| terminal.font_fallbacks.as_ref())
+                            .or(settings_content.theme.buffer_font_fallbacks.as_ref())
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .terminal
+                            .get_or_insert_default()
+                            .font_fallbacks = value;
+                    },
+                }
+                .unimplemented(),
+            ),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Font Weight",
+            description: "Font weight for terminal text in CSS weight units (100-900).",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.font_weight"),
+                pick: |settings_content| settings_content.terminal.as_ref()?.font_weight.as_ref(),
+                write: |settings_content, value, _| {
+                    settings_content
+                        .terminal
+                        .get_or_insert_default()
+                        .font_weight = value;
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Font Features",
+            description: "Font features for terminal text.",
+            field: Box::new(
+                SettingField {
+                    organization_override: None,
+                    json_path: Some("terminal.font_features"),
+                    pick: |settings_content| {
+                        settings_content
+                            .terminal
+                            .as_ref()
+                            .and_then(|terminal| terminal.font_features.as_ref())
+                            .or(settings_content.theme.buffer_font_features.as_ref())
+                    },
+                    write: |settings_content, value, _| {
+                        settings_content
+                            .terminal
+                            .get_or_insert_default()
+                            .font_features = value;
+                    },
+                }
+                .unimplemented(),
+            ),
+            metadata: None,
+            files: USER,
+        }),
+    ]
+}
+
+fn run_console_font_section() -> [SettingsPageItem; 3] {
+    [
+        SettingsPageItem::SectionHeader("Run & Debug Console Font"),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Console Font Family",
+            description: "Font for Run output and the debugger console. Inherits the terminal font when unset.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.run_font_family"),
+                pick: |content| {
+                    content
+                        .terminal
+                        .as_ref()
+                        .and_then(|terminal| {
+                            terminal
+                                .run_font_family
+                                .as_ref()
+                                .or(terminal.font_family.as_ref())
+                        })
+                        .or(content.theme.buffer_font_family.as_ref())
+                },
+                write: |content, value, _| {
+                    content.terminal.get_or_insert_default().run_font_family = value;
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Console Font Size",
+            description: "Font size for Run output and the debugger console. Inherits the terminal size when unset.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.run_font_size"),
+                pick: |content| {
+                    content
+                        .terminal
+                        .as_ref()
+                        .and_then(|terminal| {
+                            terminal
+                                .run_font_size
+                                .as_ref()
+                                .or(terminal.font_size.as_ref())
+                        })
+                        .or(content.theme.buffer_font_size.as_ref())
+                },
+                write: |content, value, _| {
+                    content.terminal.get_or_insert_default().run_font_size = value;
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+    ]
+}
+
+fn run_output_section() -> [SettingsPageItem; 3] {
+    [
+        SettingsPageItem::SectionHeader("Run Output"),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Request Colored Output",
+            description: "Request ANSI colors from Run programs, including Spring Boot. Task environment variables such as NO_COLOR take precedence. Applies to new runs.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.run_force_color"),
+                pick: |content| content.terminal.as_ref()?.run_force_color.as_ref(),
+                write: |content, value, _| {
+                    content.terminal.get_or_insert_default().run_force_color = value
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+        SettingsPageItem::SettingItem(SettingItem {
+            title: "Highlight Log Levels",
+            description: "Color plain ERROR, WARN, INFO, DEBUG and TRACE prefixes in Run/Debug consoles. Preserves colors supplied by the program and does not change copied text.",
+            field: Box::new(SettingField {
+                organization_override: None,
+                json_path: Some("terminal.run_highlight_log_levels"),
+                pick: |content| content.terminal.as_ref()?.run_highlight_log_levels.as_ref(),
+                write: |content, value, _| {
+                    content
+                        .terminal
+                        .get_or_insert_default()
+                        .run_highlight_log_levels = value
+                },
+            }),
+            metadata: None,
+            files: USER,
+        }),
+    ]
+}
+
 fn terminal_page() -> SettingsPage {
     fn environment_section() -> [SettingsPageItem; 5] {
         [
@@ -7486,208 +7731,6 @@ fn terminal_page() -> SettingsPage {
                 ),
                 metadata: None,
                 files: USER | PROJECT,
-            }),
-        ]
-    }
-
-    fn font_section() -> [SettingsPageItem; 11] {
-        [
-            SettingsPageItem::SectionHeader("Font"),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Font Size",
-                description: "Font size for terminal text. If not set, defaults to buffer font size.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.font_size"),
-                    pick: |settings_content| {
-                        settings_content
-                            .terminal
-                            .as_ref()
-                            .and_then(|terminal| terminal.font_size.as_ref())
-                            .or(settings_content.theme.buffer_font_size.as_ref())
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content.terminal.get_or_insert_default().font_size = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Font Family",
-                description: "Font family for terminal text. If not set, defaults to buffer font family.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.font_family"),
-                    pick: |settings_content| {
-                        settings_content
-                            .terminal
-                            .as_ref()
-                            .and_then(|terminal| terminal.font_family.as_ref())
-                            .or(settings_content.theme.buffer_font_family.as_ref())
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .terminal
-                            .get_or_insert_default()
-                            .font_family = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Font Fallbacks",
-                description: "Font fallbacks for terminal text. If not set, defaults to buffer font fallbacks.",
-                field: Box::new(
-                    SettingField {
-                        organization_override: None,
-                        json_path: Some("terminal.font_fallbacks"),
-                        pick: |settings_content| {
-                            settings_content
-                                .terminal
-                                .as_ref()
-                                .and_then(|terminal| terminal.font_fallbacks.as_ref())
-                                .or(settings_content.theme.buffer_font_fallbacks.as_ref())
-                        },
-                        write: |settings_content, value, _| {
-                            settings_content
-                                .terminal
-                                .get_or_insert_default()
-                                .font_fallbacks = value;
-                        },
-                    }
-                    .unimplemented(),
-                ),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Font Weight",
-                description: "Font weight for terminal text in CSS weight units (100-900).",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.font_weight"),
-                    pick: |settings_content| {
-                        settings_content.terminal.as_ref()?.font_weight.as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .terminal
-                            .get_or_insert_default()
-                            .font_weight = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Font Features",
-                description: "Font features for terminal text.",
-                field: Box::new(
-                    SettingField {
-                        organization_override: None,
-                        json_path: Some("terminal.font_features"),
-                        pick: |settings_content| {
-                            settings_content
-                                .terminal
-                                .as_ref()
-                                .and_then(|terminal| terminal.font_features.as_ref())
-                                .or(settings_content.theme.buffer_font_features.as_ref())
-                        },
-                        write: |settings_content, value, _| {
-                            settings_content
-                                .terminal
-                                .get_or_insert_default()
-                                .font_features = value;
-                        },
-                    }
-                    .unimplemented(),
-                ),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SectionHeader("Run & Debug Console Font"),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Request Colored Output",
-                description: "Request ANSI colors from Run programs, including Spring Boot. Task environment variables such as NO_COLOR take precedence. Applies to new runs.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.run_force_color"),
-                    pick: |content| content.terminal.as_ref()?.run_force_color.as_ref(),
-                    write: |content, value, _| {
-                        content.terminal.get_or_insert_default().run_force_color = value
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Highlight Log Levels",
-                description: "Color plain ERROR, WARN, INFO, DEBUG and TRACE prefixes in Run/Debug consoles. Preserves colors supplied by the program and does not change copied text.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.run_highlight_log_levels"),
-                    pick: |content| content.terminal.as_ref()?.run_highlight_log_levels.as_ref(),
-                    write: |content, value, _| {
-                        content
-                            .terminal
-                            .get_or_insert_default()
-                            .run_highlight_log_levels = value
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Console Font Family",
-                description: "Font for Run output and the debugger console. Inherits the terminal font when unset.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.run_font_family"),
-                    pick: |content| {
-                        content
-                            .terminal
-                            .as_ref()
-                            .and_then(|terminal| {
-                                terminal
-                                    .run_font_family
-                                    .as_ref()
-                                    .or(terminal.font_family.as_ref())
-                            })
-                            .or(content.theme.buffer_font_family.as_ref())
-                    },
-                    write: |content, value, _| {
-                        content.terminal.get_or_insert_default().run_font_family = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Console Font Size",
-                description: "Font size for Run output and the debugger console. Inherits the terminal size when unset.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("terminal.run_font_size"),
-                    pick: |content| {
-                        content
-                            .terminal
-                            .as_ref()
-                            .and_then(|terminal| {
-                                terminal
-                                    .run_font_size
-                                    .as_ref()
-                                    .or(terminal.font_size.as_ref())
-                            })
-                            .or(content.theme.buffer_font_size.as_ref())
-                    },
-                    write: |content, value, _| {
-                        content.terminal.get_or_insert_default().run_font_size = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
             }),
         ]
     }
@@ -8071,7 +8114,9 @@ fn terminal_page() -> SettingsPage {
         title: "Terminal",
         items: concat_sections![
             environment_section(),
-            font_section(),
+            terminal_font_section(),
+            run_console_font_section(),
+            run_output_section(),
             display_settings_section(),
             behavior_settings_section(),
             layout_settings_section(),
@@ -10939,7 +10984,7 @@ fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
             }),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Language Service Memory Budget",
-                description: "Advisory resident-memory budget in MiB. Active services are never killed to meet this budget.",
+                description: "Above this budget, an unused service can sleep after 30 seconds. Active and pinned services stay available. Set to 0 to use only the idle timeout.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("global_lsp_settings.memory_budget_mb"),

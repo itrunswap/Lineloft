@@ -5245,8 +5245,10 @@ impl LspStore {
                         if store
                             .update(cx, |store, cx| {
                                 if let Some(local) = store.as_local_mut() {
-                                    local.service_resources = samples;
-                                    cx.notify();
+                                    if !samples.is_empty() || !local.service_resources.is_empty() {
+                                        local.service_resources = samples;
+                                        cx.notify();
+                                    }
                                 }
                             })
                             .is_err()
@@ -13759,9 +13761,12 @@ impl LspStore {
     }
 
     fn reclaim_idle_language_servers(&mut self, cx: &mut Context<Self>) {
-        let timeout = ProjectSettings::get_global(cx)
-            .global_lsp_settings
-            .idle_timeout_seconds;
+        let policy = &ProjectSettings::get_global(cx).global_lsp_settings;
+        let timeout = Duration::from_secs(policy.idle_timeout_seconds);
+        let over_budget = policy.memory_budget_mb > 0
+            && self
+                .language_services_resident_bytes()
+                .is_some_and(|bytes| bytes > policy.memory_budget_mb.saturating_mul(1_048_576));
         let now = cx.background_executor().now();
         let busy_servers = self
             .language_server_statuses
@@ -13774,11 +13779,11 @@ impl LspStore {
         let Some(local) = self.as_local_mut() else {
             return;
         };
-        if timeout == 0 {
+        if timeout.is_zero() {
             local.language_server_idle_since.clear();
             return;
         }
-        let mut expired = BTreeSet::default();
+        let mut idle = Vec::new();
         for (server_id, state) in &local.language_servers {
             let LanguageServerState::Running { server, .. } = state else {
                 continue;
@@ -13804,11 +13809,10 @@ impl LspStore {
                     .language_server_idle_since
                     .entry(*server_id)
                     .or_insert(now);
-                if now.saturating_duration_since(*idle_since) >= Duration::from_secs(timeout) {
-                    expired.insert(*server_id);
-                }
+                idle.push((*server_id, now.saturating_duration_since(*idle_since)));
             }
         }
+        let expired = crate::service_resources::idle_servers_to_stop(idle, timeout, over_budget);
         local.lsp_tree.remove_nodes(&expired);
         for server_id in expired {
             self.stop_local_language_server(server_id, cx).detach();

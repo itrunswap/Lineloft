@@ -243,6 +243,8 @@ pub struct Theme {
     pub appearance: Appearance,
     /// The colors and other styles for the theme.
     pub styles: ThemeStyles,
+    /// Derived tab colors follow palette overrides until explicitly specified.
+    pub inherited_tab_colors: InheritedTabColors,
 }
 
 impl Theme {

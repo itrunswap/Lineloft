@@ -10509,10 +10509,14 @@ impl Editor {
         cx.notify();
     }
 
-    fn theme_changed(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    fn theme_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.mode.is_full() {
             return;
         }
+
+        self.clear_highlights(HighlightKey::MatchingBracket, cx);
+        let snapshot = self.snapshot(window, cx);
+        self.refresh_matching_bracket_highlights(&snapshot, cx);
 
         let new_accents = self.fetch_accent_data(cx);
         if new_accents != self.accent_data {

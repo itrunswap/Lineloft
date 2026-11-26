@@ -845,7 +845,7 @@ impl Render for ToolSelector {
                                         )
                                         .child(
                                             ListItem::new(("tool-result", index))
-                                                .height(ui::WorkbenchStyle::PICKER_ROW_HEIGHT)
+                                                .height(ui::WorkbenchStyle::picker_row_height(cx))
                                                 .spacing(ListItemSpacing::Dense)
                                                 .toggle_state(index == self.selected)
                                                 .selection_background(cx.theme().colors().element_selection_background)
@@ -858,7 +858,7 @@ impl Render for ToolSelector {
                                                 .start_slot(
                                                     Icon::new(row.icon).size(IconSize::Small),
                                                 )
-                                                .child(Label::new(row.label).size(LabelSize::Custom(workbench_layout::WorkbenchTokens::LABEL_SIZE)))
+                                                .child(Label::new(row.label).size(LabelSize::Custom(workbench_layout::WorkbenchTokens::label_size(cx))))
                                                 .when_some(row.location, |this, position| {
                                                     this.end_slot(
                                                         Label::new(position.label())

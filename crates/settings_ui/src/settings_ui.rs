@@ -1543,26 +1543,29 @@ fn render_settings_item_layout(
             .child(
                 h_flex()
                     .id("toolchain-label")
-                    .h(px(24.))
+                    .h(ui::WorkbenchStyle::scaled(px(24.), cx))
                     .flex_1()
                     .min_w(px(96.))
                     .tooltip(Tooltip::text(hint))
                     .child(Label::new(toolchain_field::label(kind))),
             )
             .child(control)
-            .child(h_flex().w(px(20.)).h(px(24.)).flex_shrink_0().when_some(
-                reset_fn,
-                |this, reset| {
-                    this.child(
-                        IconButton::new("reset-toolchain", IconName::Undo)
-                            .icon_size(IconSize::Small)
-                            .icon_color(Color::Muted)
-                            .aria_label("Restore inherited toolchain")
-                            .tooltip(Tooltip::text("Restore inherited toolchain"))
-                            .on_click(move |_, window, cx| reset(window, cx)),
-                    )
-                },
-            ));
+            .child(
+                h_flex()
+                    .w(px(20.))
+                    .h(ui::WorkbenchStyle::scaled(px(24.), cx))
+                    .flex_shrink_0()
+                    .when_some(reset_fn, |this, reset| {
+                        this.child(
+                            IconButton::new("reset-toolchain", IconName::Undo)
+                                .icon_size(IconSize::Small)
+                                .icon_color(Color::Muted)
+                                .aria_label("Restore inherited toolchain")
+                                .tooltip(Tooltip::text("Restore inherited toolchain"))
+                                .on_click(move |_, window, cx| reset(window, cx)),
+                        )
+                    }),
+            );
     }
     // Note: the row itself is intentionally not exposed as a labeled group.
     // Each control names and describes itself (via the setting title and
@@ -6001,7 +6004,7 @@ fn render_font_picker(
                         .style(ButtonStyle::Transparent)
                         .selected_style(ButtonStyle::Transparent)
                         .full_width()
-                        .height(px(24.).into())
+                        .height(ui::WorkbenchStyle::scaled(px(24.), cx).into())
                         .aria_role(Role::ComboBox)
                         .aria_label(title)
                         .aria_value(label.clone())
@@ -6081,10 +6084,20 @@ fn render_theme_picker(
     cx: &mut App,
 ) -> AnyElement {
     let (_, value) = SettingsStore::global(cx).get_value_from_file(file.to_settings(), field.pick);
-    let current_value = value
+    let current_value: SharedString = value
         .cloned()
         .map(|theme_name| theme_name.0.into())
         .unwrap_or_else(|| cx.theme().name.clone());
+
+    let current_value = theme::ThemeRegistry::global(cx)
+        .get(&current_value)
+        .map(|theme| theme.name.clone())
+        .unwrap_or(current_value);
+    let appearance = match field.json_path {
+        Some("theme.light") => Some(theme::Appearance::Light),
+        Some("theme.dark") => Some(theme::Appearance::Dark),
+        _ => None,
+    };
 
     let handle = ui::PopoverMenuHandle::default();
     PopoverMenu::new("theme-picker")
@@ -6102,6 +6115,7 @@ fn render_theme_picker(
                 let current_value = current_value.clone();
                 theme_picker(
                     current_value,
+                    appearance,
                     move |theme_name, window, cx| {
                         update_settings_file(
                             file.clone(),

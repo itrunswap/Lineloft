@@ -759,7 +759,7 @@ impl Item for ProjectDiagnosticsEditor {
         "Diagnostics".into()
     }
 
-    fn tab_content(&self, params: TabContentParams, _window: &Window, _: &App) -> AnyElement {
+    fn tab_content(&self, params: TabContentParams, _window: &Window, cx: &App) -> AnyElement {
         h_flex()
             .gap_1()
             .when(
@@ -769,7 +769,7 @@ impl Item for ProjectDiagnosticsEditor {
                         h_flex()
                             .gap_1()
                             .child(Icon::new(IconName::Check).color(Color::Success))
-                            .child(Label::new("No problems").color(params.text_color())),
+                            .child(Label::new("No problems").color(params.text_color(cx))),
                     )
                 },
             )
@@ -780,7 +780,7 @@ impl Item for ProjectDiagnosticsEditor {
                         .child(Icon::new(IconName::XCircle).color(Color::Error))
                         .child(
                             Label::new(self.summary.error_count.to_string())
-                                .color(params.text_color()),
+                                .color(params.text_color(cx)),
                         ),
                 )
             })
@@ -791,7 +791,7 @@ impl Item for ProjectDiagnosticsEditor {
                         .child(Icon::new(IconName::Warning).color(Color::Warning))
                         .child(
                             Label::new(self.summary.warning_count.to_string())
-                                .color(params.text_color()),
+                                .color(params.text_color(cx)),
                         ),
                 )
             })

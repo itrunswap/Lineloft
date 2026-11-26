@@ -39,7 +39,7 @@ pub(super) fn render(
     let mut children = Vec::new();
     for (index, path) in paths.into_iter().enumerate() {
         if index > 0 {
-            children.push(separator());
+            children.push(separator(cx));
         }
         let label = path
             .file_name()
@@ -72,7 +72,7 @@ pub(super) fn render(
                                 .child(
                                     Label::new(label)
                                         .single_line()
-                                        .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                                        .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                                         .color(Color::Muted),
                                 ),
                         ),
@@ -81,7 +81,7 @@ pub(super) fn render(
         );
     }
     for (index, segment) in segments.iter().skip(1).enumerate() {
-        children.push(separator());
+        children.push(separator(cx));
         let editor = editor.downgrade();
         children.push(
             ButtonLike::new(("status-symbol", index))
@@ -90,7 +90,7 @@ pub(super) fn render(
                 .child(
                     Label::new(segment.text.clone())
                         .single_line()
-                        .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                        .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
                         .color(Color::Muted),
                 )
                 .on_click(move |_, window, cx| {
@@ -115,9 +115,9 @@ pub(super) fn render(
     )
 }
 
-fn separator() -> AnyElement {
+fn separator(cx: &App) -> AnyElement {
     Label::new("/")
-        .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+        .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
         .color(Color::Placeholder)
         .into_any_element()
 }
@@ -355,7 +355,9 @@ impl Render for DirectoryMenu {
                                                     .unwrap_or_default()
                                                     .to_string(),
                                             )
-                                            .size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE))
+                                            .size(LabelSize::Custom(WorkbenchTokens::label_size(
+                                                cx,
+                                            )))
                                             .single_line(),
                                         )
                                         .on_click(cx.listener(move |this, _, window, cx| {

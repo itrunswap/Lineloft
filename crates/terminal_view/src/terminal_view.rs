@@ -1673,7 +1673,7 @@ impl Item for TerminalView {
                     .child(
                         Label::new(title)
                             .single_line()
-                            .color(params.text_color())
+                            .color(params.text_color(cx))
                             .when(self.is_renaming(), |this| this.alpha(0.)),
                     )
                     .when_some(self.rename_editor.clone(), |this, editor| {

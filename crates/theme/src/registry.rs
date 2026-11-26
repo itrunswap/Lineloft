@@ -213,10 +213,17 @@ impl ThemeRegistry {
 
     /// Returns the theme with the given name.
     pub fn get(&self, name: &str) -> Result<Arc<Theme>, ThemeNotFoundError> {
-        self.state
-            .read()
+        let state = self.state.read();
+        state
             .themes
             .get(name)
+            .or_else(|| {
+                state.themes.get(match name {
+                    "NovCode Dark" => "NovCode Islands Dark",
+                    "NovCode Light" => "NovCode Islands Light",
+                    _ => name,
+                })
+            })
             .ok_or_else(|| ThemeNotFoundError(name.to_string().into()))
             .cloned()
     }

@@ -478,6 +478,10 @@ impl Dock {
         let focus_handle = cx.focus_handle();
         let workspace = cx.entity();
         let dock = cx.new(|cx| {
+            cx.on_focus_in(&focus_handle, window, |_: &mut Dock, _, cx| cx.notify())
+                .detach();
+            cx.on_focus_out(&focus_handle, window, |_: &mut Dock, _, _, cx| cx.notify())
+                .detach();
             let focus_subscription =
                 cx.on_focus(&focus_handle, window, |dock: &mut Dock, window, cx| {
                     if let Some(active_entry) = dock.active_panel_entry() {
@@ -1812,7 +1816,7 @@ impl Dock {
         cx.notify();
     }
 
-    fn render_fleet(&self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn render_fleet(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use crate::workbench_tools::DraggedTool;
 
         let root = div()
@@ -1957,7 +1961,7 @@ impl Dock {
             .drag_over::<DraggedTool>(|style, _, _, cx| style.bg(cx.theme().colors().element_hover))
             .map(|this| {
                 if self.fleet_group_ids.is_empty() {
-                    this.child(self.render_fleet_group(0, cx))
+                    this.child(self.render_fleet_group(0, window, cx))
                 } else {
                     this.child(
                         crate::pane_group::element::pane_axis(
@@ -1970,7 +1974,7 @@ impl Dock {
                         .children(
                             self.fleet_group_ids
                                 .iter()
-                                .map(|group| self.render_fleet_group(*group, cx)),
+                                .map(|group| self.render_fleet_group(*group, window, cx)),
                         ),
                     )
                 }
@@ -1982,6 +1986,7 @@ impl Dock {
         &self,
         panel_index: usize,
         panes: Vec<Entity<Pane>>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let entry = &self.panel_entries[panel_index];
@@ -2012,20 +2017,21 @@ impl Dock {
             })
             .collect::<Vec<_>>();
         h_flex().gap(px(4.)).children(tabs.into_iter().map(|(pane, index, id, title, pinned, selected)| {
+            let focused = pane.read(cx).has_focus(window, cx) && window.is_window_active();
+            let (background, border, foreground) = ui::WorkbenchStyle::tab_colors(selected, focused, cx);
             let close_pane = pane.clone();
             let pin_pane = pane.clone();
             let menu_panel = panel.clone();
             let position = self.position;
             let tab = h_flex().id(("fleet-terminal-tab", id))
-                .h(px(28.)).flex_none().rounded(px(4.)).border_1()
-                .border_color(if selected { cx.theme().colors().border } else { gpui::transparent_black() })
-                .when(selected, |this| this.bg(cx.theme().colors().tab_active_background))
-                .hover(|this| this.bg(cx.theme().colors().element_hover))
+                .h(ui::WorkbenchStyle::row_height(cx)).flex_none().rounded(px(4.)).border_1()
+                .border_color(border).bg(background)
+                .when(!selected, |this| this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover)))
                 .child(ButtonLike::new(("fleet-terminal-activate", id))
-                    .style(ButtonStyle::Transparent).height(px(26.).into()).tab_index(0_isize)
+                    .style(ButtonStyle::Transparent).height((ui::WorkbenchStyle::row_height(cx) - px(2.)).into()).tab_index(0_isize)
                     .child(h_flex().gap_1().max_w(px(220.)).overflow_hidden()
                         .child(Icon::new(IconName::TerminalAlt).size(IconSize::XSmall))
-                        .child(Label::new(title.clone()).size(LabelSize::Custom(crate::workbench_layout::WorkbenchTokens::LABEL_SIZE)).single_line()))
+                        .child(Label::new(title.clone()).color(Color::Custom(foreground)).size(LabelSize::Custom(crate::workbench_layout::WorkbenchTokens::label_size(cx))).single_line()))
                     .tooltip(Tooltip::text(title))
                     .on_click(cx.listener(move |dock, _, window, cx| {
                         dock.activate_panel(panel_index, window, cx);
@@ -2034,7 +2040,7 @@ impl Dock {
                 .when(!pinned, |this| {
                     let close_pane = close_pane.clone();
                     this.child(IconButton::new(("fleet-terminal-close", id), IconName::Close)
-                        .width(px(20.)).height(px(20.)).icon_size(IconSize::XSmall)
+                        .width(ui::WorkbenchStyle::scaled(px(20.), cx)).height(ui::WorkbenchStyle::scaled(px(20.), cx)).icon_size(IconSize::XSmall)
                         .tooltip(Tooltip::text("Close Tool"))
                         .on_click(move |_, window, cx| {
                             cx.stop_propagation();
@@ -2070,7 +2076,12 @@ impl Dock {
         })).into_any_element()
     }
 
-    fn render_fleet_group(&self, group: u32, cx: &mut Context<Self>) -> AnyElement {
+    fn render_fleet_group(
+        &self,
+        group: u32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use crate::workbench_layout::WorkbenchTokens;
         use crate::workbench_tools::{DraggedTool, ToolSelector, tool_label};
         use ui::{PopoverMenu, right_click_menu};
@@ -2098,17 +2109,19 @@ impl Dock {
             .size_full().min_h_0().overflow_hidden()
             .when_some(active, |this, panel| {
                 this.child(
-                    h_flex().h(WorkbenchTokens::TOOL_HEADER_HEIGHT).flex_none().gap(px(4.)).px(px(6.))
+                    h_flex().h(ui::WorkbenchStyle::scaled(px(40.), cx)).flex_none().gap(px(4.)).px(px(6.))
                         .child(h_flex().id("fleet-tool-tabs").min_w_0().gap(px(4.)).overflow_x_scroll().children(
                             self.panel_entries.iter().enumerate().filter(|(_, entry)| entry.fleet_attached && entry.fleet_group == group && entry.panel.enabled(cx)).collect::<Vec<_>>().into_iter().map(|(index, entry)| {
                                 let panel = entry.panel.clone();
                                 let panes = panel.tool_panes(cx);
                                 if panes.iter().any(|pane| pane.read(cx).items_len() > 0) {
-                                    return self.render_tool_pane_tabs(index, panes, cx);
+                                    return self.render_tool_pane_tabs(index, panes, window, cx);
                                 }
                                 let panel_id = panel.panel_id();
                                 let label = tool_label(panel.persistent_name());
                                 let selected = entry.fleet_selected;
+                                let focused = panel.activation_focus_handle(cx).contains_focused(window, cx) && window.is_window_active();
+                                let (background, border, foreground) = ui::WorkbenchStyle::tab_colors(selected, focused, cx);
                                 let pinned = entry.fleet_pinned;
                                 let can_split = self.panel_entries.iter().filter(|entry| entry.fleet_attached && entry.fleet_group == group).count() > 1;
                                 let menu_dock = cx.weak_entity();
@@ -2128,13 +2141,12 @@ impl Dock {
                                         })
                                         .child(h_flex().id(("fleet-tool-tab-surface", panel_id))
                                             .debug_selector(move || format!("fleet-tool-tab-{}-{index}", position.label()).into())
-                                            .h(WorkbenchTokens::TOOL_TAB_HEIGHT).flex_none().rounded(px(4.))
-                                            .border_1().border_color(gpui::transparent_black())
-                                            .when(selected, |this| this.bg(cx.theme().colors().tab_active_background).border_color(cx.theme().colors().border))
-                                            .hover(|this| this.bg(cx.theme().colors().element_hover))
+                                            .h(ui::WorkbenchStyle::row_height(cx)).flex_none().rounded(px(4.))
+                                            .border_1().border_color(border).bg(background)
+                                            .when(!selected, |this| this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover)))
                                             .child(ButtonLike::new(("fleet-tool-tab", panel_id))
-                                                .style(ButtonStyle::Transparent).height(px(26.).into()).tab_index(0_isize)
-                                                .child(div().px(px(2.)).child(Label::new(label).size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)).single_line()))
+                                                .style(ButtonStyle::Transparent).height((ui::WorkbenchStyle::row_height(cx) - px(2.)).into()).tab_index(0_isize)
+                                                .child(div().px(px(2.)).child(Label::new(label).color(Color::Custom(foreground)).size(LabelSize::Custom(WorkbenchTokens::label_size(cx))).single_line()))
                                                 .on_click(cx.listener(move |dock, _, window, cx| {
                                                     dock.activate_panel(index, window, cx);
                                                     if let Some(panel) = dock.active_panel() {
@@ -2146,7 +2158,7 @@ impl Dock {
                                                     });
                                                 })))
                                             .when(!pinned, |this| this.child(div().debug_selector(move || format!("fleet-tool-close-{}-{index}", position.label()).into()).child(IconButton::new(("fleet-tool-close", panel_id), IconName::Close)
-                                                .width(px(20.)).height(px(20.))
+                                                .width(ui::WorkbenchStyle::scaled(px(20.), cx)).height(ui::WorkbenchStyle::scaled(px(20.), cx))
                                                 .icon_size(IconSize::XSmall).tooltip(Tooltip::text("Close Tool"))
                                                 .on_click(cx.listener(move |dock, _, window, cx| {
                                                     cx.stop_propagation();
@@ -2187,7 +2199,7 @@ impl Dock {
                             })
                         ))
                         .child(PopoverMenu::new(("add-fleet-tool", group as usize)).menu(menu.clone())
-                            .trigger(IconButton::new("add-tool", IconName::Plus).width(px(28.)).height(px(28.)).icon_size(IconSize::Small).tooltip(Tooltip::text("Open Tool"))))
+                            .trigger(IconButton::new("add-tool", IconName::Plus).width(ui::WorkbenchStyle::row_height(cx)).height(ui::WorkbenchStyle::row_height(cx)).icon_size(IconSize::Small).tooltip(Tooltip::text("Open Tool"))))
                 ).child(div().flex_1().min_h_0().min_w_0().overflow_hidden().child(panel.to_any()))
             })
             .when(active_index.is_none(), |this| {
@@ -2202,10 +2214,10 @@ impl Dock {
                         .child(Label::new(format!("{} Panel", position.label())).weight(FontWeight::SEMIBOLD))
                         .child(Label::new("Open new tool or drag-n-drop tool from other panels").size(LabelSize::Small).color(Color::Muted))
                         .child(h_flex().debug_selector(move || format!("open-tool-{}", position.label()).into()).child(PopoverMenu::new("open-fleet-tool").menu(menu)
-                            .trigger(ButtonLike::new("open-tool").height(px(24.).into()).tab_index(0_isize)
+                            .trigger(ButtonLike::new("open-tool").height(ui::WorkbenchStyle::scaled(px(24.), cx).into()).tab_index(0_isize)
                                 .style(ButtonStyle::Outlined)
                                 .child(h_flex().gap(px(4.)).px(px(2.))
-                                    .child(Label::new("Open Tool").size(LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)))
+                                    .child(Label::new("Open Tool").size(LabelSize::Custom(WorkbenchTokens::label_size(cx))))
                                     .child(Icon::new(IconName::ChevronDown).size(IconSize::XSmall))))))))
             })
             .into_any_element()

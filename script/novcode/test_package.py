@@ -7,6 +7,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import package
@@ -14,6 +15,16 @@ from develop import ROOT, file_hash, read_json
 
 
 class PackageTests(unittest.TestCase):
+    def test_release_rejects_stale_or_dirty_checkout(self):
+        binaries = Path("unused")
+        record = {"source_commit": "abc123", "source_dirty": False}
+        for checkout in [{"source_commit": "def456", "source_dirty": False},
+                         {"source_commit": "abc123", "source_dirty": True}]:
+            with self.subTest(checkout=checkout), patch.object(package, "read_json", return_value=record), \
+                    patch.object(package, "source_revision", return_value=checkout):
+                with self.assertRaisesRegex(ValueError, "differs from the recorded"):
+                    package.package(ROOT, binaries, binaries, require_clean=True)
+
     def test_platform_metadata_has_independent_identity(self):
         product = read_json(ROOT / "crates/product_config/product.json")
         for channel, identity in product["channels"].items():

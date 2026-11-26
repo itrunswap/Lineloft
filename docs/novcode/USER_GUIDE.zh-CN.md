@@ -1,6 +1,6 @@
 # NovCode 完整使用手册
 
-适用版本：Windows x64 Release `1.27.1-stable`。
+适用版本为 NovCode `1.27.2-stable`。下文的路径和命令示例以 Windows x64 为主。
 核对日期：2026-11-16。全新配置默认使用 Classic 工作台；在 Settings → Appearance → Workbench 中选择 Fleet Preview 并重启即可切换。升级保留已有的工作台选择。
 
 本手册面向使用 NovCode 开发项目的用户，覆盖从安装、环境选择，到运行、调试、测试和 Git 提交的完整流程。配置格式已经按当前 NovCode 源码核对。示例是可按项目修改的模板，不表示已在你的业务项目中执行过。
@@ -186,15 +186,15 @@ Debug 默认分为两栏：左侧是 Frames / Breakpoints，右侧是 Console / 
 修改个人设置，使用项目范围修改当前项目设置。需要直接编辑配置时选择 **Edit in
 settings.json**。
 
-可以在 Appearance 中选择 NovCode Dark、NovCode
-Light，调整 UI 字体和代码字体。工作台布局选择 Fleet
-Preview 或 Classic 后按提示重启；主题和工作台布局是两个独立设置。
+可以在 Appearance → Theme 选择 NovCode Islands Dark、NovCode Islands Light、IDEA Dark、IDEA Light 或 Darcula。已有配置中的 NovCode Dark 和 NovCode Light 会自动对应到 Islands 主题。调整工作台布局时，选择 Fleet Preview 或 Classic 后按提示重启。
+
+在 Appearance → Interface Font 调整界面字号。Fleet 的默认值为 13 个逻辑像素，文件树、面板标签和选择列表会随字号放大。Advanced Spacing 可以单独调整界面间距。在字体列表中连续输入名称开头可以定位字体，重复首字母可以切换同一前缀的选项。Page Up / Page Down 翻页，Enter 应用，Esc 关闭。
 
 ```json
 {
   "workbench_ui": "fleet",
-  "theme": "NovCode Dark",
-  "ui_font_size": 13,
+  "theme": "NovCode Islands Dark",
+  "workbench_font_size": 13,
   "buffer_font_size": 14
 }
 ```
@@ -2325,8 +2325,7 @@ Results 所需报告。
 
 仍需项目有可用的格式化器或语言服务支持。Java、Vue、Python 的格式化工具可能需要首次下载或项目依赖，不能只凭开关判断已经配置完成。
 
-代码字体与 UI 字体分别设置
-`buffer_font_size`、`ui_font_size`。文件编码、CRLF/LF 与代码格式化是不同问题；团队已有
+Appearance 中的 Editor Font 控制代码字体，Interface Font 控制界面，Terminal Font 控制交互终端，Run & Debug Console Font 控制任务和调试输出。Fleet 的界面字号写入 `workbench_font_size`，Classic 的界面字号写入 `ui_font_size`，编辑器字号写入 `buffer_font_size`。文件编码、CRLF/LF 与代码格式化是不同问题。团队已有
 `.editorconfig` 或格式化配置时按项目规范保持一致。
 
 ### 18.5 首次使用 Git 时的身份配置

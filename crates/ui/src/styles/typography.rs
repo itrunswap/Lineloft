@@ -134,6 +134,17 @@ impl TextSize {
     pub fn rems(self, cx: &App) -> Rems {
         let settings = theme::theme_settings(cx);
 
+        if let Some(size) = settings.workbench_font_size(cx) {
+            let primary = size / settings.ui_font_size(cx);
+            return match self {
+                Self::Large => rems(primary * 15. / 13.),
+                Self::Default | Self::Ui => rems(primary),
+                Self::Small => rems(primary * 12. / 13.),
+                Self::XSmall => rems(primary * 10. / 13.),
+                Self::Editor => rems(settings.buffer_font_size(cx) / settings.ui_font_size(cx)),
+            };
+        }
+
         match self {
             Self::Large => rems_from_px(16_f32),
             Self::Default => rems_from_px(14_f32),
@@ -146,6 +157,10 @@ impl TextSize {
 
     pub fn pixels(self, cx: &App) -> Pixels {
         let settings = theme::theme_settings(cx);
+
+        if settings.workbench_font_size(cx).is_some() {
+            return self.rems(cx).to_pixels(settings.ui_font_size(cx));
+        }
 
         match self {
             Self::Large => px(16.),
@@ -213,10 +228,14 @@ impl RenderOnce for Headline {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let ui_font = theme::theme_settings(cx).ui_font(cx).clone();
 
+        let settings = theme::theme_settings(cx);
+        let scale = settings.workbench_font_size(cx).map_or(1., |font| {
+            (font / px(13.)) * (px(15.) / settings.ui_font_size(cx))
+        });
         div()
             .font(ui_font)
-            .line_height(self.size.line_height())
-            .text_size(self.size.rems())
+            .line_height(self.size.line_height() * scale)
+            .text_size(self.size.rems() * scale)
             .text_color(cx.theme().colors().text)
             .child(self.text)
     }

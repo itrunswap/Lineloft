@@ -1870,7 +1870,7 @@ impl Item for NotebookEditor {
     fn tab_content(&self, params: TabContentParams, window: &Window, cx: &App) -> AnyElement {
         Label::new(self.tab_content_text(params.detail.unwrap_or(0), cx))
             .single_line()
-            .color(params.text_color())
+            .color(params.text_color(cx))
             .when(params.preview, |this| this.italic())
             .into_any_element()
     }

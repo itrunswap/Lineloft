@@ -71,14 +71,23 @@ const MAX_PROJECT_NAME_LENGTH: usize = 40;
 const MAX_BRANCH_NAME_LENGTH: usize = 40;
 const MAX_SHORT_SHA_LENGTH: usize = 8;
 
-fn workbench_icon_button(id: &'static str, icon: IconName, window: &Window) -> IconButton {
+fn workbench_icon_button(
+    id: &'static str,
+    icon: IconName,
+    window: &Window,
+    cx: &App,
+) -> IconButton {
     IconButton::new(id, icon)
         .icon_size(IconSize::Custom(
-            gpui::AbsoluteLength::from(WorkbenchTokens::TITLE_ICON_SIZE).to_rems(window.rem_size()),
+            gpui::AbsoluteLength::from(ui::WorkbenchStyle::scaled(
+                WorkbenchTokens::TITLE_ICON_SIZE,
+                cx,
+            ))
+            .to_rems(window.rem_size()),
         ))
         .size(ButtonSize::None)
-        .width(WorkbenchTokens::TITLE_BUTTON_SIZE)
-        .height(WorkbenchTokens::TITLE_BUTTON_SIZE)
+        .width(ui::WorkbenchStyle::row_height(cx))
+        .height(ui::WorkbenchStyle::row_height(cx))
         .tab_index(0_isize)
 }
 
@@ -88,9 +97,10 @@ fn workbench_action_button(
     label: &'static str,
     action: impl Action,
     window: &Window,
+    cx: &App,
 ) -> IconButton {
     let tooltip_action = action.boxed_clone();
-    workbench_icon_button(id, icon, window)
+    workbench_icon_button(id, icon, window, cx)
         .aria_label(label)
         .tooltip(move |_, cx| Tooltip::for_action(label, tooltip_action.as_ref(), cx))
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
@@ -368,7 +378,7 @@ impl Render for TitleBar {
                     .gap(WorkbenchTokens::TITLE_BUTTON_GAP)
                     .child(
                         h_flex()
-                            .w(WorkbenchTokens::TITLE_BUTTON_SIZE)
+                            .w(ui::WorkbenchStyle::row_height(cx))
                             .justify_center()
                             .child(
                                 gpui::svg()
@@ -388,6 +398,7 @@ impl Render for TitleBar {
                         "Toggle Left Panel",
                         workspace::ToggleLeftDock,
                         window,
+                        cx,
                     ))
                     .child(workbench_action_button(
                         "fleet-bottom-dock",
@@ -399,6 +410,7 @@ impl Render for TitleBar {
                         "Toggle Bottom Panel",
                         workspace::ToggleBottomDock,
                         window,
+                        cx,
                     ))
                     .child(workbench_action_button(
                         "fleet-right-dock",
@@ -410,6 +422,7 @@ impl Render for TitleBar {
                         "Toggle Right Panel",
                         workspace::ToggleRightDock,
                         window,
+                        cx,
                     ))
                     .child(
                         div()
@@ -424,6 +437,7 @@ impl Render for TitleBar {
                         "Tools",
                         workspace::workbench_tools::OpenTools,
                         window,
+                        cx,
                     ))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .into_any_element(),
@@ -522,17 +536,17 @@ impl Render for TitleBar {
                     }))
                     .child(self.language_services_control.clone().map(IntoElement::into_any_element).unwrap_or_else(|| self.render_language_services(window, cx).into_any_element()))
                     .child(workbench_action_button(
-                        "fleet-run", IconName::WorkbenchRun, "Run Task", zed_actions::Spawn::modal(), window,
+                        "fleet-run", IconName::WorkbenchRun, "Run Task", zed_actions::Spawn::modal(), window, cx,
                     ).on_click(cx.listener(|this, _, window, cx| {
                         this.workspace.update(cx, |workspace, cx| {
                             if let Some(provider) = workspace.debugger_provider() {
-                                provider.spawn_task_or_modal(workspace, &zed_actions::Spawn::modal(), window, cx);
+                                provider.spawn_task_or_modal(workspace, &zed_actions::Spawn::modal(), window, cx, cx);
                             } else {
-                                workspace.focus_handle(cx).dispatch_action(&zed_actions::Spawn::modal(), window, cx);
+                                workspace.focus_handle(cx).dispatch_action(&zed_actions::Spawn::modal(), window, cx, cx);
                             }
                         }).log_err();
                     })))
-                    .child(workbench_icon_button("fleet-file-finder", IconName::WorkbenchSearch, window)
+                    .child(workbench_icon_button("fleet-file-finder", IconName::WorkbenchSearch, window, cx)
                         .tab_index(0_isize).aria_label("Goto").tooltip(Tooltip::text("Goto"))
                         .on_click(|_, window, cx| {
                             if let Some(action) = cx.build_action("file_finder::Toggle", None).log_err() {
@@ -549,7 +563,7 @@ impl Render for TitleBar {
                             .action("Icon Theme", Box::new(zed_actions::icon_theme_selector::Toggle::default()))
                             .separator()
                             .action("Extensions", Box::new(zed_actions::Extensions::default())))))
-                        .trigger(workbench_icon_button("fleet-settings", IconName::WorkbenchSettings, window)
+                        .trigger(workbench_icon_button("fleet-settings", IconName::WorkbenchSettings, window, cx)
                             .tab_index(0_isize).aria_label("Settings").tooltip(Tooltip::text("Settings"))))
                 })
                 .map(|this| {
@@ -684,6 +698,7 @@ impl TitleBar {
                     "fleet-language-services",
                     IconName::WorkbenchLightning,
                     window,
+                    cx,
                 )
                 .icon_color(if busy { Color::Accent } else { Color::Default })
                 .aria_label("Language Services")
@@ -703,7 +718,7 @@ impl TitleBar {
                 })
             })
             .trigger(
-                workbench_icon_button("fleet-notifications", IconName::WorkbenchBell, window)
+                workbench_icon_button("fleet-notifications", IconName::WorkbenchBell, window, cx)
                     .when(count > 0, |button| {
                         button.indicator(Indicator::dot().color(Color::Accent))
                     })
@@ -995,7 +1010,7 @@ impl TitleBar {
         let button = Button::new("restricted_mode_trigger", "Restricted Mode")
             .style(ButtonStyle::Tinted(TintColor::Warning))
             .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                LabelSize::Custom(WorkbenchTokens::label_size(cx))
             } else {
                 LabelSize::Small
             })
@@ -1042,7 +1057,7 @@ impl TitleBar {
                     .disabled(true)
                     .color(Color::Disabled)
                     .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
                     } else {
                         LabelSize::Small
                     })
@@ -1062,7 +1077,7 @@ impl TitleBar {
             Button::new("project_owner_trigger", host_user.username.clone())
                 .color(Color::Player(participant_index.0))
                 .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                    LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                    LabelSize::Custom(WorkbenchTokens::label_size(cx))
                 } else {
                     LabelSize::Small
                 })
@@ -1152,7 +1167,7 @@ impl TitleBar {
             .trigger_with_tooltip(
                 Button::new("project_name_trigger", display_name)
                     .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
                     } else {
                         LabelSize::Small
                     })
@@ -1211,7 +1226,7 @@ impl TitleBar {
             .trigger_with_tooltip(
                 Button::new("project_name_trigger", display_name)
                     .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
                     } else {
                         LabelSize::Small
                     })
@@ -1324,7 +1339,7 @@ impl TitleBar {
                             this.size(ButtonSize::Medium)
                         })
                         .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
                         } else {
                             LabelSize::Small
                         })
@@ -1364,7 +1379,7 @@ impl TitleBar {
                             this.size(ButtonSize::Medium)
                         })
                         .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
                         } else {
                             LabelSize::Small
                         })
@@ -1381,7 +1396,7 @@ impl TitleBar {
                             this.size(ButtonSize::Medium)
                         })
                         .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
                         } else {
                             LabelSize::Small
                         })
@@ -1513,7 +1528,7 @@ impl TitleBar {
                 Some(
                     Button::new("connection-status", label)
                         .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
                         } else {
                             LabelSize::Small
                         })
@@ -1538,7 +1553,7 @@ impl TitleBar {
         let workspace = self.workspace.clone();
         Button::new("sign_in", "Sign In")
             .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                LabelSize::Custom(WorkbenchTokens::LABEL_SIZE)
+                LabelSize::Custom(WorkbenchTokens::label_size(cx))
             } else {
                 LabelSize::Small
             })

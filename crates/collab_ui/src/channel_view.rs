@@ -479,7 +479,7 @@ impl Item for ChannelView {
             .gap_2()
             .child(
                 Label::new(name)
-                    .color(params.text_color())
+                    .color(params.text_color(cx))
                     .when(params.preview, |this| this.italic()),
             )
             .when_some(status, |element, status| {
