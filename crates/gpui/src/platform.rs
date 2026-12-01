@@ -492,6 +492,16 @@ pub trait Platform: 'static {
     }
 
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap);
+
+    /// Native menus can localize their titles while retaining the canonical menu model.
+    fn set_menus_with_locale(
+        &self,
+        menus: Vec<Menu>,
+        keymap: &Keymap,
+        _locale: crate::i18n::InterfaceLocale,
+    ) {
+        self.set_menus(menus, keymap);
+    }
     fn get_menus(&self) -> Option<Vec<OwnedMenu>> {
         None
     }

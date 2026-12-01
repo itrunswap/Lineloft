@@ -86,15 +86,19 @@ impl Render for SecurityModal {
             return v_flex().into_any_element();
         }
 
+        let locale = gpui::i18n::InterfaceLocale::current(cx);
         let restricted_count = self.restricted_paths.len();
         let header_label: SharedString = if restricted_count == 1 {
-            "Unrecognized Project".into()
+            locale.text("Unrecognized Project").into()
         } else {
-            format!("Unrecognized Projects ({})", restricted_count).into()
+            locale
+                .text("Unrecognized Projects ({count})")
+                .replace("{count}", &restricted_count.to_string())
+                .into()
         };
 
         let path_style = self.path_style(cx);
-        let trust_label = self.build_trust_label(path_style);
+        let trust_label = self.build_trust_label(path_style, locale);
 
         // The editable trust-scope field is shown only when a single project is
         // being prompted for (Delta opens one worktree per thread).
@@ -191,23 +195,23 @@ impl Render for SecurityModal {
                         v_flex()
                             .child(
                                 Label::new(
-                                    "Untrusted projects are opened in Restricted Mode to protect your system.",
+                                    locale.text("Untrusted projects are opened in Restricted Mode to protect your system."),
                                 )
                                 .color(Color::Muted),
                             )
                             .child(
                                 Label::new(
-                                    "Review .novcode/settings.json for any extensions or commands configured by this project.",
+                                    locale.text("Review .novcode/settings.json for any extensions or commands configured by this project."),
                                 )
                                 .color(Color::Muted),
                             ),
                     )
                     .child(
                         v_flex()
-                            .child(Label::new("Restricted Mode prevents:").color(Color::Muted))
-                            .child(ListBulletItem::new("Project settings from being applied"))
-                            .child(ListBulletItem::new("Language servers from running"))
-                            .child(ListBulletItem::new("MCP Server integrations from installing")),
+                            .child(Label::new(locale.text("Restricted Mode prevents:")).color(Color::Muted))
+                            .child(ListBulletItem::new(locale.text("Project settings from being applied")))
+                            .child(ListBulletItem::new(locale.text("Language servers from running")))
+                            .child(ListBulletItem::new(locale.text("MCP Server integrations from installing"))),
                     )
                     .map(|this| {
                         let Some(trust_label) = trust_label else {
@@ -230,7 +234,7 @@ impl Render for SecurityModal {
                                             "trust-parents",
                                             ToggleState::from(self.trust_parents),
                                         )
-                                        .label("Trust all projects in")
+                                        .label(locale.text("Trust all projects in"))
                                         .on_click(cx.listener(
                                             |security_modal, state: &ToggleState, _, cx| {
                                                 let trust_parents = state.selected();
@@ -277,7 +281,7 @@ impl Render for SecurityModal {
                     .gap_1()
                     .justify_end()
                     .child(
-                        Button::new("rm", "Stay in Restricted Mode")
+                        Button::new("rm", locale.text("Stay in Restricted Mode"))
                             .key_binding(
                                 KeyBinding::for_action(
                                     &ToggleWorktreeSecurity,
@@ -292,7 +296,7 @@ impl Render for SecurityModal {
                             })),
                     )
                     .child(
-                        Button::new("tc", "Trust and Continue")
+                        Button::new("tc", locale.text("Trust and Continue"))
                             .style(ButtonStyle::Filled)
                             .layer(ui::ElevationIndex::ModalSurface)
                             .key_binding(
@@ -358,7 +362,11 @@ impl SecurityModal {
         this
     }
 
-    fn build_trust_label(&self, path_style: PathStyle) -> Option<Cow<'static, str>> {
+    fn build_trust_label(
+        &self,
+        path_style: PathStyle,
+        locale: gpui::i18n::InterfaceLocale,
+    ) -> Option<Cow<'static, str>> {
         let mut has_restricted_files = false;
         let available_parents = self
             .restricted_paths
@@ -372,17 +380,25 @@ impl SecurityModal {
         match available_parents.len() {
             0 => {
                 if has_restricted_files {
-                    Some(Cow::Borrowed("Trust all single files"))
+                    Some(Cow::Borrowed(locale.text("Trust all single files")))
                 } else {
                     None
                 }
             }
-            1 => Some(Cow::Owned(format!(
-                "Trust all projects in the {:} folder",
-                self.shorten_path(available_parents[0], path_style)
-                    .display()
-            ))),
-            _ => Some(Cow::Borrowed("Trust all projects in the parent folders")),
+            1 => Some(Cow::Owned(
+                locale
+                    .text("Trust all projects in the {path} folder")
+                    .replace(
+                        "{path}",
+                        &self
+                            .shorten_path(available_parents[0], path_style)
+                            .display()
+                            .to_string(),
+                    ),
+            )),
+            _ => Some(Cow::Borrowed(
+                locale.text("Trust all projects in the parent folders"),
+            )),
         }
     }
 

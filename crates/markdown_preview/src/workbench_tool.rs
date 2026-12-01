@@ -104,8 +104,8 @@ impl Render for PreviewTool {
         } else {
             root.child(tool_empty_state(
                 IconName::Eye,
-                "Markdown Preview",
-                "Open a Markdown file to preview it here",
+                gpui::i18n::translate(cx, "Markdown Preview"),
+                gpui::i18n::translate(cx, "Open a Markdown file to preview it here"),
                 None,
             ))
             .into_any_element()

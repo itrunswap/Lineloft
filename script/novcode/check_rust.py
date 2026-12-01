@@ -28,11 +28,14 @@ if __name__ == "__main__":
     if parser.parse_args().suite == "workbench":
         subprocess.run(["cargo", "check", "--locked", "-p", "zed"], check=True)
         test("theme_settings")
-        test("settings", ["workbench_ui::tests"])
-        test("settings_ui", ["workbench_font_picker_navigation_and_scaled_rows"])
+        test("settings", ["workbench_ui::tests", "interface_language_follows_user_settings_only"])
+        test("settings_ui", ["workbench_font_picker_navigation_and_scaled_rows",
+                             "display_language_is_global_and_searchable_in_both_languages",
+                             "language_changes_refresh_open_settings_without_clearing_search"])
         test("editor", ["test_ime_composition"])
         test("debugger_ui", ["test_active_debug_line_setting", "unified_console_layout_preserves",
-                             "test_fleet_debug_tools_share_session_but_not_views"])
+                             "test_fleet_debug_tools_share_session_but_not_views",
+                             "run_menu_mouse_and_keyboard_preserve_user_label_after_language_change"])
     else:
         test("project", ["service_resources::tests", "task_discovery::tests"])
         test("project", ["test_service_lifecycle_"], integration=True)

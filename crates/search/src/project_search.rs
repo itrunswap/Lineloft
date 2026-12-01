@@ -1063,14 +1063,17 @@ impl Render for ProjectSearchView {
 
             let heading_text = div()
                 .justify_center()
-                .child(Label::new(heading_text).size(LabelSize::Large));
+                .child(Label::new(gpui::i18n::translate(cx, heading_text)).size(LabelSize::Large));
 
             let page_content: Option<AnyElement> = match model.search_state {
                 SearchState::Idle => Some(self.landing_text_minor(cx).into_any_element()),
                 _ if model.search_state.no_results_so_far() => Some(
-                    Label::new("No results found in this project for the provided query")
-                        .size(LabelSize::Small)
-                        .into_any_element(),
+                    Label::new(gpui::i18n::translate(
+                        cx,
+                        "No results found in this project for the provided query",
+                    ))
+                    .size(LabelSize::Small)
+                    .into_any_element(),
                 ),
                 _ => None,
             };
@@ -1157,7 +1160,7 @@ impl Item for ProjectSearchView {
 
         last_query
             .filter(|query| !query.is_empty())
-            .unwrap_or_else(|| "Project Search".into())
+            .unwrap_or_else(|| gpui::i18n::translate(cx, "Project Search").into())
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {
@@ -1479,13 +1482,33 @@ impl ProjectSearchView {
                 options = SearchOptions::from_query(active_query);
             }
         }
+        subscriptions.push(cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+            window,
+            |this: &mut Self, window, cx| {
+                for (editor, placeholder) in [
+                    (&this.query_editor, "Search all files…"),
+                    (&this.replacement_editor, REPLACE_PLACEHOLDER),
+                    (&this.included_files_editor, INCLUDE_PLACEHOLDER),
+                    (&this.excluded_files_editor, EXCLUDE_PLACEHOLDER),
+                ] {
+                    editor.update(cx, |editor, cx| {
+                        editor.set_placeholder_text(
+                            gpui::i18n::translate(cx, placeholder),
+                            window,
+                            cx,
+                        );
+                    });
+                }
+                cx.notify();
+            },
+        ));
         subscriptions.push(cx.observe_in(&entity, window, |this, _, window, cx| {
             this.entity_changed(window, cx)
         }));
 
         let query_editor = cx.new(|cx| {
             let mut editor = Editor::auto_height(1, 4, window, cx);
-            editor.set_placeholder_text("Search all files…", window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, "Search all files…"), window, cx);
             editor.set_use_autoclose(false);
             editor.set_use_selection_highlight(false);
             editor.set_text(query_text, window, cx);
@@ -1546,7 +1569,7 @@ impl ProjectSearchView {
         ));
         let replacement_editor = cx.new(|cx| {
             let mut editor = Editor::auto_height(1, 4, window, cx);
-            editor.set_placeholder_text(REPLACE_PLACEHOLDER, window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, REPLACE_PLACEHOLDER), window, cx);
             if let Some(text) = replacement_text {
                 editor.set_text(text, window, cx);
             }
@@ -1581,7 +1604,7 @@ impl ProjectSearchView {
 
         let included_files_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text(INCLUDE_PLACEHOLDER, window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, INCLUDE_PLACEHOLDER), window, cx);
 
             editor
         });
@@ -1596,7 +1619,7 @@ impl ProjectSearchView {
 
         let excluded_files_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text(EXCLUDE_PLACEHOLDER, window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, EXCLUDE_PLACEHOLDER), window, cx);
 
             editor
         });
@@ -2510,31 +2533,37 @@ impl ProjectSearchView {
             .gap_1()
             .child(
                 Label::new(if EditorSettings::get_global(cx).search.search_on_type {
-                    "Start typing to search. For more options:"
+                    gpui::i18n::translate(cx, "Start typing to search. For more options:")
                 } else {
-                    "Hit enter to search. For more options:"
+                    gpui::i18n::translate(cx, "Hit enter to search. For more options:")
                 })
                 .color(Color::Muted)
                 .mb_2(),
             )
             .child(
-                Button::new("filter-paths", "Include/exclude specific paths")
-                    .start_icon(Icon::new(IconName::Filter).size(IconSize::Small))
-                    .key_binding(KeyBinding::for_action_in(&ToggleFilters, &focus_handle, cx))
-                    .on_click(|_event, window, cx| {
-                        window.dispatch_action(ToggleFilters.boxed_clone(), cx)
-                    }),
+                Button::new(
+                    "filter-paths",
+                    gpui::i18n::translate(cx, "Include/exclude specific paths"),
+                )
+                .start_icon(Icon::new(IconName::Filter).size(IconSize::Small))
+                .key_binding(KeyBinding::for_action_in(&ToggleFilters, &focus_handle, cx))
+                .on_click(|_event, window, cx| {
+                    window.dispatch_action(ToggleFilters.boxed_clone(), cx)
+                }),
             )
             .child(
-                Button::new("find-replace", "Find and replace")
-                    .start_icon(Icon::new(IconName::Replace).size(IconSize::Small))
-                    .key_binding(KeyBinding::for_action_in(&ToggleReplace, &focus_handle, cx))
-                    .on_click(|_event, window, cx| {
-                        window.dispatch_action(ToggleReplace.boxed_clone(), cx)
-                    }),
+                Button::new(
+                    "find-replace",
+                    gpui::i18n::translate(cx, "Find and replace"),
+                )
+                .start_icon(Icon::new(IconName::Replace).size(IconSize::Small))
+                .key_binding(KeyBinding::for_action_in(&ToggleReplace, &focus_handle, cx))
+                .on_click(|_event, window, cx| {
+                    window.dispatch_action(ToggleReplace.boxed_clone(), cx)
+                }),
             )
             .child(
-                Button::new("regex", "Match with regex")
+                Button::new("regex", gpui::i18n::translate(cx, "Match with regex"))
                     .start_icon(Icon::new(IconName::Regex).size(IconSize::Small))
                     .key_binding(KeyBinding::for_action_in(&ToggleRegex, &focus_handle, cx))
                     .on_click(|_event, window, cx| {
@@ -2542,7 +2571,7 @@ impl ProjectSearchView {
                     }),
             )
             .child(
-                Button::new("match-case", "Match case")
+                Button::new("match-case", gpui::i18n::translate(cx, "Match case"))
                     .start_icon(Icon::new(IconName::CaseSensitive).size(IconSize::Small))
                     .key_binding(KeyBinding::for_action_in(
                         &ToggleCaseSensitive,
@@ -2554,16 +2583,19 @@ impl ProjectSearchView {
                     }),
             )
             .child(
-                Button::new("match-whole-words", "Match whole words")
-                    .start_icon(Icon::new(IconName::WholeWord).size(IconSize::Small))
-                    .key_binding(KeyBinding::for_action_in(
-                        &ToggleWholeWord,
-                        &focus_handle,
-                        cx,
-                    ))
-                    .on_click(|_event, window, cx| {
-                        window.dispatch_action(ToggleWholeWord.boxed_clone(), cx)
-                    }),
+                Button::new(
+                    "match-whole-words",
+                    gpui::i18n::translate(cx, "Match whole words"),
+                )
+                .start_icon(Icon::new(IconName::WholeWord).size(IconSize::Small))
+                .key_binding(KeyBinding::for_action_in(
+                    &ToggleWholeWord,
+                    &focus_handle,
+                    cx,
+                ))
+                .on_click(|_event, window, cx| {
+                    window.dispatch_action(ToggleWholeWord.boxed_clone(), cx)
+                }),
             )
     }
 

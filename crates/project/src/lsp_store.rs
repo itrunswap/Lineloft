@@ -13592,6 +13592,7 @@ impl LspStore {
                 configuration_revision: hash.finish(),
             }
         };
+        let locale = gpui::i18n::InterfaceLocale::current(cx);
         let mut snapshots = local
             .language_server_ids
             .iter()
@@ -13635,26 +13636,32 @@ impl LspStore {
                     _ => None,
                 };
                 let reason = if state == "Failed" {
-                    "Language server connection closed; waiting for recovery".into()
+                    locale
+                        .text("Language server connection closed; waiting for recovery")
+                        .into()
                 } else if pinned {
-                    "Kept running by user".into()
+                    locale.text("Kept running by user").into()
                 } else if !local.activity_leases.is_empty() {
-                    format!(
-                        "{} active debug sessions protect this service",
-                        local.activity_leases.len()
-                    )
+                    locale
+                        .text("{count} active debug sessions protect this service")
+                        .replace("{count}", &local.activity_leases.len().to_string())
                 } else if documents > 0 {
-                    format!("{documents} open documents")
+                    locale
+                        .text("{count} open documents")
+                        .replace("{count}", &documents.to_string())
                 } else if let Some(since) = local.language_server_idle_since.get(&server.id) {
-                    format!(
-                        "Idle for {} s; automatic sleep is enabled",
-                        cx.background_executor()
-                            .now()
-                            .saturating_duration_since(*since)
-                            .as_secs()
-                    )
+                    let seconds = cx
+                        .background_executor()
+                        .now()
+                        .saturating_duration_since(*since)
+                        .as_secs();
+                    locale
+                        .text("Idle for {seconds} s; automatic sleep is enabled")
+                        .replace("{seconds}", &seconds.to_string())
                 } else {
-                    "Starting, processing requests, or waiting for work to finish".into()
+                    locale
+                        .text("Starting, processing requests, or waiting for work to finish")
+                        .into()
                 };
                 ServiceSnapshot {
                     key: key(seed),
@@ -13675,11 +13682,11 @@ impl LspStore {
             }
             let reason = match local.language_server_recovery_attempts.get(seed) {
                 Some((attempts, _)) if *attempts >= 3 =>
-                    "Automatic recovery stopped after 3 attempts. Restart the server to retry; see language server logs.".into(),
+                    locale.text("Automatic recovery stopped after 3 attempts. Restart the server to retry; see language server logs.").into(),
                 Some(_) if !local.can_auto_start_seed(seed) =>
-                    "Language server connection closed; automatic start is disabled".into(),
-                Some(_) => format!("Language server connection closed; automatic retry in {} s", retry_at.saturating_duration_since(now).as_secs()),
-                None => format!("{failures} failed starts; retry on next request after {} s. See language server logs.", retry_at.saturating_duration_since(now).as_secs()),
+                    locale.text("Language server connection closed; automatic start is disabled").into(),
+                Some(_) => locale.text("Language server connection closed; automatic retry in {seconds} s").replace("{seconds}", &retry_at.saturating_duration_since(now).as_secs().to_string()),
+                None => locale.text("{failures} failed starts; retry on next request after {seconds} s. See language server logs.").replace("{failures}", &failures.to_string()).replace("{seconds}", &retry_at.saturating_duration_since(now).as_secs().to_string()),
             };
             snapshots.push(ServiceSnapshot {
                 key: key(seed),

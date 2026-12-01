@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
+use gpui::i18n::translate;
 use gpui::{Action as _, Entity, EventEmitter, Focusable, Subscription, Task, WeakEntity};
 use language::Buffer;
 use project::{Project, TaskSourceKind, WorktreeId, task_store::TaskSettingsLocation};
@@ -97,9 +98,26 @@ struct StepFields {
     cwd: Entity<InputField>,
 }
 
-fn field(value: &str, placeholder: &str, window: &mut Window, cx: &mut App) -> Entity<InputField> {
+fn field(
+    value: &str,
+    placeholder: &'static str,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<InputField> {
     cx.new(|cx| {
         let field = InputField::new(window, cx, placeholder);
+        field
+            .editor()
+            .set_placeholder_text(translate(cx, placeholder), window, cx);
+        cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+            window,
+            move |field: &mut InputField, window, cx| {
+                field
+                    .editor()
+                    .set_placeholder_text(translate(cx, placeholder), window, cx);
+            },
+        )
+        .detach();
         field.set_text(value, window, cx);
         field
     })
@@ -258,24 +276,44 @@ impl RunConfiguration {
                 match result {
                     Ok(candidates) => {
                         if this.java_main_class.read(cx).text(cx).trim().is_empty() {
-                            let classes = candidates.iter().map(|(_, class)| class.clone()).collect::<Vec<_>>();
+                            let classes = candidates
+                                .iter()
+                                .map(|(_, class)| class.clone())
+                                .collect::<Vec<_>>();
                             if let Some(preferred) = project::java_launch::preferred_main(&classes)
-                                && let Some((module, _)) = candidates.iter().find(|(_, class)| class == preferred)
+                                && let Some((module, _)) =
+                                    candidates.iter().find(|(_, class)| class == preferred)
                             {
-                                this.java_module.update(cx, |field, cx| field.set_text(&module.to_string_lossy(), window, cx));
-                                this.java_main_class.update(cx, |field, cx| field.set_text(&preferred.name, window, cx));
+                                this.java_module.update(cx, |field, cx| {
+                                    field.set_text(&module.to_string_lossy(), window, cx)
+                                });
+                                this.java_main_class.update(cx, |field, cx| {
+                                    field.set_text(&preferred.name, window, cx)
+                                });
                             }
                         }
                         let selected_main = this.java_main_class.read(cx).text(cx);
-                        if let Some((module, _)) = candidates.iter().find(|(_, class)| class.name == selected_main) {
-                            this.java_module.update(cx, |field, cx| field.set_text(&module.to_string_lossy(), window, cx));
+                        if let Some((module, _)) = candidates
+                            .iter()
+                            .find(|(_, class)| class.name == selected_main)
+                        {
+                            this.java_module.update(cx, |field, cx| {
+                                field.set_text(&module.to_string_lossy(), window, cx)
+                            });
                         }
                         this.java_candidates = candidates;
-                    },
-                    Err(error) => this.error = Some(format!("Could not detect Java entry points: {error:#}. You can enter the main class manually.")),
+                    }
+                    Err(error) => {
+                        this.error = Some(format!(
+                            "{}: {error:#}. {}",
+                            translate(cx, "Could not detect Java entry points"),
+                            translate(cx, "You can enter the main class manually.")
+                        ))
+                    }
                 }
                 cx.notify();
-            }).log_err();
+            })
+            .log_err();
         }));
         cx.notify();
     }
@@ -325,11 +363,12 @@ impl RunConfiguration {
     }
 
     fn browse_directory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = translate(cx, "Select application working directory");
         let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Select application working directory".into()),
+            prompt: Some(title.into()),
         });
         cx.spawn_in(window, async move |this, cx| {
             if let Some(path) = prompt.await??.and_then(|paths| paths.into_iter().next()) {
@@ -342,7 +381,7 @@ impl RunConfiguration {
             anyhow::Ok(())
         })
         .detach_and_prompt_err(
-            "Could not select working directory",
+            translate(cx, "Could not select working directory"),
             window,
             cx,
             |_, _, _| None,
@@ -417,7 +456,12 @@ impl RunConfiguration {
             })??;
             anyhow::Ok(())
         })
-        .detach_and_prompt_err("Could not start configuration", window, cx, |_, _, _| None);
+        .detach_and_prompt_err(
+            translate(cx, "Could not start configuration"),
+            window,
+            cx,
+            |_, _, _| None,
+        );
     }
 
     fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -438,7 +482,7 @@ impl RunConfiguration {
             anyhow::Ok(())
         })
         .detach_and_prompt_err(
-            "Could not open source configuration",
+            translate(cx, "Could not open source configuration"),
             window,
             cx,
             |_, _, _| None,
@@ -521,7 +565,7 @@ impl RunConfiguration {
             Ok(())
         });
         Task::ready(result.and_then(|result: Result<()>| result)).detach_and_prompt_err(
-            "Could not open run configuration",
+            translate(cx, "Could not open run configuration"),
             window,
             cx,
             |_, _, _| None,
@@ -566,7 +610,7 @@ impl RunConfiguration {
             anyhow::Ok(())
         })
         .detach_and_prompt_err(
-            "Could not load run configuration",
+            translate(cx, "Could not load run configuration"),
             window,
             cx,
             |_, _, _| None,
@@ -608,11 +652,11 @@ impl RunConfiguration {
         let label = self.label.read(cx).text(cx);
         let command = self.command.read(cx).text(cx);
         if label.trim().is_empty() {
-            bail!("Enter a configuration name.");
+            bail!("{}", translate(cx, "Enter a configuration name."));
         }
         let attach = matches!(&self.configuration, Configuration::Debug(scenario) if scenario.config["request"] == "attach");
         if command.trim().is_empty() && !attach {
-            bail!("Enter a command or entry point.");
+            bail!("{}", translate(cx, "Enter a command or entry point."));
         }
         let mut arguments = self
             .arguments
@@ -658,7 +702,8 @@ impl RunConfiguration {
                         let command = step.command.read(cx).text(cx);
                         anyhow::ensure!(
                             !command.trim().is_empty(),
-                            "Enter a command for each before-launch step."
+                            "{}",
+                            translate(cx, "Enter a command for each before-launch step.")
                         );
                         let cwd = step.cwd.read(cx).text(cx);
                         Ok(LaunchStep {
@@ -751,13 +796,22 @@ impl RunConfiguration {
             }
         };
         if self.saving {
-            return Task::ready(Err(anyhow::anyhow!("A save is already in progress")));
+            return Task::ready(Err(anyhow::anyhow!(
+                "{}",
+                translate(cx, "A save is already in progress")
+            )));
         }
         let Some(buffer) = self.buffer.clone() else {
-            return Task::ready(Err(anyhow::anyhow!("The configuration is still loading")));
+            return Task::ready(Err(anyhow::anyhow!(
+                "{}",
+                translate(cx, "The configuration is still loading")
+            )));
         };
         let Some(workspace) = self.workspace.upgrade() else {
-            return Task::ready(Err(anyhow::anyhow!("The project was closed")));
+            return Task::ready(Err(anyhow::anyhow!(
+                "{}",
+                translate(cx, "The project was closed")
+            )));
         };
         let project = workspace.read(cx).project().clone();
         let original = self.original.clone();
@@ -773,7 +827,11 @@ impl RunConfiguration {
         // Do not silently save unrelated unsaved changes from a JSON editor.
         if buffer.read(cx).is_dirty() {
             return Task::ready(Err(anyhow::anyhow!(
-                "Save or revert changes in the configuration JSON file first."
+                "{}",
+                translate(
+                    cx,
+                    "Save or revert changes in the configuration JSON file first."
+                )
             )));
         }
         self.saving = true;
@@ -928,7 +986,7 @@ impl Item for RunConfiguration {
         callback(*event);
     }
     fn tab_content_text(&self, _: usize, cx: &App) -> SharedString {
-        format!("Run: {}", self.label.read(cx).text(cx)).into()
+        format!("{}: {}", translate(cx, "Run"), self.label.read(cx).text(cx)).into()
     }
     fn is_dirty(&self, _: &App) -> bool {
         self.dirty
@@ -1003,25 +1061,29 @@ impl Render for RunConfiguration {
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(arg.clone()))
-                    .child(Button::new(("remove-argument", index), "Remove").on_click(
-                        cx.listener(move |this, _, window, cx| {
-                            if index < this.arguments.len() {
-                                this.arguments.remove(index);
-                                this.observe_fields(window, cx);
-                                this.mark_dirty(cx);
-                            }
-                        }),
-                    )),
+                    .child(
+                        Button::new(("remove-argument", index), translate(cx, "Remove")).on_click(
+                            cx.listener(move |this, _, window, cx| {
+                                if index < this.arguments.len() {
+                                    this.arguments.remove(index);
+                                    this.observe_fields(window, cx);
+                                    this.mark_dirty(cx);
+                                }
+                            }),
+                        ),
+                    ),
             );
         }
-        arguments = arguments.child(Button::new("add-argument", "Add Argument").on_click(
-            cx.listener(|this, _, window, cx| {
-                this.arguments
-                    .push(field("", "For example: --server.port=8080", window, cx));
-                this.observe_fields(window, cx);
-                this.mark_dirty(cx);
-            }),
-        ));
+        arguments = arguments.child(
+            Button::new("add-argument", translate(cx, "Add Argument")).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.arguments
+                        .push(field("", "For example: --server.port=8080", window, cx));
+                    this.observe_fields(window, cx);
+                    this.mark_dirty(cx);
+                },
+            )),
+        );
         let mut environment = v_flex().gap_2();
         for (index, (name, value)) in self.environment.iter().enumerate() {
             environment = environment.child(
@@ -1030,35 +1092,36 @@ impl Render for RunConfiguration {
                     .child(div().flex_1().child(name.clone()))
                     .child(div().flex_1().child(value.clone()))
                     .child(
-                        Button::new(("remove-environment", index), "Remove").on_click(cx.listener(
-                            move |this, _, window, cx| {
+                        Button::new(("remove-environment", index), translate(cx, "Remove"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 if index < this.environment.len() {
                                     this.environment.remove(index);
                                     this.observe_fields(window, cx);
                                     this.mark_dirty(cx);
                                 }
-                            },
-                        )),
+                            })),
                     ),
             );
         }
-        environment = environment.child(Button::new("add-environment", "Add Variable").on_click(
-            cx.listener(|this, _, window, cx| {
-                this.environment.push((
-                    field("", "For example: JAVA_HOME", window, cx),
-                    field("", "Value", window, cx),
-                ));
-                this.observe_fields(window, cx);
-                this.mark_dirty(cx);
-            }),
-        ));
+        environment = environment.child(
+            Button::new("add-environment", translate(cx, "Add Variable")).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.environment.push((
+                        field("", "For example: JAVA_HOME", window, cx),
+                        field("", "Value", window, cx),
+                    ));
+                    this.observe_fields(window, cx);
+                    this.mark_dirty(cx);
+                },
+            )),
+        );
         let mut preparation = v_flex().gap_3().child(
             h_flex().gap_2().children(
                 ["Automatic", "Skip Build", "Custom Steps"]
                     .into_iter()
                     .enumerate()
                     .map(|(index, name)| {
-                        Button::new(("before-launch-mode", index), name)
+                        Button::new(("before-launch-mode", index), translate(cx, name))
                             .toggle_state(self.before_launch == index)
                             .selected_style(ButtonStyle::Tinted(ui::TintColor::Accent))
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1069,9 +1132,9 @@ impl Render for RunConfiguration {
             ),
         );
         preparation = preparation.child(Label::new(match self.before_launch {
-            1 => "Run using existing outputs. Select this only when another tool builds the project.",
-            2 => "Steps run in order and inherit the project's environment. A failed step prevents launch.",
-            _ => "Maven multi-module applications build their dependencies before launch. Other commands keep their normal build behavior. Existing debug build tasks are preserved.",
+            1 => translate(cx, "Run using existing outputs. Select this only when another tool builds the project."),
+            2 => translate(cx, "Steps run in order and inherit the project's environment. A failed step prevents launch."),
+            _ => translate(cx, "Maven multi-module applications build their dependencies before launch. Other commands keep their normal build behavior. Existing debug build tasks are preserved."),
         }).size(LabelSize::Small).color(Color::Muted));
         if self.before_launch == 2 {
             for (index, step) in self.steps.iter().enumerate() {
@@ -1083,12 +1146,16 @@ impl Render for RunConfiguration {
                     .child(
                         h_flex()
                             .justify_between()
-                            .child(Label::new(format!("Step {}", index + 1)))
+                            .child(Label::new(format!(
+                                "{} {}",
+                                translate(cx, "Step"),
+                                index + 1
+                            )))
                             .child(
                                 h_flex()
                                     .gap_1()
                                     .child(
-                                        Button::new(("step-up", index), "Move Up")
+                                        Button::new(("step-up", index), translate(cx, "Move Up"))
                                             .disabled(index == 0)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 if index > 0 && index < this.steps.len() {
@@ -1097,19 +1164,28 @@ impl Render for RunConfiguration {
                                                 }
                                             })),
                                     )
-                                    .child(Button::new(("step-remove", index), "Remove").on_click(
-                                        cx.listener(move |this, _, window, cx| {
-                                            if index < this.steps.len() {
-                                                this.steps.remove(index);
-                                                this.observe_fields(window, cx);
-                                                this.mark_dirty(cx);
-                                            }
-                                        }),
-                                    )),
+                                    .child(
+                                        Button::new(
+                                            ("step-remove", index),
+                                            translate(cx, "Remove"),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                if index < this.steps.len() {
+                                                    this.steps.remove(index);
+                                                    this.observe_fields(window, cx);
+                                                    this.mark_dirty(cx);
+                                                }
+                                            }),
+                                        ),
+                                    ),
                             ),
                     )
-                    .child(form_row("Command", step.command.clone()))
-                    .child(form_row("Working directory", step.cwd.clone()));
+                    .child(form_row(translate(cx, "Command"), step.command.clone()))
+                    .child(form_row(
+                        translate(cx, "Working directory"),
+                        step.cwd.clone(),
+                    ));
                 for (argument, value) in step.args.iter().enumerate() {
                     card = card.child(
                         h_flex()
@@ -1118,7 +1194,7 @@ impl Render for RunConfiguration {
                             .child(
                                 Button::new(
                                     SharedString::from(format!("step-{index}-arg-{argument}")),
-                                    "Remove",
+                                    translate(cx, "Remove"),
                                 )
                                 .on_click(cx.listener(
                                     move |this, _, window, cx| {
@@ -1135,8 +1211,8 @@ impl Render for RunConfiguration {
                     );
                 }
                 card = card.child(
-                    Button::new(("step-add-argument", index), "Add Argument").on_click(
-                        cx.listener(move |this, _, window, cx| {
+                    Button::new(("step-add-argument", index), translate(cx, "Add Argument"))
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             if let Some(step) = this.steps.get_mut(index) {
                                 step.args.push(field(
                                     "",
@@ -1147,22 +1223,23 @@ impl Render for RunConfiguration {
                                 this.observe_fields(window, cx);
                                 this.mark_dirty(cx);
                             }
-                        }),
-                    ),
+                        })),
                 );
                 preparation = preparation.child(card);
             }
-            preparation = preparation.child(Button::new("add-before-launch", "Add Step").on_click(
-                cx.listener(|this, _, window, cx| {
-                    this.steps.push(StepFields {
-                        command: field("", "For example: npm", window, cx),
-                        cwd: field("", "Use application working directory", window, cx),
-                        args: Vec::new(),
-                    });
-                    this.observe_fields(window, cx);
-                    this.mark_dirty(cx);
-                }),
-            ));
+            preparation = preparation.child(
+                Button::new("add-before-launch", translate(cx, "Add Step")).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        this.steps.push(StepFields {
+                            command: field("", "For example: npm", window, cx),
+                            cwd: field("", "Use application working directory", window, cx),
+                            args: Vec::new(),
+                        });
+                        this.observe_fields(window, cx);
+                        this.mark_dirty(cx);
+                    },
+                )),
+            );
         }
         let workspace = self.workspace.clone();
         let form = cx.weak_entity();
@@ -1173,7 +1250,7 @@ impl Render for RunConfiguration {
             .map(|path| path.worktree_id);
         let modules = PopoverMenu::new("run-module-selector")
             .trigger(
-                Button::new("choose-run-module", "Choose Module")
+                Button::new("choose-run-module", translate(cx, "Choose Module"))
                     .end_icon(Icon::new(IconName::ChevronDown)),
             )
             .menu(move |window, cx| {
@@ -1229,9 +1306,9 @@ impl Render for RunConfiguration {
                 Button::new(
                     "choose-run-main",
                     if self.java_loading {
-                        "Detecting…"
+                        translate(cx, "Detecting…")
                     } else {
-                        "Choose Main Class"
+                        translate(cx, "Choose Main Class")
                     },
                 )
                 .disabled(self.java_loading || self.java_candidates.is_empty())
@@ -1276,43 +1353,43 @@ impl Render for RunConfiguration {
         let ready = self.buffer.is_some() && !self.saving && !self.java_loading;
         v_flex().id("run-configuration").size_full().overflow_y_scroll().p_6()
             .child(v_flex().w_full().max_w(px(900.)).gap_4()
-                .child(h_flex().justify_between().child(Label::new("Run Configuration").size(LabelSize::Large))
-                    .child(Button::new("run-json", "Open Source Configuration").disabled(!ready).tooltip(Tooltip::text("Saves this form and opens the matching configuration file")).on_click(cx.listener(|this, _, window, cx| this.open_source(window, cx)))))
-                .child(form_row("Name", self.label.clone()))
-                .child(form_row(match self.configuration.entry_key() { "command" => "Command", "mainClass" => "Main class", "module" => "Module", _ => "Program" }, self.command.clone()))
-                .child(form_row(if java_run { "Application module" } else { "Project directory" }, v_flex().gap_2().when(java_run, |this| this.child(self.java_module.clone())).child(div().debug_selector(|| "run-module-picker".into()).child(modules))))
+                .child(h_flex().justify_between().child(Label::new(translate(cx, "Run Configuration")).size(LabelSize::Large))
+                    .child(Button::new("run-json", translate(cx, "Open Source Configuration")).disabled(!ready).tooltip(Tooltip::localized("Saves this form and opens the matching configuration file")).on_click(cx.listener(|this, _, window, cx| this.open_source(window, cx)))))
+                .child(form_row(translate(cx, "Name"), self.label.clone()))
+                .child(form_row(match self.configuration.entry_key() { "command" => translate(cx, "Command"), "mainClass" => translate(cx, "Main class"), "module" => translate(cx, "Module"), _ => translate(cx, "Program") }, self.command.clone()))
+                .child(form_row(if java_run { translate(cx, "Application module") } else { translate(cx, "Project directory") }, v_flex().gap_2().when(java_run, |this| this.child(self.java_module.clone())).child(div().debug_selector(|| "run-module-picker".into()).child(modules))))
                 .when(java_run, |this| this
-                    .child(form_row("Main class", v_flex().gap_2().child(self.java_main_class.clone()).child(h_flex().gap_2().child(main_classes).child(Button::new("refresh-java-mains", "Detect Again").disabled(self.java_loading).on_click(cx.listener(|this, _, window, cx| this.refresh_java_classes(window, cx)))))))
-                    .child(Label::new("The application module supplies the classpath. A unique Spring Boot entry point is selected automatically; other main classes can be chosen above.").size(LabelSize::Small).color(Color::Muted)))
-                .child(form_row("Working directory", h_flex().gap_2().child(self.cwd.clone()).child(Button::new("browse-run-directory", "Browse…").on_click(cx.listener(|this, _, window, cx| this.browse_directory(window, cx))))))
-                .child(form_row(if self.is_maven_run(cx) { "Maven arguments" } else { "Arguments" }, arguments))
-                .child(Label::new(if self.arguments_as_string { "This adapter uses a command-line string. Enter program arguments in the row above." } else if self.literal_args || !is_task { "Each row is one argument. Paths and values containing spaces are quoted automatically." } else { "This existing task uses shell syntax in its arguments. You can switch to literal values in Advanced Options." }).size(LabelSize::Small).color(Color::Muted))
-                .when(self.is_maven_run(cx), |this| this.child(form_row("Spring profiles", self.spring_profiles.clone())).child(form_row("Maven profiles", self.maven_profiles.clone())).child(form_row("Program arguments", self.spring_arguments.clone())))
-                .when(is_java || self.is_maven_run(cx), |this| this.child(form_row("JVM options", self.vm_arguments.clone())))
-                .child(form_row("Environment", environment))
-                .child(h_flex().gap_2().child(Label::new("JDK, Maven and interpreters inherit project settings.").size(LabelSize::Small).color(Color::Muted))
-                    .child(Button::new("run-toolchains", "Project Toolchains…").on_click(cx.listener(|this, _, window, cx| {
+                    .child(form_row(translate(cx, "Main class"), v_flex().gap_2().child(self.java_main_class.clone()).child(h_flex().gap_2().child(main_classes).child(Button::new("refresh-java-mains", translate(cx, "Detect Again")).disabled(self.java_loading).on_click(cx.listener(|this, _, window, cx| this.refresh_java_classes(window, cx)))))))
+                    .child(Label::new(translate(cx, "The application module supplies the classpath. A unique Spring Boot entry point is selected automatically; other main classes can be chosen above.")).size(LabelSize::Small).color(Color::Muted)))
+                .child(form_row(translate(cx, "Working directory"), h_flex().gap_2().child(self.cwd.clone()).child(Button::new("browse-run-directory", translate(cx, "Browse…")).on_click(cx.listener(|this, _, window, cx| this.browse_directory(window, cx))))))
+                .child(form_row(if self.is_maven_run(cx) { translate(cx, "Maven arguments") } else { translate(cx, "Arguments") }, arguments))
+                .child(Label::new(if self.arguments_as_string { translate(cx, "This adapter uses a command-line string. Enter program arguments in the row above.") } else if self.literal_args || !is_task { translate(cx, "Each row is one argument. Paths and values containing spaces are quoted automatically.") } else { translate(cx, "This existing task uses shell syntax in its arguments. You can switch to literal values in Advanced Options.") }).size(LabelSize::Small).color(Color::Muted))
+                .when(self.is_maven_run(cx), |this| this.child(form_row(translate(cx, "Spring profiles"), self.spring_profiles.clone())).child(form_row(translate(cx, "Maven profiles"), self.maven_profiles.clone())).child(form_row(translate(cx, "Program arguments"), self.spring_arguments.clone())))
+                .when(is_java || self.is_maven_run(cx), |this| this.child(form_row(translate(cx, "JVM options"), self.vm_arguments.clone())))
+                .child(form_row(translate(cx, "Environment"), environment))
+                .child(h_flex().gap_2().child(Label::new(translate(cx, "JDK, Maven and interpreters inherit project settings.")).size(LabelSize::Small).color(Color::Muted))
+                    .child(Button::new("run-toolchains", translate(cx, "Project Toolchains…")).on_click(cx.listener(|this, _, window, cx| {
                         let target = this.active_project_path(cx).map(|path| zed_actions::OpenSettingsAtTarget::Project { worktree_id: path.worktree_id.to_usize() });
                         window.dispatch_action(zed_actions::OpenSettingsPage { page: "Toolchains".into(), target }.boxed_clone(), cx);
                     }))))
-                .child(form_row("Before launch", preparation))
-                .child(div().debug_selector(|| "run-advanced-options".into()).child(Button::new("run-advanced", if self.advanced { "Hide Advanced Options" } else { "Advanced Options" }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); }))))
+                .child(form_row(translate(cx, "Before launch"), preparation))
+                .child(div().debug_selector(|| "run-advanced-options".into()).child(Button::new("run-advanced", if self.advanced { translate(cx, "Hide Advanced Options") } else { translate(cx, "Advanced Options") }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); }))))
                 .when(self.advanced && is_task, |this| this.child(v_flex().gap_2()
-                    .child(form_row("Tab title", h_flex().gap_2().child(div().flex_1().min_w_0().child(self.tab_title.clone()))
+                    .child(form_row(translate(cx, "Tab title"), h_flex().gap_2().child(div().flex_1().min_w_0().child(self.tab_title.clone()))
                         .when_some(self.suggested_tab_title(cx), |row, title| {
-                            row.child(div().debug_selector(|| "run-suggested-title".into()).child(Button::new("use-suggested-tab-title", format!("Use {title}"))
+                            row.child(div().debug_selector(|| "run-suggested-title".into()).child(Button::new("use-suggested-tab-title", format!("{} {title}", translate(cx, "Use")))
                                 .disabled(self.tab_title.read(cx).text(cx).as_str() == title)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.tab_title.update(cx, |field, cx| field.set_text(&title, window, cx));
                                     this.mark_dirty(cx);
                                 }))))
                         })))
-                    .child(Switch::new("run-literal-args", ToggleState::from(self.literal_args)).label("Quote argument values automatically").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.literal_args = *state == ToggleState::Selected; this.mark_dirty(cx); })))
-                    .child(Switch::new("run-parallel", ToggleState::from(self.parallel)).label("Allow concurrent instances").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.parallel = *state == ToggleState::Selected; this.mark_dirty(cx); })))))
+                    .child(Switch::new("run-literal-args", ToggleState::from(self.literal_args)).label(translate(cx, "Quote argument values automatically")).label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.literal_args = *state == ToggleState::Selected; this.mark_dirty(cx); })))
+                    .child(Switch::new("run-parallel", ToggleState::from(self.parallel)).label(translate(cx, "Allow concurrent instances")).label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.parallel = *state == ToggleState::Selected; this.mark_dirty(cx); })))))
                 .when_some(self.error.clone(), |this, error| this.child(Label::new(error).color(Color::Error)))
                 .child(h_flex().gap_2()
-                    .child(Button::new("save-run", if self.saving { "Saving…" } else { "Save Configuration" }).disabled(!ready || !self.dirty).on_click(cx.listener(|this, _, window, cx| { this.persist(window, cx).detach_and_prompt_err("Could not save configuration", window, cx, |_, _, _| None); })))
-                    .child(Button::new("save-and-run", if is_task { "Save and Run" } else { "Save and Debug" }).disabled(!ready).on_click(cx.listener(|this, _, window, cx| this.save_and_run(window, cx)))))
+                    .child(Button::new("save-run", if self.saving { translate(cx, "Saving…") } else { translate(cx, "Save Configuration") }).disabled(!ready || !self.dirty).on_click(cx.listener(|this, _, window, cx| { this.persist(window, cx).detach_and_prompt_err(translate(cx, "Could not save configuration"), window, cx, |_, _, _| None); })))
+                    .child(Button::new("save-and-run", if is_task { translate(cx, "Save and Run") } else { translate(cx, "Save and Debug") }).disabled(!ready).on_click(cx.listener(|this, _, window, cx| this.save_and_run(window, cx)))))
             )
     }
 }

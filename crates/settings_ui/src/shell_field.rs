@@ -462,7 +462,10 @@ impl ShellField {
 impl Render for ShellField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.current(cx);
-        let (label, description) = details(&current);
+        let (mut label, description) = details(&current);
+        if matches!(current, Shell::System) {
+            label = gpui::i18n::translate(cx, "System default").into();
+        }
         let mut choices = vec![(Shell::System, "System")];
         if !self.remote {
             choices.extend(
@@ -528,11 +531,14 @@ impl Render for ShellField {
             .attach(gpui::Anchor::BottomLeft)
             .offset(gpui::point(px(0.), px(1.)))
             .menu(move |window, cx| {
-                Some(ContextMenu::build(window, cx, |mut menu, _, _| {
+                Some(ContextMenu::build(window, cx, |mut menu, _, cx| {
                     menu = menu.fixed_width(px(320.).into());
                     for (shell, source) in &choices {
-                        let source = *source;
-                        let (label, description) = details(shell);
+                        let source = gpui::i18n::translate(cx, *source);
+                        let (mut label, description) = details(shell);
+                        if matches!(shell, Shell::System) {
+                            label = gpui::i18n::translate(cx, "System default").into();
+                        }
                         let selected = *shell == current;
                         let shell = shell.clone();
                         let this = this.clone();
@@ -575,26 +581,42 @@ impl Render for ShellField {
                     let reset_this = this.clone();
                     let refresh_this = this.clone();
                     menu.separator()
-                        .entry("Add Terminal Profile…", None, move |window, cx| {
-                            add_this
-                                .update(cx, |this, cx| this.edit(Shell::System, window, cx))
-                                .log_err();
-                        })
-                        .entry("Edit Current Profile…", None, move |window, cx| {
-                            edit_this
-                                .update(cx, |this, cx| this.edit(this.current(cx), window, cx))
-                                .log_err();
-                        })
-                        .entry("Refresh Detected Shells", None, move |_, cx| {
-                            refresh_this
-                                .update(cx, |this, cx| this.refresh(cx))
-                                .log_err();
-                        })
-                        .entry("Restore Inherited Setting", None, move |window, cx| {
-                            reset_this
-                                .update(cx, |this, cx| this.select(None, window, cx))
-                                .log_err();
-                        })
+                        .entry(
+                            gpui::i18n::translate(cx, "Add Terminal Profile…"),
+                            None,
+                            move |window, cx| {
+                                add_this
+                                    .update(cx, |this, cx| this.edit(Shell::System, window, cx))
+                                    .log_err();
+                            },
+                        )
+                        .entry(
+                            gpui::i18n::translate(cx, "Edit Current Profile…"),
+                            None,
+                            move |window, cx| {
+                                edit_this
+                                    .update(cx, |this, cx| this.edit(this.current(cx), window, cx))
+                                    .log_err();
+                            },
+                        )
+                        .entry(
+                            gpui::i18n::translate(cx, "Refresh Detected Shells"),
+                            None,
+                            move |_, cx| {
+                                refresh_this
+                                    .update(cx, |this, cx| this.refresh(cx))
+                                    .log_err();
+                            },
+                        )
+                        .entry(
+                            gpui::i18n::translate(cx, "Restore Inherited Setting"),
+                            None,
+                            move |window, cx| {
+                                reset_this
+                                    .update(cx, |this, cx| this.select(None, window, cx))
+                                    .log_err();
+                            },
+                        )
                 }))
             });
         v_flex()
@@ -610,7 +632,7 @@ impl Render for ShellField {
             )
             .when(self.discovery.is_some(), |this| {
                 this.child(
-                    Label::new("Detecting installed shells…")
+                    Label::new(gpui::i18n::translate(cx, "Detecting installed shells…"))
                         .size(LabelSize::Small)
                         .color(Color::Muted),
                 )
@@ -622,7 +644,7 @@ impl Render for ShellField {
                             .gap_1()
                             .child(div().flex_1().child(editor.program.clone()))
                             .child(
-                                Button::new("browse-shell", "Browse…")
+                                Button::new("browse-shell", gpui::i18n::translate(cx, "Browse…"))
                                     .disabled(self.remote || self.pending.is_some())
                                     .on_click(
                                         cx.listener(|this, _, window, cx| this.browse(window, cx)),
@@ -630,9 +652,12 @@ impl Render for ShellField {
                             ),
                     )
                     .child(
-                        Label::new("Arguments (one per field; no enclosing quotes)")
-                            .size(LabelSize::Small)
-                            .color(Color::Muted),
+                        Label::new(gpui::i18n::translate(
+                            cx,
+                            "Arguments (one per field; no enclosing quotes)",
+                        ))
+                        .size(LabelSize::Small)
+                        .color(Color::Muted),
                     )
                     .children(
                         editor
@@ -662,32 +687,41 @@ impl Render for ShellField {
                             }),
                     )
                     .child(
-                        Button::new("add-shell-argument", "Add Argument").on_click(cx.listener(
-                            |this, _, window, cx| {
-                                if let Some(editor) = &mut this.editor {
-                                    editor.arguments.push(input("", "One argument", window, cx));
-                                }
-                                cx.notify();
-                            },
-                        )),
+                        Button::new(
+                            "add-shell-argument",
+                            gpui::i18n::translate(cx, "Add Argument"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            if let Some(editor) = &mut this.editor {
+                                editor.arguments.push(input("", "One argument", window, cx));
+                            }
+                            cx.notify();
+                        })),
                     )
                     .child(
                         h_flex()
                             .gap_2()
                             .child(
-                                Button::new("save-shell-profile", "Save and Select")
-                                    .disabled(self.pending.is_some())
-                                    .on_click(
-                                        cx.listener(|this, _, window, cx| this.save(window, cx)),
-                                    ),
+                                Button::new(
+                                    "save-shell-profile",
+                                    gpui::i18n::translate(cx, "Save and Select"),
+                                )
+                                .disabled(self.pending.is_some())
+                                .on_click(cx.listener(|this, _, window, cx| this.save(window, cx))),
                             )
-                            .child(Button::new("cancel-shell-profile", "Cancel").on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.editor = None;
-                                    this.error = None;
-                                    cx.notify();
-                                }),
-                            )),
+                            .child(
+                                Button::new(
+                                    "cancel-shell-profile",
+                                    gpui::i18n::translate(cx, "Cancel"),
+                                )
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.editor = None;
+                                        this.error = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
             })
             .when_some(
@@ -710,10 +744,13 @@ pub(super) fn directory_picker<T: From<String> + AsRef<str> + Clone + 'static>(
             .find(|project| project.read(cx).worktree_for_id(*id, cx).is_some())
             .is_some_and(|project| !project.read(cx).is_local());
         if remote {
-            return Label::new("Enter a directory on the remote host.")
-                .size(LabelSize::Small)
-                .color(Color::Muted)
-                .into_any_element();
+            return Label::new(gpui::i18n::translate(
+                cx,
+                "Enter a directory on the remote host.",
+            ))
+            .size(LabelSize::Small)
+            .color(Color::Muted)
+            .into_any_element();
         }
     }
     let error = window.use_keyed_state(
@@ -725,51 +762,53 @@ pub(super) fn directory_picker<T: From<String> + AsRef<str> + Clone + 'static>(
     v_flex()
         .gap_1()
         .child(
-            Button::new("browse-terminal-directory", "Browse Folder…").on_click(
-                move |_, window, cx| {
-                    let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
-                        files: false,
-                        directories: true,
-                        multiple: false,
-                        prompt: Some("Choose terminal working directory".into()),
-                    });
-                    let field = field.clone();
-                    let file = file.clone();
-                    let error = error_for_click.clone();
-                    window
-                        .spawn(cx, async move |cx| {
-                            let result = async {
-                                let Some(path) =
-                                    prompt.await??.and_then(|paths| paths.into_iter().next())
-                                else {
-                                    return Ok(());
-                                };
-                                cx.update(|window, cx| {
-                                    update_settings_file(
-                                        file,
-                                        field.json_path,
-                                        window,
-                                        cx,
-                                        move |settings, cx| {
-                                            (field.write)(
-                                                settings,
-                                                Some(T::from(path.to_string_lossy().into_owned())),
-                                                cx,
-                                            )
-                                        },
-                                    )
-                                })?
-                            }
-                            .await;
-                            error.update(cx, |error, cx| {
-                                *error = result.err().map(|error: anyhow::Error| error.to_string());
-                                cx.notify();
-                            });
-                            anyhow::Ok(())
-                        })
-                        .detach_and_log_err(cx);
-                },
-            ),
+            Button::new(
+                "browse-terminal-directory",
+                gpui::i18n::translate(cx, "Browse Folder…"),
+            )
+            .on_click(move |_, window, cx| {
+                let prompt = cx.prompt_for_paths(gpui::PathPromptOptions {
+                    files: false,
+                    directories: true,
+                    multiple: false,
+                    prompt: Some("Choose terminal working directory".into()),
+                });
+                let field = field.clone();
+                let file = file.clone();
+                let error = error_for_click.clone();
+                window
+                    .spawn(cx, async move |cx| {
+                        let result = async {
+                            let Some(path) =
+                                prompt.await??.and_then(|paths| paths.into_iter().next())
+                            else {
+                                return Ok(());
+                            };
+                            cx.update(|window, cx| {
+                                update_settings_file(
+                                    file,
+                                    field.json_path,
+                                    window,
+                                    cx,
+                                    move |settings, cx| {
+                                        (field.write)(
+                                            settings,
+                                            Some(T::from(path.to_string_lossy().into_owned())),
+                                            cx,
+                                        )
+                                    },
+                                )
+                            })?
+                        }
+                        .await;
+                        error.update(cx, |error, cx| {
+                            *error = result.err().map(|error: anyhow::Error| error.to_string());
+                            cx.notify();
+                        });
+                        anyhow::Ok(())
+                    })
+                    .detach_and_log_err(cx);
+            }),
         )
         .when_some(error.read(cx).clone(), |this, error| {
             this.child(Label::new(error).size(LabelSize::Small).color(Color::Error))

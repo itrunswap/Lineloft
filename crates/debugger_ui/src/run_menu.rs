@@ -2,6 +2,7 @@
 use std::{sync::Arc, time::Duration};
 
 use collections::HashSet;
+use gpui::i18n::translate;
 use gpui::{DismissEvent, Entity, EventEmitter, Focusable, Subscription, Task, WeakEntity};
 use picker::{Picker, PickerDelegate};
 use project::{DebugScenarioContext, TaskContexts, TaskSourceKind};
@@ -295,7 +296,7 @@ impl RunMenu {
                 }
             })
             .detach_and_prompt_err(
-                "Could not discover run configurations",
+                translate(cx, "Could not discover run configurations"),
                 window,
                 cx,
                 |_, _, _| None,
@@ -331,7 +332,12 @@ impl Render for RunMenu {
         v_flex()
             .w(workspace::workbench_layout::WorkbenchTokens::navigation_width(window))
             .elevation_3(cx)
-            .child(h_flex().px_3().py_2().child(Label::new("Run & Debug")))
+            .child(
+                h_flex()
+                    .px_3()
+                    .py_2()
+                    .child(Label::new(translate(cx, "Run & Debug"))),
+            )
             .child(self.picker.clone())
     }
 }
@@ -405,7 +411,7 @@ impl RunDelegate {
                 let label = model
                     .read(cx)
                     .label()
-                    .unwrap_or_else(|| "Debug session".into());
+                    .unwrap_or_else(|| translate(cx, "Debug session").into());
                 running.push(Entry {
                     label,
                     group: Group::Running,
@@ -439,7 +445,9 @@ impl RunDelegate {
                 };
                 live && (entry.group != Group::Maintenance || !query.is_empty())
                     && (entry.label.to_lowercase().contains(&query)
-                        || (entry.group == Group::Maintenance && "maintenance".contains(&query)))
+                        || (entry.group == Group::Maintenance
+                            && ("maintenance".contains(&query)
+                                || translate(cx, "Maintenance").contains(&query))))
             })
             .map(|(index, _)| index)
             .collect();
@@ -464,8 +472,8 @@ impl RunDelegate {
         if let Some((source, task)) = inventory.read(cx).current_configuration(source, task) {
             return Some(Target::Task(source, task));
         }
-        Task::<anyhow::Result<()>>::ready(Err(anyhow::anyhow!("The configuration changed or was removed. Reopen Run to select an available configuration.")))
-            .detach_and_prompt_err("Configuration unavailable", window, cx, |_, _, _| None);
+        Task::<anyhow::Result<()>>::ready(Err(anyhow::anyhow!("{}", translate(cx, "The configuration changed or was removed. Reopen Run to select an available configuration."))))
+            .detach_and_prompt_err(translate(cx, "Configuration unavailable"), window, cx, |_, _, _| None);
         None
     }
 
@@ -480,10 +488,9 @@ impl RunDelegate {
                 .is_none()
         {
             Task::<anyhow::Result<()>>::ready(Err(anyhow::anyhow!(
-                "The '{}' debug adapter is unavailable. Enable its language extension or select an installed adapter in the configuration JSON.",
-                scenario.adapter
+                "{}", translate(cx, "The '{adapter}' debug adapter is unavailable. Enable its language extension or select an installed adapter in the configuration JSON.").replace("{adapter}", scenario.adapter.as_ref())
             )))
-            .detach_and_prompt_err("Could not start debugger", window, cx, |_, _, _| None);
+            .detach_and_prompt_err(translate(cx, "Could not start debugger"), window, cx, |_, _, _| None);
             return;
         }
         let target =
@@ -668,7 +675,7 @@ impl RunDelegate {
                         _ => anyhow::bail!("The process has not stopped. Restart was cancelled to avoid a duplicate service."),
                     }
                     anyhow::Ok(())
-                }).detach_and_prompt_err("Could not restart task", window, cx, |_, _, _| None);
+                }).detach_and_prompt_err(translate(cx, "Could not restart task"), window, cx, |_, _, _| None);
                 cx.emit(DismissEvent);
             }
             Target::Session(session) => {
@@ -698,16 +705,19 @@ impl PickerDelegate for RunDelegate {
     fn set_selected_index(&mut self, ix: usize, _: &mut Window, _: &mut Context<Picker<Self>>) {
         self.selected = ix;
     }
-    fn placeholder_text(&self, _: &mut Window, _: &mut App) -> Arc<str> {
-        "Find a configuration…".into()
+    fn placeholder_text(&self, _: &mut Window, cx: &mut App) -> Arc<str> {
+        translate(cx, "Find a configuration…").into()
     }
-    fn no_matches_text(&self, _: &mut Window, _: &mut App) -> Option<SharedString> {
+    fn no_matches_text(&self, _: &mut Window, cx: &mut App) -> Option<SharedString> {
         Some(
-            if self.loading {
-                "Discovering run configurations…"
-            } else {
-                "No matching configurations. Create one below."
-            }
+            translate(
+                cx,
+                if self.loading {
+                    "Discovering run configurations…"
+                } else {
+                    "No matching configurations. Create one below."
+                },
+            )
             .into(),
         )
     }
@@ -802,10 +812,10 @@ impl PickerDelegate for RunDelegate {
             .with_handle(self.menu_handles.get(*self.matches.get(ix)?)?.clone())
             .menu(move |window, cx| {
                 let picker = picker.clone();
-                Some(ContextMenu::build(window, cx, |mut menu, _, _| {
+                Some(ContextMenu::build(window, cx, |mut menu, _, cx| {
                     if let Some(target) = debug_target.clone() {
                         let picker = picker.clone();
-                        menu = menu.entry("Debug", None, move |window, cx| {
+                        menu = menu.entry(translate(cx, "Debug"), None, move |window, cx| {
                             picker
                                 .update(cx, |picker, cx| {
                                     picker.delegate.activate(target.clone(), window, cx)
@@ -822,7 +832,7 @@ impl PickerDelegate for RunDelegate {
                             }
                             _ => "Edit Configuration…",
                         };
-                        menu = menu.entry(label, None, move |window, cx| {
+                        menu = menu.entry(translate(cx, label), None, move |window, cx| {
                             picker
                                 .update(cx, |picker, cx| {
                                     picker.delegate.edit(Some(target.clone()), window, cx)
@@ -835,7 +845,7 @@ impl PickerDelegate for RunDelegate {
             })
             .trigger(
                 IconButton::new(("run-more-button", ix), IconName::Ellipsis)
-                    .tooltip(Tooltip::text("More Actions")),
+                    .tooltip(Tooltip::localized("More Actions")),
             );
         let stop_target = entry.target.clone();
         let restart_target = entry.target.clone();
@@ -849,7 +859,7 @@ impl PickerDelegate for RunDelegate {
                 this.child(
                     IconButton::new(("run-restart", ix), IconName::RotateCw)
                         .disabled(self.stopping.contains(&id))
-                        .tooltip(Tooltip::text("Restart This Instance"))
+                        .tooltip(Tooltip::localized("Restart This Instance"))
                         .on_click(cx.listener(move |picker, _, window, cx| {
                             cx.stop_propagation();
                             picker.delegate.restart(restart_target.clone(), window, cx);
@@ -859,7 +869,7 @@ impl PickerDelegate for RunDelegate {
                     IconButton::new(("run-stop", ix), IconName::Stop)
                         .icon_color(Color::Error)
                         .disabled(self.stopping.contains(&id))
-                        .tooltip(Tooltip::text("Stop This Instance"))
+                        .tooltip(Tooltip::localized("Stop This Instance"))
                         .on_click(cx.listener(move |picker, _, _, cx| {
                             cx.stop_propagation();
                             picker.delegate.stop(&stop_target, cx);
@@ -878,7 +888,7 @@ impl PickerDelegate for RunDelegate {
                 .when(group_header, |this| {
                     this.child(
                         div().px_3().pt_2().pb_1().child(
-                            Label::new(entry.group.label())
+                            Label::new(translate(cx, entry.group.label()))
                                 .size(LabelSize::Small)
                                 .color(Color::Muted),
                         ),
@@ -905,7 +915,7 @@ impl PickerDelegate for RunDelegate {
                             matches!(entry.target, Target::Debug(..) | Target::Session(_)),
                             |this| {
                                 this.child(
-                                    Label::new("Debug")
+                                    Label::new(translate(cx, "Debug"))
                                         .size(LabelSize::Small)
                                         .color(Color::Muted),
                                 )
@@ -939,40 +949,48 @@ impl PickerDelegate for RunDelegate {
                 .px_2()
                 .py_1()
                 .justify_between()
-                .child(Button::new("create-run", "Create Configuration…").on_click(
-                    cx.listener(|picker, _, window, cx| picker.delegate.edit(None, window, cx)),
-                ))
+                .child(
+                    Button::new("create-run", translate(cx, "Create Configuration…")).on_click(
+                        cx.listener(|picker, _, window, cx| picker.delegate.edit(None, window, cx)),
+                    ),
+                )
                 .child(
                     h_flex()
                         .gap_1()
-                        .child(Button::new("advanced-debug", "Debug / Attach…").on_click(
-                            cx.listener(move |_, _, window, cx| {
-                                let workspace = workspace.clone();
-                                cx.emit(DismissEvent);
-                                window.defer(cx, move |window, cx| {
-                                    workspace
-                                        .update(cx, |workspace, cx| {
-                                            NewProcessModal::show(
-                                                workspace,
-                                                window,
-                                                NewProcessMode::Debug,
-                                                None,
-                                                cx,
-                                            )
-                                        })
-                                        .log_err();
-                                });
-                            }),
-                        ))
+                        .child(
+                            Button::new("advanced-debug", translate(cx, "Debug / Attach…"))
+                                .on_click(cx.listener(move |_, _, window, cx| {
+                                    let workspace = workspace.clone();
+                                    cx.emit(DismissEvent);
+                                    window.defer(cx, move |window, cx| {
+                                        workspace
+                                            .update(cx, |workspace, cx| {
+                                                NewProcessModal::show(
+                                                    workspace,
+                                                    window,
+                                                    NewProcessMode::Debug,
+                                                    None,
+                                                    cx,
+                                                )
+                                            })
+                                            .log_err();
+                                    });
+                                })),
+                        )
                         .when(running.len() > 1, |this| {
                             this.child(
-                                Button::new("stop-all", format!("Stop All {}", running.len()))
-                                    .color(Color::Error)
-                                    .on_click(cx.listener(move |picker, _, _, cx| {
+                                Button::new(
+                                    "stop-all",
+                                    format!("{} {}", translate(cx, "Stop All"), running.len()),
+                                )
+                                .color(Color::Error)
+                                .on_click(cx.listener(
+                                    move |picker, _, _, cx| {
                                         for target in &running {
                                             picker.delegate.stop(target, cx);
                                         }
-                                    })),
+                                    },
+                                )),
                             )
                         }),
                 )
@@ -1004,10 +1022,16 @@ mod tests {
     }
 
     #[gpui::test]
-    async fn run_menu_mouse_and_keyboard_submit_once(cx: &mut gpui::TestAppContext) {
+    async fn run_menu_mouse_and_keyboard_preserve_user_label_after_language_change(
+        cx: &mut gpui::TestAppContext,
+    ) {
         crate::tests::init_test(cx);
         let fs = FakeFs::new(cx.executor());
-        fs.insert_tree(path!("/project"), json!({".novcode": {"tasks.json": "[{\"label\":\"Click service\",\"command\":\"echo\"}]"}})).await;
+        fs.insert_tree(
+            path!("/project"),
+            json!({".novcode": {"tasks.json": "[{\"label\":\"Debug\",\"command\":\"echo\"}]"}}),
+        )
+        .await;
         let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
         let window = crate::tests::init_test_workspace(&project, cx).await;
         let cx = &mut gpui::VisualTestContext::from_window(*window, cx);
@@ -1032,18 +1056,36 @@ mod tests {
             gpui::Modifiers::none(),
         );
         cx.run_until_parked();
-        assert_eq!(&*launches.borrow(), &["Click service"]);
+        assert_eq!(&*launches.borrow(), &["Debug"]);
         assert!(workspace.read_with(cx, |workspace, cx| {
             workspace.active_modal::<RunMenu>(cx).is_none()
         }));
 
+        cx.update(|_, cx| cx.set_global(gpui::i18n::InterfaceLocale::SimplifiedChinese));
         workspace.update_in(cx, |workspace, window, cx| {
             RunMenu::show(workspace, None, window, cx)
         });
         cx.run_until_parked();
+        let modal = workspace.read_with(cx, |workspace, cx| {
+            workspace.active_modal::<RunMenu>(cx).unwrap()
+        });
+        let picker = modal.read_with(cx, |modal, _| modal.picker.clone());
+        picker.update_in(cx, |picker, window, cx| {
+            assert_eq!(
+                picker.delegate.placeholder_text(window, cx).as_ref(),
+                "查找运行配置…"
+            );
+            assert!(
+                picker
+                    .delegate
+                    .entries
+                    .iter()
+                    .any(|entry| entry.label.as_ref() == "Debug")
+            );
+        });
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
-        assert_eq!(&*launches.borrow(), &["Click service", "Click service"]);
+        assert_eq!(&*launches.borrow(), &["Debug", "Debug"]);
     }
 
     #[gpui::test]

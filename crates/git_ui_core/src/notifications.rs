@@ -24,7 +24,11 @@ pub fn open_output(
     let editor = cx.new(|cx| {
         let mut editor = Editor::for_buffer(buffer, None, window, cx);
         editor.buffer().update(cx, |buffer, cx| {
-            buffer.set_title(format!("Output from git {operation}"), cx);
+            buffer.set_title(
+                gpui::i18n::translate(cx, "Output from git {operation}")
+                    .replace("{operation}", &operation),
+                cx,
+            );
         });
         editor.set_read_only(true);
         editor
@@ -41,11 +45,19 @@ fn is_non_fast_forward_error(error_message: &str) -> bool {
             && (error_message.contains("behind") || error_message.contains("remote")))
 }
 
-fn git_error_toast_title(action: &str, message: &str) -> String {
+fn git_error_toast_title(
+    action: &str,
+    message: &str,
+    locale: gpui::i18n::InterfaceLocale,
+) -> String {
     if action == "push" && is_non_fast_forward_error(message) {
-        "Push rejected: fetch and integrate remote changes before pushing again".to_string()
+        locale
+            .text("Push rejected: fetch and integrate remote changes before pushing again")
+            .into()
     } else {
-        format!("git {action} failed")
+        locale
+            .text("git {action} failed")
+            .replace("{action}", action)
     }
 }
 
@@ -66,22 +78,29 @@ pub fn show_error_toast(
         cx.defer(move |cx| {
             workspace.update(cx, |workspace, cx| {
                 let workspace_weak = cx.weak_entity();
-                let title = git_error_toast_title(&action, &message);
-                let toast = StatusToast::new(title, cx, |this, _cx| {
+                let title = git_error_toast_title(
+                    &action,
+                    &message,
+                    gpui::i18n::InterfaceLocale::current(cx),
+                );
+                let toast = StatusToast::new(title, cx, |this, cx| {
                     this.icon(
                         Icon::new(IconName::XCircle)
                             .size(IconSize::Small)
                             .color(Color::Error),
                     )
-                    .action("View Log", move |window, cx| {
-                        let message = message.clone();
-                        let action = action.clone();
-                        workspace_weak
-                            .update(cx, move |workspace, cx| {
-                                open_output(action, workspace, &message, window, cx)
-                            })
-                            .ok();
-                    })
+                    .action(
+                        gpui::i18n::translate(cx, "View Log"),
+                        move |window, cx| {
+                            let message = message.clone();
+                            let action = action.clone();
+                            workspace_weak
+                                .update(cx, move |workspace, cx| {
+                                    open_output(action, workspace, &message, window, cx)
+                                })
+                                .ok();
+                        },
+                    )
                 });
                 workspace.toggle_status_toast(toast, cx)
             });
@@ -106,6 +125,24 @@ fn format_git_error_toast_message(error: &anyhow::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commit_failure_translates_the_title_and_preserves_the_command() {
+        use gpui::i18n::InterfaceLocale::{English, SimplifiedChinese};
+        let original = "fatal: Unable to create .git/index.lock";
+        assert_eq!(
+            git_error_toast_title("commit", original, English),
+            "git commit failed"
+        );
+        assert_eq!(
+            git_error_toast_title("commit", original, SimplifiedChinese),
+            "git commit 执行失败"
+        );
+        assert_eq!(
+            format_git_error_toast_message(&anyhow::anyhow!(original)),
+            original
+        );
+    }
 
     #[test]
     fn test_is_non_fast_forward_error_standard_format() {

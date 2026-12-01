@@ -2,6 +2,7 @@ use auto_update::DismissMessage;
 use editor::Editor;
 use extension_host::{ExtensionOperation, ExtensionStore};
 use futures::StreamExt;
+use gpui::i18n::{InterfaceLocale, translate};
 use gpui::{
     App, Context, Entity, EventEmitter, InteractiveElement as _, ParentElement as _, Render,
     SharedString, Styled, Task, Window, actions,
@@ -41,6 +42,19 @@ pub enum Event {
         server_name: LanguageServerName,
         status: SharedString,
     },
+}
+
+fn service_list_message(
+    locale: InterfaceLocale,
+    template: &str,
+    servers: &[LanguageServerName],
+) -> String {
+    let names = servers
+        .iter()
+        .map(|name| name.as_ref())
+        .collect::<Vec<&str>>()
+        .join(", ");
+    locale.text(template).replace("{services}", &names)
 }
 
 pub struct ActivityIndicator {
@@ -253,7 +267,13 @@ impl ActivityIndicator {
                     let buffer = create_buffer.await?;
                     buffer.update(cx, |buffer, cx| {
                         buffer.edit(
-                            [(0..0, format!("Language server {server_name}:\n\n{status}"))],
+                            [(
+                                0..0,
+                                format!(
+                                    "{} {server_name}:\n\n{status}",
+                                    translate(cx, "Language server")
+                                ),
+                            )],
                             None,
                             cx,
                         );
@@ -426,7 +446,11 @@ impl ActivityIndicator {
 
                 let additional_work_count = pending_work.count();
                 if additional_work_count > 0 {
-                    write!(&mut message, " + {} more", additional_work_count).unwrap();
+                    message.push(' ');
+                    message.push_str(
+                        &translate(cx, "+ {count} more")
+                            .replace("{count}", &additional_work_count.to_string()),
+                    );
                 }
 
                 return Some(Content {
@@ -448,7 +472,7 @@ impl ActivityIndicator {
         {
             return Some(Content {
                 icon: ActivityIcon::LoadingSpinner,
-                message: format!("Debug: {}", session.read(cx).adapter()),
+                message: format!("{}: {}", translate(cx, "Debug"), session.read(cx).adapter()),
                 tooltip_message: session.read(cx).label().map(|label| label.to_string()),
                 on_click: None,
             });
@@ -530,18 +554,10 @@ impl ActivityIndicator {
         if !downloading.is_empty() {
             return Some(Content {
                 icon: ActivityIcon::Icon(IconName::Download),
-                message: format!(
-                    "Downloading {}...",
-                    downloading.iter().map(|name| name.as_ref()).fold(
-                        String::new(),
-                        |mut acc, s| {
-                            if !acc.is_empty() {
-                                acc.push_str(", ");
-                            }
-                            acc.push_str(s);
-                            acc
-                        }
-                    )
+                message: service_list_message(
+                    InterfaceLocale::current(cx),
+                    "Downloading {services}...",
+                    &downloading,
                 ),
                 on_click: Some(Arc::new(move |this, window, cx| {
                     this.statuses
@@ -555,18 +571,10 @@ impl ActivityIndicator {
         if !checking_for_update.is_empty() {
             return Some(Content {
                 icon: ActivityIcon::Icon(IconName::Download),
-                message: format!(
-                    "Checking for updates to {}...",
-                    checking_for_update.iter().map(|name| name.as_ref()).fold(
-                        String::new(),
-                        |mut acc, s| {
-                            if !acc.is_empty() {
-                                acc.push_str(", ");
-                            }
-                            acc.push_str(s);
-                            acc
-                        }
-                    ),
+                message: service_list_message(
+                    InterfaceLocale::current(cx),
+                    "Checking for updates to {services}...",
+                    &checking_for_update,
                 ),
                 on_click: Some(Arc::new(move |this, window, cx| {
                     this.statuses
@@ -580,18 +588,10 @@ impl ActivityIndicator {
         if !failed.is_empty() {
             return Some(Content {
                 icon: ActivityIcon::Icon(IconName::Warning),
-                message: format!(
-                    "Failed to run {}. Click to show error.",
-                    failed
-                        .iter()
-                        .map(|name| name.as_ref())
-                        .fold(String::new(), |mut acc, s| {
-                            if !acc.is_empty() {
-                                acc.push_str(", ");
-                            }
-                            acc.push_str(s);
-                            acc
-                        }),
+                message: service_list_message(
+                    InterfaceLocale::current(cx),
+                    "Failed to run {services}. Click to show error.",
+                    &failed,
                 ),
                 on_click: Some(Arc::new(|this, window, cx| {
                     this.show_error_message(&ShowErrorMessage, window, cx)
@@ -604,7 +604,8 @@ impl ActivityIndicator {
         if let Some(failure) = self.project.read(cx).last_formatting_failure(cx) {
             return Some(Content {
                 icon: ActivityIcon::Icon(IconName::Warning),
-                message: format!("Formatting failed: {failure}. Click to see logs."),
+                message: translate(cx, "Formatting failed: {error}. Click to see logs.")
+                    .replace("{error}", failure),
                 on_click: Some(Arc::new(|indicator, window, cx| {
                     indicator.project.update(cx, |project, cx| {
                         project.reset_last_formatting_failure(cx);
@@ -619,8 +620,8 @@ impl ActivityIndicator {
         if let Some((server_name, health, message)) = health_messages.pop() {
             let health_str = match health {
                 ServerHealth::Ok => format!("({server_name}) "),
-                ServerHealth::Warning => format!("({server_name}) Warning: "),
-                ServerHealth::Error => format!("({server_name}) Error: "),
+                ServerHealth::Warning => format!("({server_name}) {}: ", translate(cx, "Warning")),
+                ServerHealth::Error => format!("({server_name}) {}: ", translate(cx, "Error")),
             };
             let single_line_message = message
                 .lines()
@@ -633,7 +634,9 @@ impl ActivityIndicator {
             let mut altered_message = single_line_message != message;
             let truncated_message = truncate_and_trailoff(
                 &single_line_message,
-                MAX_MESSAGE_LEN.saturating_sub(health_str.len()),
+                MAX_MESSAGE_LEN
+                    .saturating_sub(health_str.chars().count())
+                    .max(5),
             );
             altered_message |= truncated_message != single_line_message;
             let final_message = format!("{health_str}{truncated_message}");
@@ -669,15 +672,18 @@ impl ActivityIndicator {
         {
             let (message, icon) = match operation {
                 ExtensionOperation::Install => (
-                    format!("Installing {extension_id} extension…"),
+                    translate(cx, "Installing {extension} extension…")
+                        .replace("{extension}", extension_id.as_ref()),
                     ActivityIcon::LoadingSpinner,
                 ),
                 ExtensionOperation::Upgrade => (
-                    format!("Updating {extension_id} extension…"),
+                    translate(cx, "Updating {extension} extension…")
+                        .replace("{extension}", extension_id.as_ref()),
                     ActivityIcon::Icon(IconName::Download),
                 ),
                 ExtensionOperation::Remove => (
-                    format!("Removing {extension_id} extension…"),
+                    translate(cx, "Removing {extension} extension…")
+                        .replace("{extension}", extension_id.as_ref()),
                     ActivityIcon::LoadingSpinner,
                 ),
             };
@@ -718,8 +724,8 @@ impl ActivityIndicator {
         }
         Some(Content {
             icon: ActivityIcon::Icon(IconName::Info),
-            message: "Partial file index".to_string(),
-            tooltip_message: Some("Directories outside of git repositories and deeper than the `file_scan_depth` setting will be indexed on demand.".to_string()),
+            message: translate(cx, "Partial file index").to_string(),
+            tooltip_message: Some(translate(cx, "Directories outside of git repositories and deeper than the `file_scan_depth` setting will be indexed on demand.").to_string()),
             on_click: Some(Arc::new(|this, _, cx| {
                 this.deferred_scan_message = DeferredScanMessage::Dismissed;
                 cx.notify();
@@ -744,7 +750,7 @@ impl Render for ActivityIndicator {
         };
 
         let activity_indicator = cx.entity().downgrade();
-        let truncate_content = content.message.len() > MAX_MESSAGE_LEN;
+        let truncate_content = content.message.chars().count() > MAX_MESSAGE_LEN;
         let has_click_handler = content.on_click.is_some();
 
         result.child(
@@ -800,7 +806,10 @@ impl Render for ActivityIndicator {
                                     has_cancellable_work = true;
                                     let language_server_id = work.language_server_id;
                                     let token = work.progress_token.clone();
-                                    let title = SharedString::from(format!("Cancel {title}"));
+                                    let title = SharedString::from(format!(
+                                        "{} {title}",
+                                        translate(cx, "Cancel")
+                                    ));
                                     menu = menu.custom_entry(
                                         move |_, _| {
                                             h_flex()
@@ -864,5 +873,34 @@ impl StatusItemView for ActivityIndicator {
     fn hide_setting(&self, _: &App) -> Option<workspace::HideStatusItem> {
         // Activity indicator auto-hides when there's no work to display.
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn localized_download_keeps_external_service_names() {
+        let names = [
+            LanguageServerName::new_static("Debug"),
+            LanguageServerName::new_static("jdtls"),
+        ];
+        assert_eq!(
+            service_list_message(
+                InterfaceLocale::English,
+                "Downloading {services}...",
+                &names
+            ),
+            "Downloading Debug, jdtls..."
+        );
+        assert_eq!(
+            service_list_message(
+                InterfaceLocale::SimplifiedChinese,
+                "Downloading {services}...",
+                &names
+            ),
+            "正在下载 Debug, jdtls…"
+        );
     }
 }

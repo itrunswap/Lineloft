@@ -746,8 +746,8 @@ impl PickerDelegate for Delegate {
         "text finder"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Search all files…".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        gpui::i18n::translate(cx, "Search all files…").into()
     }
 
     fn searchbar_trailer(
@@ -779,7 +779,9 @@ impl PickerDelegate for Delegate {
             )
             .icon_size(IconSize::Small)
             .toggle_state(active.contains(options))
-            .tooltip(move |_window, cx| Tooltip::for_action_in(label, action, &focus_handle, cx))
+            .tooltip(move |_window, cx| {
+                Tooltip::for_action_in(gpui::i18n::translate(cx, label), action, &focus_handle, cx)
+            })
             .on_click(move |_, window, cx| {
                 picker.update(cx, |picker, cx| {
                     toggle_search_option(picker, options, window, cx);
@@ -808,34 +810,40 @@ impl PickerDelegate for Delegate {
     ) -> Vec<picker::PickerAction> {
         use gpui::Action as _;
         let mut actions = vec![
-            picker::PickerAction::header("Split…"),
+            picker::PickerAction::header(gpui::i18n::translate(cx, "Split…")),
             picker::PickerAction::button(
-                "Left",
+                gpui::i18n::translate(cx, "Left"),
                 workspace::pane::SplitLeft::default().boxed_clone(),
             ),
             picker::PickerAction::button(
-                "Right",
+                gpui::i18n::translate(cx, "Right"),
                 workspace::pane::SplitRight::default().boxed_clone(),
             ),
-            picker::PickerAction::button("Up", workspace::pane::SplitUp::default().boxed_clone()),
             picker::PickerAction::button(
-                "Down",
+                gpui::i18n::translate(cx, "Up"),
+                workspace::pane::SplitUp::default().boxed_clone(),
+            ),
+            picker::PickerAction::button(
+                gpui::i18n::translate(cx, "Down"),
                 workspace::pane::SplitDown::default().boxed_clone(),
             ),
             picker::PickerAction::separator(),
             picker::PickerAction::button(
                 if self.selected_matches.len() > 1 {
-                    "Open Multiple"
+                    gpui::i18n::translate(cx, "Open Multiple")
                 } else {
-                    "Open File"
+                    gpui::i18n::translate(cx, "Open File")
                 },
                 menu::Confirm.boxed_clone(),
             ),
-            picker::PickerAction::button("Open as Tab", super::ToProjectSearch.boxed_clone()),
+            picker::PickerAction::button(
+                gpui::i18n::translate(cx, "Open as Tab"),
+                super::ToProjectSearch.boxed_clone(),
+            ),
         ];
         if settings::ActiveWorkbenchUi::is_fleet(cx) && !self.is_panel {
             actions.push(picker::PickerAction::button(
-                "Open as Search Tool",
+                gpui::i18n::translate(cx, "Open as Search Tool"),
                 super::ToSearchTool.boxed_clone(),
             ));
         }

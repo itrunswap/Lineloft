@@ -1957,8 +1957,8 @@ impl PickerDelegate for FileFinderDelegate {
         "file finder"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Search project files...".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        gpui::i18n::translate(cx, "Search project files...").into()
     }
 
     fn searchbar_trailer(

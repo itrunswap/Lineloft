@@ -1,5 +1,6 @@
 use anyhow::Context as _;
 use editor::items::open_resolved_target;
+use gpui::i18n::translate;
 use gpui::{
     App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription, Task,
     WeakEntity, actions, uniform_list,
@@ -73,8 +74,8 @@ impl Focusable for TestResultsView {
 impl Item for TestResultsView {
     type Event = ();
     fn to_item_events(_: &(), _: &mut dyn FnMut(workspace::item::ItemEvent)) {}
-    fn tab_content_text(&self, _: usize, _: &App) -> SharedString {
-        "Test Results".into()
+    fn tab_content_text(&self, _: usize, cx: &App) -> SharedString {
+        translate(cx, "Test Results").into()
     }
     fn telemetry_event_text(&self) -> Option<&'static str> {
         None
@@ -221,8 +222,8 @@ impl Render for TestResultsView {
         let reports = self.project.read(cx).test_reports();
         let Some(report) = reports.get(self.selected_run).cloned() else {
             return v_flex().size_full().p_4().gap_2().track_focus(&self.focus_handle)
-                .child(Label::new("No structured test results yet"))
-                .child(Label::new("Run a discovered Go, Maven or Gradle test task, or configure test_report in tasks.json. Other tasks keep their terminal output.").color(Color::Muted))
+                .child(Label::new(translate(cx, "No structured test results yet")))
+                .child(Label::new(translate(cx, "Run a discovered Go, Maven or Gradle test task, or configure test_report in tasks.json. Other tasks keep their terminal output.")).color(Color::Muted))
                 .into_any_element();
         };
         let runs = reports
@@ -231,7 +232,11 @@ impl Render for TestResultsView {
             .map(|(index, report)| {
                 Button::new(
                     ("test-run", index),
-                    format!("{} · {}", report.outcome.label(), report.label),
+                    format!(
+                        "{} · {}",
+                        translate(cx, report.outcome.label()),
+                        report.label
+                    ),
                 )
                 .style(if index == self.selected_run {
                     ButtonStyle::Filled
@@ -287,7 +292,8 @@ impl Render for TestResultsView {
                                 cx.notify();
                             }))
                             .child(
-                                Label::new(case.outcome.label()).color(outcome_color(case.outcome)),
+                                Label::new(translate(cx, case.outcome.label()))
+                                    .color(outcome_color(case.outcome)),
                             )
                             .child(Label::new(format!("{} / {}", case.suite, case.name)).truncate())
                             .when_some(case.duration_ms, |row, duration| {
@@ -322,8 +328,11 @@ impl Render for TestResultsView {
                     .gap_2()
                     .child(
                         Label::new(format!(
-                            "{} — {passed} passed, {failed} failed, {skipped} skipped",
-                            report.outcome.label()
+                            "{} — {passed} {}, {failed} {}, {skipped} {}",
+                            translate(cx, report.outcome.label()),
+                            translate(cx, "passed"),
+                            translate(cx, "failed"),
+                            translate(cx, "skipped")
                         ))
                         .color(outcome_color(report.outcome)),
                     )
@@ -349,7 +358,11 @@ impl Render for TestResultsView {
                                 .child(Label::new(case.name))
                                 .when_some(file, |view, file| {
                                     view.child(
-                                        Button::new("open-test-source", "Open source").on_click(
+                                        Button::new(
+                                            "open-test-source",
+                                            translate(cx, "Open source"),
+                                        )
+                                        .on_click(
                                             cx.listener(move |this, _, window, cx| {
                                                 open_test_source(
                                                     &this.workspace,
@@ -369,7 +382,7 @@ impl Render for TestResultsView {
                                     )
                                 })
                                 .child(Label::new(if case.message.is_empty() {
-                                    "No additional test output".to_owned()
+                                    translate(cx, "No additional test output").to_owned()
                                 } else {
                                     case.message
                                 })),

@@ -294,11 +294,11 @@ impl Item for SubView {
     /// This is used to serialize debugger pane layouts
     /// A SharedString gets converted to a enum and back during serialization/deserialization.
     fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        self.kind.to_shared_string()
+        self.kind.label().into()
     }
 
-    fn tab_tooltip_text(&self, _: &App) -> Option<SharedString> {
-        Some(self.kind.tab_tooltip())
+    fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString> {
+        Some(gpui::i18n::translate(cx, self.kind.tab_tooltip()).into())
     }
 
     fn tab_content(
@@ -307,7 +307,7 @@ impl Item for SubView {
         _: &Window,
         cx: &App,
     ) -> AnyElement {
-        let label = Label::new(self.kind.to_shared_string())
+        let label = Label::new(gpui::i18n::translate(cx, self.kind.label()))
             .size(ui::LabelSize::Small)
             .color(params.text_color(cx))
             .line_height_style(ui::LineHeightStyle::UiLabel);
@@ -408,10 +408,7 @@ impl Item for SubView {
 impl Render for SubView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
-            .id(format!(
-                "subview-container-{}",
-                self.kind.to_shared_string()
-            ))
+            .id(format!("subview-container-{}", self.kind.label()))
             .size_full()
             .border_1()
             .when(self.item_focus_handle.contains_focused(window, cx), |el| {
@@ -516,7 +513,13 @@ fn render_debugger_tab(
                         ix,
                     },
                     |tab, _, _, cx| {
-                        let label = tab.item.tab_content_text(0, cx);
+                        let label = tab
+                            .item
+                            .downcast::<SubView>()
+                            .map(|view| {
+                                gpui::i18n::translate(cx, view.read(cx).kind.label()).into()
+                            })
+                            .unwrap_or_else(|| tab.item.tab_content_text(0, cx));
                         cx.new(|_| DraggedTabPreview { label })
                     },
                 ),
@@ -626,7 +629,7 @@ fn render_debugger_tab_bar(
                         move |_window, cx| {
                             let zoomed_text = if zoomed { "Minimize" } else { "Expand" };
                             Tooltip::for_action_in(
-                                zoomed_text,
+                                gpui::i18n::translate(cx, zoomed_text),
                                 &ToggleExpandItem,
                                 &focus_handle,
                                 cx,

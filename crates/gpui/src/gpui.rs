@@ -21,6 +21,7 @@ pub extern crate subsecond;
 extern crate self as gpui;
 
 pub mod colors;
+pub mod i18n;
 pub mod prelude;
 pub mod profiler;
 

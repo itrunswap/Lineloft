@@ -1,3 +1,4 @@
+use gpui::i18n::translate;
 use gpui::{
     App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
     actions,
@@ -42,8 +43,8 @@ impl Focusable for ServiceResourcesView {
 impl Item for ServiceResourcesView {
     type Event = ();
     fn to_item_events(_: &(), _: &mut dyn FnMut(workspace::item::ItemEvent)) {}
-    fn tab_content_text(&self, _: usize, _: &App) -> SharedString {
-        "Service Resources".into()
+    fn tab_content_text(&self, _: usize, cx: &App) -> SharedString {
+        translate(cx, "Service Resources").into()
     }
     fn telemetry_event_text(&self) -> Option<&'static str> {
         None
@@ -58,7 +59,7 @@ impl Render for ServiceResourcesView {
         let resident_bytes = store.language_services_resident_bytes();
         let total = resident_bytes
             .map(|bytes| format!("{:.1} MiB", bytes as f64 / 1_048_576.))
-            .unwrap_or_else(|| "Unavailable".into());
+            .unwrap_or_else(|| translate(cx, "Unavailable").into());
         let budget = ProjectSettings::get_global(cx)
             .global_lsp_settings
             .memory_budget_mb;
@@ -81,7 +82,11 @@ impl Render for ServiceResourcesView {
                     .child(
                         Button::new(
                             ("service-group", index),
-                            if enabled { "Disable" } else { "Enable" },
+                            if enabled {
+                                translate(cx, "Disable")
+                            } else {
+                                translate(cx, "Enable")
+                            },
                         )
                         .width(px(80.))
                         .disabled(remote)
@@ -96,9 +101,9 @@ impl Render for ServiceResourcesView {
                         Button::new(
                             ("service-group-pin", index),
                             if pinned {
-                                "Allow idle sleep"
+                                translate(cx, "Allow idle sleep")
                             } else {
-                                "Keep running"
+                                translate(cx, "Keep running")
                             },
                         )
                         .width(px(136.))
@@ -119,22 +124,22 @@ impl Render for ServiceResourcesView {
             })
             .collect::<Vec<_>>();
         v_flex().id("service-resources").size_full().overflow_y_scroll().p_4().gap_3().track_focus(&self.focus_handle)
-            .child(Label::new(format!("Language services: {total} · budget {budget} MiB")))
-            .when(budget > 0 && resident_bytes.is_some_and(|bytes| bytes > budget.saturating_mul(1_048_576)), |view| view.child(Label::new("Memory budget exceeded. With idle sleep enabled, unused services can sleep after 30 seconds.").color(Color::Warning)))
-            .child(Label::new("Resident memory includes each service's descendants and may include shared pages. This budget is advisory and does not include editor, terminal or debuggee memory.").color(Color::Muted))
-            .child(Label::new("Group switches and Keep running apply to this workspace session. Use Settings for the persistent automatic-start and idle-timeout policy.").color(Color::Muted))
-            .when(remote, |view| view.child(Label::new("Remote process accounting is unavailable on this client.").color(Color::Warning)))
+            .child(Label::new(format!("{}: {total} · {} {budget} MiB", translate(cx, "Language services"), translate(cx, "budget"))))
+            .when(budget > 0 && resident_bytes.is_some_and(|bytes| bytes > budget.saturating_mul(1_048_576)), |view| view.child(Label::new(translate(cx, "Memory budget exceeded. With idle sleep enabled, unused services can sleep after 30 seconds.")).color(Color::Warning)))
+            .child(Label::new(translate(cx, "Resident memory includes each service's descendants and may include shared pages. This budget is advisory and does not include editor, terminal or debuggee memory.")).color(Color::Muted))
+            .child(Label::new(translate(cx, "Group switches and Keep running apply to this workspace session. Use Settings for the persistent automatic-start and idle-timeout policy.")).color(Color::Muted))
+            .when(remote, |view| view.child(Label::new(translate(cx, "Remote process accounting is unavailable on this client.")).color(Color::Warning)))
             .children(groups)
-            .child(Label::new("Gradle imports are disabled in the managed Java defaults. Enable them explicitly in Java settings; externally shared daemons are not owned or stopped by this page.").color(Color::Muted))
-            .when(snapshots.is_empty() && !remote, |view| view.child(Label::new("No language service is running. Open a supported file in a trusted project to start its enabled service group.").color(Color::Muted)))
+            .child(Label::new(translate(cx, "Gradle imports are disabled in the managed Java defaults. Enable them explicitly in Java settings; externally shared daemons are not owned or stopped by this page.")).color(Color::Muted))
+            .when(snapshots.is_empty() && !remote, |view| view.child(Label::new(translate(cx, "No language service is running. Open a supported file in a trusted project to start its enabled service group.")).color(Color::Muted)))
             .children(snapshots.into_iter().map(|snapshot| {
-                let memory = snapshot.resources.as_ref().map(|sample| format!("{:.1} MiB · {} processes · PID {} · started {}", sample.resident_bytes as f64 / 1_048_576., sample.processes.len(), sample.root.pid, sample.root.started_at)).unwrap_or_else(|| "Process memory unavailable".into());
+                let memory = snapshot.resources.as_ref().map(|sample| format!("{:.1} MiB · {} {} · PID {} · {} {}", sample.resident_bytes as f64 / 1_048_576., sample.processes.len(), translate(cx, "processes"), sample.root.pid, translate(cx, "started"), sample.root.started_at)).unwrap_or_else(|| translate(cx, "Process memory unavailable").into());
                 v_flex().p_3().gap_1().rounded_md().bg(cx.theme().colors().element_background)
-                    .child(Label::new(format!("{} · {} · worktree {}", snapshot.key.name, snapshot.state, snapshot.key.worktree_id.to_proto())))
+                    .child(Label::new(format!("{} · {} · {} {}", snapshot.key.name, translate(cx, snapshot.state), translate(cx, "worktree"), snapshot.key.worktree_id.to_proto())))
                     .child(Label::new(snapshot.reason).color(Color::Muted))
-                    .child(Label::new(snapshot.advertised_capabilities.map(|capabilities| format!("Server-advertised capabilities: {}", if capabilities.is_empty() { "None of the listed operations".into() } else { capabilities.join(", ") })).unwrap_or_else(|| "Capabilities unavailable until initialization completes".into())).color(Color::Muted))
+                    .child(Label::new(snapshot.advertised_capabilities.map(|capabilities| format!("{}: {}", translate(cx, "Server-advertised capabilities"), if capabilities.is_empty() { translate(cx, "None of the listed operations").into() } else { capabilities.into_iter().map(|name| translate(cx, name)).collect::<Vec<_>>().join(", ") })).unwrap_or_else(|| translate(cx, "Capabilities unavailable until initialization completes").into())).color(Color::Muted))
                     .child(Label::new(memory))
-                    .when_some(snapshot.resources, |view, sample| view.child(Label::new(format!("Owned process identities: {}", sample.processes.iter().map(|process| format!("{}@{}", process.pid, process.started_at)).collect::<Vec<_>>().join(", "))).color(Color::Muted)))
+                    .when_some(snapshot.resources, |view, sample| view.child(Label::new(format!("{}: {}", translate(cx, "Owned process identities"), sample.processes.iter().map(|process| format!("{}@{}", process.pid, process.started_at)).collect::<Vec<_>>().join(", "))).color(Color::Muted)))
             }))
     }
 }

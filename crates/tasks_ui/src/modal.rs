@@ -3,6 +3,7 @@ use std::sync::Arc;
 use crate::TaskContexts;
 use editor::Editor;
 use fuzzy::{StringMatch, StringMatchCandidate};
+use gpui::i18n::translate;
 use gpui::{
     Action, AnyElement, App, AppContext as _, Context, DismissEvent, Entity, EventEmitter,
     Focusable, InteractiveElement, ParentElement, Render, Styled, Subscription, Task, WeakEntity,
@@ -263,8 +264,8 @@ impl PickerDelegate for TasksModalDelegate {
         self.selected_index = ix;
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _: &mut App) -> Arc<str> {
-        self.placeholder_text.clone()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        translate(cx, &self.placeholder_text).into()
     }
 
     fn update_matches(
@@ -575,7 +576,9 @@ impl PickerDelegate for TasksModalDelegate {
                                         .checked_sub(1);
                                     picker.refresh(window, cx);
                                 }))
-                                .tooltip(|_, cx| Tooltip::simple("Delete from Recent Tasks", cx)),
+                                .tooltip(|_, cx| {
+                                    Tooltip::simple(translate(cx, "Delete from Recent Tasks"), cx)
+                                }),
                         );
                         item.end_slot_on_hover(delete_button)
                     } else {
@@ -667,21 +670,21 @@ impl PickerDelegate for TasksModalDelegate {
                 .border_t_1()
                 .border_color(cx.theme().colors().border_variant)
                 .child(
-                    Button::new("task-test-results", "Test Results").on_click(cx.listener(
-                        |_, _, window, cx| {
+                    Button::new("task-test-results", translate(cx, "Test Results")).on_click(
+                        cx.listener(|_, _, window, cx| {
                             cx.emit(DismissEvent);
                             window.defer(cx, |window, cx| {
                                 window.dispatch_action(crate::ShowTestResults.boxed_clone(), cx);
                             });
-                        },
-                    )),
+                        }),
+                    ),
                 )
                 .child(
                     left_button
                         .map(|(label, action)| {
                             let keybind = KeyBinding::for_action(&*action, cx);
 
-                            Button::new("edit-current-task", label)
+                            Button::new("edit-current-task", translate(cx, label))
                                 .key_binding(keybind)
                                 .on_click(move |_, window, cx| {
                                     window.dispatch_action(action.boxed_clone(), cx);
@@ -704,7 +707,7 @@ impl PickerDelegate for TasksModalDelegate {
                                 "Spawn Oneshot"
                             };
 
-                            Button::new("spawn-onehshot", spawn_oneshot_label)
+                            Button::new("spawn-onehshot", translate(cx, spawn_oneshot_label))
                                 .key_binding(KeyBinding::for_action(&*action, cx))
                                 .on_click(move |_, window, cx| {
                                     window.dispatch_action(action.boxed_clone(), cx)
@@ -717,7 +720,7 @@ impl PickerDelegate for TasksModalDelegate {
                             } else {
                                 "Spawn Without History"
                             };
-                            Button::new("spawn", label)
+                            Button::new("spawn", translate(cx, label))
                                 .key_binding(KeyBinding::for_action(&menu::SecondaryConfirm, cx))
                                 .on_click(move |_, window, cx| {
                                     window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx)
@@ -728,7 +731,7 @@ impl PickerDelegate for TasksModalDelegate {
                             let run_entry_label =
                                 if is_recent_selected { "Rerun" } else { "Spawn" };
 
-                            Button::new("spawn", run_entry_label)
+                            Button::new("spawn", translate(cx, run_entry_label))
                                 .key_binding(KeyBinding::for_action(&menu::Confirm, cx))
                                 .on_click(|_, window, cx| {
                                     window.dispatch_action(menu::Confirm.boxed_clone(), cx);

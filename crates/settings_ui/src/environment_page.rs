@@ -1,3 +1,4 @@
+use gpui::i18n::{chinese, translate};
 use gpui::{ReadGlobal, ScrollHandle, Task, prelude::*};
 use project::{
     WorktreeId,
@@ -247,9 +248,9 @@ fn render_projects(
         )),
     };
     let mut content = v_flex().id("project-environment-overview").size_full().overflow_y_scroll().track_scroll(scroll).p_6().gap_3()
-        .child(Label::new("Project environments"))
-        .child(Label::new("Project settings apply to the entire project. Detected modules inherit these defaults. Existing settings in subfolders remain effective and can be reviewed beside each tool.").size(LabelSize::Small).color(Color::Muted))
-        .child(Button::new("refresh-project-environments","Refresh Projects").on_click(cx.listener(|this,_,window,cx| {
+        .child(Label::new(translate(cx, "Project environments")))
+        .child(Label::new(translate(cx, "Project settings apply to the entire project. Detected modules inherit these defaults. Existing settings in subfolders remain effective and can be reviewed beside each tool.")).size(LabelSize::Small).color(Color::Muted))
+        .child(Button::new("refresh-project-environments",translate(cx, "Refresh Projects")).on_click(cx.listener(|this,_,window,cx| {
             this.fetch_files(window,cx);
             cx.notify();
         })));
@@ -261,12 +262,15 @@ fn render_projects(
             .child(
                 Button::new(
                     "validate-project-environment",
-                    "Inspect Tools & Validate Paths",
+                    translate(cx, "Inspect Tools & Validate Paths"),
                 )
                 .style(ButtonStyle::Outlined)
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.environment_check =
-                        Some((file.clone(), settings.clone(), vec!["Checking…".into()]));
+                    this.environment_check = Some((
+                        file.clone(),
+                        settings.clone(),
+                        vec![translate(cx, "Checking…").into()],
+                    ));
                     let environment = environment.clone();
                     let file = file.clone();
                     let settings = settings.clone();
@@ -319,7 +323,7 @@ fn render_projects(
         {
             let file = SettingsUiFile::Project((detected.worktree_id, detected.path.clone()));
             let name = settings_window
-                .display_name(&file)
+                .display_name(&file, cx)
                 .unwrap_or_else(|| detected.path.as_unix_str().to_owned());
             let kinds = detected
                 .kinds
@@ -328,16 +332,20 @@ fn render_projects(
                 .collect::<Vec<_>>()
                 .join(" · ");
             let kind_label = if module_index == 0 {
-                format!("{kinds} · {} modules", group.modules.len())
+                if chinese(cx) {
+                    format!("{kinds} · {} 个模块", group.modules.len())
+                } else {
+                    format!("{kinds} · {} modules", group.modules.len())
+                }
             } else {
                 let overrides = settings::SettingsStore::global(cx)
                     .get_content_for_file(file.to_settings())
                     .and_then(|content| content.project.project_environment.as_ref())
                     .is_some();
                 if overrides {
-                    "Module · Custom settings".to_owned()
+                    translate(cx, "Module · Custom settings").to_owned()
                 } else {
-                    "Module · Inherits project settings".to_owned()
+                    translate(cx, "Module · Inherits project settings").to_owned()
                 }
             };
             content = content.child(
@@ -365,11 +373,11 @@ fn render_projects(
         }));
     }
     if count == 0 {
-        content = content.child(Label::new(if settings_window.development_projects.task.is_some() {
+        content = content.child(Label::new(translate(cx, if settings_window.development_projects.task.is_some() {
             "Inspecting project manifests…"
         } else {
             "No supported project manifests found yet. Open a folder or wait for its file scan to finish."
-        }).color(Color::Muted));
+        })).color(Color::Muted));
     }
     content.into_any_element()
 }

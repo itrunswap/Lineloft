@@ -43,6 +43,10 @@ impl Tooltip {
         .into()
     }
 
+    pub fn localized(title: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView {
+        move |_, cx| Self::simple(gpui::i18n::translate(cx, title), cx)
+    }
+
     pub fn text(title: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView {
         let title = title.into();
         move |_, cx| {

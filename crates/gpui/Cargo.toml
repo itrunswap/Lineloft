@@ -195,6 +195,7 @@ wasm-bindgen.workspace = true
 web-sys.workspace = true
 
 [build-dependencies]
+serde_json.workspace = true
 embed-resource = { version = "3.0", optional = true }
 
 [package.metadata.cargo-shear]

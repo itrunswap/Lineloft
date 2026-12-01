@@ -10,6 +10,7 @@ use language::language_settings::{EditPredictionProvider, all_language_settings}
 use client::proto;
 use collections::HashSet;
 use editor::{Editor, EditorEvent};
+use gpui::i18n::{InterfaceLocale, translate};
 use gpui::{Action as _, Anchor, App, Entity, Subscription, Task, TaskExt, WeakEntity, actions};
 use language::{BinaryStatus, BufferId, ServerHealth};
 use lsp::{LanguageServerId, LanguageServerName, LanguageServerSelector};
@@ -148,6 +149,73 @@ fn service_name(name: &LanguageServerName) -> &str {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ServiceStatus {
+    Checking,
+    Downloading,
+    Starting,
+    Stopping,
+    Stopped,
+    Error,
+    Warning,
+    Working,
+    Running,
+}
+
+impl ServiceStatus {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Checking => "Checking for Update…",
+            Self::Downloading => "Downloading…",
+            Self::Starting => "Starting…",
+            Self::Stopping => "Stopping…",
+            Self::Stopped => "Stopped",
+            Self::Error => "Error",
+            Self::Warning => "Warning",
+            Self::Working => "Working…",
+            Self::Running => "Running",
+        }
+    }
+    fn detail<'a>(
+        self,
+        locale: InterfaceLocale,
+        supports_definition: bool,
+        progress: Option<&'a str>,
+        message: Option<&'a str>,
+    ) -> &'a str {
+        let localized = locale.text(self.label());
+        match self {
+            Self::Running if supports_definition => locale.text("Go to Definition available"),
+            Self::Working => progress.unwrap_or(localized),
+            Self::Warning | Self::Error => message.unwrap_or(localized),
+            _ => localized,
+        }
+    }
+}
+
+fn maven_status_label(
+    status: &MavenSyncStatus,
+    has_error: bool,
+    paused: bool,
+    locale: InterfaceLocale,
+) -> &'static str {
+    let english = if has_error {
+        "Needs attention"
+    } else if paused {
+        "Java service paused"
+    } else {
+        match status {
+            MavenSyncStatus::Detected => "Detected",
+            MavenSyncStatus::NeedsSync => "Changes pending",
+            MavenSyncStatus::Syncing => "Synchronizing…",
+            MavenSyncStatus::Requested => "Sync requested",
+            MavenSyncStatus::ModelReported => "Model available",
+            MavenSyncStatus::Failed(_) => "Needs attention",
+        }
+    };
+    locale.text(english)
+}
+
 fn status_summary(detail: &str) -> String {
     let mut chars = detail
         .lines()
@@ -162,12 +230,15 @@ fn status_summary(detail: &str) -> String {
     text
 }
 
-fn bulk_service_action(restart: bool, store: WeakEntity<LspStore>) -> ContextMenuEntry {
-    ContextMenuEntry::new(if restart {
-        "Restart All Services"
-    } else {
-        "Pause All Services"
-    })
+fn bulk_service_action(restart: bool, store: WeakEntity<LspStore>, cx: &App) -> ContextMenuEntry {
+    ContextMenuEntry::new(translate(
+        cx,
+        if restart {
+            "Restart All Services"
+        } else {
+            "Pause All Services"
+        },
+    ))
     .handler(move |_, cx| {
         store
             .update(cx, |store, cx| {
@@ -233,20 +304,12 @@ impl LanguageServerState {
                     MavenSyncStatus::Failed(error) => Some(error.clone()),
                     _ => store.read(cx).maven_model_problem(root),
                 };
-                let detail = if error.is_some() {
-                    "Needs attention"
-                } else if paused && available {
-                    "Java service paused"
-                } else {
-                    match status {
-                        MavenSyncStatus::Detected => "Detected",
-                        MavenSyncStatus::NeedsSync => "Changes pending",
-                        MavenSyncStatus::Syncing => "Synchronizing…",
-                        MavenSyncStatus::Requested => "Sync requested",
-                        MavenSyncStatus::ModelReported => "Model available",
-                        MavenSyncStatus::Failed(_) => "Needs attention",
-                    }
-                };
+                let detail = maven_status_label(
+                    status,
+                    error.is_some(),
+                    paused && available,
+                    InterfaceLocale::current(cx),
+                );
                 let label = format!("Maven · {name} · {detail}");
                 let can_sync = available && !paused && *status != MavenSyncStatus::Syncing;
                 let sync_store = store.downgrade();
@@ -261,28 +324,33 @@ impl LanguageServerState {
                         label,
                         IconName::Warning,
                         Color::Warning,
-                        move |menu, _, _| {
+                        move |menu, _, cx| {
                             menu.label(error.clone())
                                 .item(
-                                    ContextMenuEntry::new("Retry Maven Sync")
+                                    ContextMenuEntry::new(translate(cx, "Retry Maven Sync"))
                                         .icon(IconName::RotateCw)
                                         .disabled(!can_sync)
                                         .handler(sync.clone()),
                                 )
-                                .entry("Maven Settings…", None, move |window, cx| {
-                                    window.dispatch_action(
-                                        zed_actions::OpenSettingsAt {
-                                            path: "project_environment.maven_settings".to_owned(),
-                                            target: Some(
-                                                zed_actions::OpenSettingsAtTarget::Project {
-                                                    worktree_id: id.to_usize(),
-                                                },
-                                            ),
-                                        }
-                                        .boxed_clone(),
-                                        cx,
-                                    )
-                                })
+                                .entry(
+                                    translate(cx, "Maven Settings…"),
+                                    None,
+                                    move |window, cx| {
+                                        window.dispatch_action(
+                                            zed_actions::OpenSettingsAt {
+                                                path: "project_environment.maven_settings"
+                                                    .to_owned(),
+                                                target: Some(
+                                                    zed_actions::OpenSettingsAtTarget::Project {
+                                                        worktree_id: id.to_usize(),
+                                                    },
+                                                ),
+                                            }
+                                            .boxed_clone(),
+                                            cx,
+                                        )
+                                    },
+                                )
                         },
                     );
                 } else if can_sync {
@@ -291,7 +359,7 @@ impl LanguageServerState {
                         None,
                         sync.clone(),
                         IconName::RotateCw,
-                        "Sync Maven Project".into(),
+                        translate(cx, "Sync Maven Project").into(),
                         sync,
                     );
                 } else {
@@ -301,7 +369,9 @@ impl LanguageServerState {
             menu
         };
         if several_builds {
-            menu.submenu("Maven Projects…", move |menu, _, cx| entries(menu, cx))
+            menu.submenu(translate(cx, "Maven Projects…"), move |menu, _, cx| {
+                entries(menu, cx)
+            })
         } else {
             entries(menu, cx)
         }
@@ -326,7 +396,7 @@ impl LanguageServerState {
 
         if is_restricted {
             menu = menu.custom_entry(
-                move |_window, _cx| {
+                move |_window, cx| {
                     v_flex()
                         .child(
                             h_flex()
@@ -337,14 +407,17 @@ impl LanguageServerState {
                                         .size(IconSize::XSmall),
                                 )
                                 .child(
-                                    Label::new("Project is in Restricted Mode")
+                                    Label::new(translate(cx, "Project is in Restricted Mode"))
                                         .size(LabelSize::Small),
                                 ),
                         )
                         .child(
-                            Label::new("Language Servers can't run until you trust this project.")
-                                .size(LabelSize::Small)
-                                .color(Color::Muted),
+                            Label::new(translate(
+                                cx,
+                                "Language Servers can't run until you trust this project.",
+                            ))
+                            .size(LabelSize::Small)
+                            .color(Color::Muted),
                         )
                         .into_any_element()
                 },
@@ -417,7 +490,7 @@ impl LanguageServerState {
                         });
                 override_root = (!read_only && local_override).then_some(id);
                 menu = menu.toggleable_entry_disabled_when(
-                    "Smart Mode for This Project",
+                    translate(cx, "Smart Mode for This Project"),
                     enabled,
                     read_only || restricted && !enabled,
                     IconPosition::End,
@@ -435,7 +508,7 @@ impl LanguageServerState {
                 );
                 menu = self.maven_menu(menu, &tree, enabled && !restricted, cx);
             } else {
-                menu = menu.header("Smart Mode");
+                menu = menu.header(translate(cx, "Smart Mode"));
             }
             // Binary downloads and failures may arrive before a server has an ID.
             let mut pending: Vec<_> = self
@@ -452,13 +525,16 @@ impl LanguageServerState {
                 .collect();
             pending.sort_by(|a, b| a.0.0.cmp(&b.0.0));
             if registered.is_empty() && pending.is_empty() {
-                menu = menu.label(if is_restricted {
-                    "Waiting for project trust"
-                } else if enabled {
-                    "Open a source file to start language services"
-                } else {
-                    "Smart Mode is off for this project"
-                });
+                menu = menu.label(translate(
+                    cx,
+                    if is_restricted {
+                        "Waiting for project trust"
+                    } else if enabled {
+                        "Open a source file to start language services"
+                    } else {
+                        "Smart Mode is off for this project"
+                    },
+                ));
             }
             for (name, binary) in pending {
                 let detail = match &binary.status {
@@ -470,7 +546,7 @@ impl LanguageServerState {
                         let failure = status_summary(error);
                         let workspace = self.workspace.clone();
                         menu = menu.submenu_with_colored_icon(
-                            format!("{} · Setup failed", service_name(name)),
+                            format!("{} · {}", service_name(name), translate(cx, "Setup failed")),
                             IconName::Circle,
                             Color::Error,
                             move |menu, _, cx| {
@@ -509,25 +585,34 @@ impl LanguageServerState {
                                                 .is_some()
                                         })
                                     {
-                                        return menu
-                                            .label("Use the Maven project’s sync button to retry");
+                                        return menu.label(translate(
+                                            cx,
+                                            "Use the Maven project’s sync button to retry",
+                                        ));
                                     }
-                                    return menu.label("Open a supported file to retry");
+                                    return menu
+                                        .label(translate(cx, "Open a supported file to retry"));
                                 }
                                 let store = project.lsp_store();
                                 let server = server.clone();
                                 menu.when(!is_restricted && enabled, |menu| {
-                                    menu.entry("Retry Service Setup", None, move |_, cx| {
-                                        store.update(cx, |store, cx| {
-                                            store.restart_language_servers_for_buffers(
-                                                buffers.clone(),
-                                                HashSet::from_iter([LanguageServerSelector::Name(
-                                                    server.clone(),
-                                                )]),
-                                                cx,
-                                            )
-                                        });
-                                    })
+                                    menu.entry(
+                                        translate(cx, "Retry Service Setup"),
+                                        None,
+                                        move |_, cx| {
+                                            store.update(cx, |store, cx| {
+                                                store.restart_language_servers_for_buffers(
+                                                    buffers.clone(),
+                                                    HashSet::from_iter([
+                                                        LanguageServerSelector::Name(
+                                                            server.clone(),
+                                                        ),
+                                                    ]),
+                                                    cx,
+                                                )
+                                            });
+                                        },
+                                    )
                                 })
                             },
                         );
@@ -535,14 +620,18 @@ impl LanguageServerState {
                     }
                     _ => continue,
                 };
-                menu = menu.label(format!("{} · {detail}", service_name(name)));
+                menu = menu.label(format!(
+                    "{} · {}",
+                    service_name(name),
+                    translate(cx, detail)
+                ));
             }
             settings_target =
                 root_id.map(|worktree_id| zed_actions::OpenSettingsAtTarget::Project {
                     worktree_id: worktree_id.to_usize(),
                 });
         } else {
-            menu = menu.entry("Service Resources…", None, |window, cx| {
+            menu = menu.entry(translate(cx, "Service Resources…"), None, |window, cx| {
                 window
                     .dispatch_action(crate::resource_view::ShowServiceResources.boxed_clone(), cx);
             });
@@ -556,7 +645,7 @@ impl LanguageServerState {
 
         let server_metadata = self
             .lsp_store
-            .update(cx, |lsp_store, _| {
+            .update(cx, |lsp_store, cx| {
                 lsp_store
                     .language_server_statuses()
                     .map(|(server_id, status)| {
@@ -583,8 +672,10 @@ impl LanguageServerState {
                                     .values()
                                     .max_by_key(|work| work.last_update_at)
                                     .map(|work| {
-                                        let mut description =
-                                            work.title.clone().unwrap_or_else(|| "Working".into());
+                                        let mut description = work
+                                            .title
+                                            .clone()
+                                            .unwrap_or_else(|| translate(cx, "Working").into());
                                         if let Some(message) = &work.message {
                                             description.push_str(&format!(" · {message}"));
                                         }
@@ -614,7 +705,7 @@ impl LanguageServerState {
                     first_button_encountered = true;
                 }
 
-                menu = menu.item(bulk_service_action(*restart, self.lsp_store.clone()));
+                menu = menu.item(bulk_service_action(*restart, self.lsp_store.clone(), cx));
                 continue;
             } else if let LspMenuItem::Header { header, separator } = item {
                 menu = menu
@@ -641,23 +732,25 @@ impl LanguageServerState {
                     )
                 });
 
-            let (status_color, status_label) = server_info
+            let (status_color, status) = server_info
                 .binary_status
                 .as_ref()
                 .and_then(|binary_status| match binary_status.status {
                     BinaryStatus::None => None,
                     BinaryStatus::CheckingForUpdate => {
-                        Some((Color::Modified, "Checking for Update…"))
+                        Some((Color::Modified, ServiceStatus::Checking))
                     }
-                    BinaryStatus::Downloading => Some((Color::Modified, "Downloading…")),
-                    BinaryStatus::Starting => Some((Color::Modified, "Starting…")),
-                    BinaryStatus::Stopping => Some((Color::Disabled, "Stopping…")),
-                    BinaryStatus::Stopped => Some((Color::Disabled, "Stopped")),
-                    BinaryStatus::Failed { .. } => Some((Color::Error, "Error")),
+                    BinaryStatus::Downloading => {
+                        Some((Color::Modified, ServiceStatus::Downloading))
+                    }
+                    BinaryStatus::Starting => Some((Color::Modified, ServiceStatus::Starting)),
+                    BinaryStatus::Stopping => Some((Color::Disabled, ServiceStatus::Stopping)),
+                    BinaryStatus::Stopped => Some((Color::Disabled, ServiceStatus::Stopped)),
+                    BinaryStatus::Failed { .. } => Some((Color::Error, ServiceStatus::Error)),
                 })
                 .or_else(|| match server_info.health {
-                    Some(ServerHealth::Warning) => Some((Color::Warning, "Warning")),
-                    Some(ServerHealth::Error) => Some((Color::Error, "Error")),
+                    Some(ServerHealth::Warning) => Some((Color::Warning, ServiceStatus::Warning)),
+                    Some(ServerHealth::Error) => Some((Color::Error, ServiceStatus::Error)),
                     _ => None,
                 })
                 .or_else(|| {
@@ -665,16 +758,17 @@ impl LanguageServerState {
                         .get(&server_info.id)?
                         .progress
                         .as_ref()
-                        .map(|_| (Color::Modified, "Working…"))
+                        .map(|_| (Color::Modified, ServiceStatus::Working))
                 })
                 .or_else(|| {
                     Some(match server_info.health? {
-                        ServerHealth::Ok => (Color::Success, "Running"),
-                        ServerHealth::Warning => (Color::Warning, "Warning"),
-                        ServerHealth::Error => (Color::Error, "Error"),
+                        ServerHealth::Ok => (Color::Success, ServiceStatus::Running),
+                        ServerHealth::Warning => (Color::Warning, ServiceStatus::Warning),
+                        ServerHealth::Error => (Color::Error, ServiceStatus::Error),
                     })
                 })
-                .unwrap_or((Color::Success, "Running"));
+                .unwrap_or((Color::Success, ServiceStatus::Running));
+            let status_label = status.label();
 
             let message = server_info
                 .message
@@ -702,12 +796,12 @@ impl LanguageServerState {
             menu = menu.submenu_with_colored_icon(
                 if fleet {
                     let name = service_name(&server_info.name);
-                    let detail = match status_label {
-                        "Running" if supports_definition => "Go to Definition available",
-                        "Working…" => progress.as_deref().unwrap_or(status_label),
-                        "Warning" | "Error" => message.as_deref().unwrap_or(status_label),
-                        _ => status_label,
-                    };
+                    let detail = status.detail(
+                        InterfaceLocale::current(cx),
+                        supports_definition,
+                        progress.as_deref(),
+                        message.as_deref(),
+                    );
                     let detail = status_summary(detail);
                     format!("{name} · {detail}").into()
                 } else {
@@ -736,9 +830,9 @@ impl LanguageServerState {
                             let store = lsp_store.clone();
                             submenu = submenu.entry(
                                 if pinned {
-                                    "Allow Idle Sleep"
+                                    translate(cx, "Allow Idle Sleep")
                                 } else {
-                                    "Keep Service Running"
+                                    translate(cx, "Keep Service Running")
                                 },
                                 None,
                                 move |_, cx| {
@@ -755,22 +849,25 @@ impl LanguageServerState {
                                 })
                                 .unwrap_or(0);
                             submenu = submenu.label(format!(
-                                "{count} open documents · {}",
+                                "{count} {} · {}",
+                                translate(cx, "open documents"),
                                 if pinned {
-                                    "kept running"
+                                    translate(cx, "kept running")
                                 } else {
-                                    "automatic idle sleep"
+                                    translate(cx, "automatic idle sleep")
                                 }
                             ));
                             if let Some(process_id) = process_id {
-                                submenu = submenu.label(format!("Process {process_id}"));
+                                submenu = submenu
+                                    .label(format!("{} {process_id}", translate(cx, "Process")));
                             }
                             if lsp_store
                                 .read_with(cx, |store, _| store.language_service_activity_count())
                                 .unwrap_or(0)
                                 > 0
                             {
-                                submenu = submenu.label("Idle sleep paused by active debugging");
+                                submenu = submenu
+                                    .label(translate(cx, "Idle sleep paused by active debugging"));
                             }
                         }
 
@@ -778,185 +875,210 @@ impl LanguageServerState {
                             let workspace_for_message = workspace.clone();
                             let message_for_handler = message.clone();
                             let server_name_for_message = submenu_server_name.clone();
-                            submenu = submenu.entry("View Message", None, move |window, cx| {
-                                let Some(create_buffer) = workspace_for_message
-                                    .update(cx, |workspace, cx| {
-                                        workspace.project().update(cx, |project, cx| {
-                                            project.create_buffer(None, false, cx)
+                            submenu = submenu.entry(
+                                translate(cx, "View Message"),
+                                None,
+                                move |window, cx| {
+                                    let Some(create_buffer) = workspace_for_message
+                                        .update(cx, |workspace, cx| {
+                                            workspace.project().update(cx, |project, cx| {
+                                                project.create_buffer(None, false, cx)
+                                            })
                                         })
-                                    })
-                                    .ok()
-                                else {
-                                    return;
-                                };
+                                        .ok()
+                                    else {
+                                        return;
+                                    };
 
-                                let window_handle = window.window_handle();
-                                let workspace = workspace_for_message.clone();
-                                let message = message_for_handler.clone();
-                                let server_name = server_name_for_message.clone();
-                                cx.spawn(async move |cx| {
-                                    let buffer = create_buffer.await?;
-                                    buffer.update(cx, |buffer, cx| {
-                                        buffer.edit(
-                                            [(
-                                                0..0,
-                                                format!(
-                                                    "Language server {server_name}:\n\n{message}"
-                                                ),
-                                            )],
-                                            None,
-                                            cx,
-                                        );
-                                        buffer.set_capability(language::Capability::ReadOnly, cx);
-                                    });
-
-                                    workspace.update(cx, |workspace, cx| {
-                                        window_handle.update(cx, |_, window, cx| {
-                                            workspace.add_item_to_active_pane(
-                                                Box::new(cx.new(|cx| {
-                                                    let mut editor = Editor::for_buffer(
-                                                        buffer, None, window, cx,
-                                                    );
-                                                    editor.set_read_only(true);
-                                                    editor
-                                                })),
+                                    let window_handle = window.window_handle();
+                                    let workspace = workspace_for_message.clone();
+                                    let message = message_for_handler.clone();
+                                    let server_name = server_name_for_message.clone();
+                                    cx.spawn(async move |cx| {
+                                        let buffer = create_buffer.await?;
+                                        buffer.update(cx, |buffer, cx| {
+                                            buffer.edit(
+                                                [(
+                                                    0..0,
+                                                    format!(
+                                                        "{} {server_name}:\n\n{message}",
+                                                        translate(cx, "Language server")
+                                                    ),
+                                                )],
                                                 None,
-                                                true,
-                                                window,
                                                 cx,
                                             );
-                                        })
-                                    })??;
+                                            buffer
+                                                .set_capability(language::Capability::ReadOnly, cx);
+                                        });
 
-                                    anyhow::Ok(())
-                                })
-                                .detach();
-                            });
+                                        workspace.update(cx, |workspace, cx| {
+                                            window_handle.update(cx, |_, window, cx| {
+                                                workspace.add_item_to_active_pane(
+                                                    Box::new(cx.new(|cx| {
+                                                        let mut editor = Editor::for_buffer(
+                                                            buffer, None, window, cx,
+                                                        );
+                                                        editor.set_read_only(true);
+                                                        editor
+                                                    })),
+                                                    None,
+                                                    true,
+                                                    window,
+                                                    cx,
+                                                );
+                                            })
+                                        })??;
+
+                                        anyhow::Ok(())
+                                    })
+                                    .detach();
+                                },
+                            );
                         }
 
                         if has_logs {
                             let lsp_logs_for_debug = lsp_logs.clone();
                             let workspace_for_debug = workspace.clone();
                             let server_selector_for_debug = server_selector.clone();
-                            submenu = submenu.entry("View Logs", None, move |window, cx| {
-                                lsp_log_view::open(
-                                    &lsp_logs_for_debug,
-                                    workspace_for_debug.clone(),
-                                    server_selector_for_debug.clone(),
-                                    window,
-                                    cx,
-                                );
-                            });
+                            submenu = submenu.entry(
+                                translate(cx, "View Logs"),
+                                None,
+                                move |window, cx| {
+                                    lsp_log_view::open(
+                                        &lsp_logs_for_debug,
+                                        workspace_for_debug.clone(),
+                                        server_selector_for_debug.clone(),
+                                        window,
+                                        cx,
+                                    );
+                                },
+                            );
                         }
 
                         let state_for_restart = state.clone();
                         let workspace_for_restart = workspace.clone();
                         let lsp_store_for_restart = lsp_store.clone();
                         let server_name_for_restart = submenu_server_name.clone();
-                        submenu = submenu.entry("Restart Server", None, move |_window, cx| {
-                            let Some(workspace) = workspace_for_restart.upgrade() else {
-                                return;
-                            };
+                        submenu = submenu.entry(
+                            translate(cx, "Restart Server"),
+                            None,
+                            move |_window, cx| {
+                                let Some(workspace) = workspace_for_restart.upgrade() else {
+                                    return;
+                                };
 
-                            let project = workspace.read(cx).project().clone();
-                            let path_style = project.read(cx).path_style(cx);
-                            let buffer_store = project.read(cx).buffer_store().clone();
+                                let project = workspace.read(cx).project().clone();
+                                let path_style = project.read(cx).path_style(cx);
+                                let buffer_store = project.read(cx).buffer_store().clone();
 
-                            let buffers = state_for_restart
-                                .update(cx, |state, cx| {
-                                    let server_buffers = state
-                                        .language_servers
-                                        .servers_per_buffer_abs_path
-                                        .iter()
-                                        .filter_map(|(abs_path, servers)| {
-                                            // Check if this server is associated with this path
-                                            let has_server = servers.servers.values().any(|name| {
-                                                name.as_ref() == Some(&server_name_for_restart)
-                                            });
-
-                                            if !has_server {
-                                                return None;
-                                            }
-
-                                            let worktree = servers.worktree.as_ref()?.upgrade()?;
-                                            let worktree_ref = worktree.read(cx);
-                                            let relative_path = abs_path
-                                                .strip_prefix(&worktree_ref.abs_path())
-                                                .ok()?;
-                                            let relative_path =
-                                                RelPath::new(relative_path, path_style)
-                                                    .log_err()?;
-                                            let entry =
-                                                worktree_ref.entry_for_path(&relative_path)?;
-                                            let project_path =
-                                                project.read(cx).path_for_entry(entry.id, cx)?;
-
-                                            buffer_store.read(cx).get_by_path(&project_path)
-                                        })
-                                        .collect::<Vec<_>>();
-
-                                    if server_buffers.is_empty() {
-                                        state
+                                let buffers = state_for_restart
+                                    .update(cx, |state, cx| {
+                                        let server_buffers = state
                                             .language_servers
                                             .servers_per_buffer_abs_path
                                             .iter()
                                             .filter_map(|(abs_path, servers)| {
+                                                // Check if this server is associated with this path
+                                                let has_server =
+                                                    servers.servers.values().any(|name| {
+                                                        name.as_ref()
+                                                            == Some(&server_name_for_restart)
+                                                    });
+
+                                                if !has_server {
+                                                    return None;
+                                                }
+
                                                 let worktree =
-                                                    servers.worktree.as_ref()?.upgrade()?.read(cx);
+                                                    servers.worktree.as_ref()?.upgrade()?;
+                                                let worktree_ref = worktree.read(cx);
                                                 let relative_path = abs_path
-                                                    .strip_prefix(&worktree.abs_path())
+                                                    .strip_prefix(&worktree_ref.abs_path())
                                                     .ok()?;
                                                 let relative_path =
                                                     RelPath::new(relative_path, path_style)
                                                         .log_err()?;
                                                 let entry =
-                                                    worktree.entry_for_path(&relative_path)?;
+                                                    worktree_ref.entry_for_path(&relative_path)?;
                                                 let project_path = project
                                                     .read(cx)
                                                     .path_for_entry(entry.id, cx)?;
+
                                                 buffer_store.read(cx).get_by_path(&project_path)
                                             })
-                                            .collect()
-                                    } else {
-                                        server_buffers
-                                    }
-                                })
-                                .unwrap_or_default();
+                                            .collect::<Vec<_>>();
 
-                            if !buffers.is_empty() {
-                                lsp_store_for_restart
-                                    .update(cx, |lsp_store, cx| {
-                                        lsp_store.restart_language_servers_for_buffers(
-                                            buffers,
-                                            HashSet::from_iter([LanguageServerSelector::Name(
-                                                server_name_for_restart.clone(),
-                                            )]),
-                                            cx,
-                                        );
+                                        if server_buffers.is_empty() {
+                                            state
+                                                .language_servers
+                                                .servers_per_buffer_abs_path
+                                                .iter()
+                                                .filter_map(|(abs_path, servers)| {
+                                                    let worktree = servers
+                                                        .worktree
+                                                        .as_ref()?
+                                                        .upgrade()?
+                                                        .read(cx);
+                                                    let relative_path = abs_path
+                                                        .strip_prefix(&worktree.abs_path())
+                                                        .ok()?;
+                                                    let relative_path =
+                                                        RelPath::new(relative_path, path_style)
+                                                            .log_err()?;
+                                                    let entry =
+                                                        worktree.entry_for_path(&relative_path)?;
+                                                    let project_path = project
+                                                        .read(cx)
+                                                        .path_for_entry(entry.id, cx)?;
+                                                    buffer_store.read(cx).get_by_path(&project_path)
+                                                })
+                                                .collect()
+                                        } else {
+                                            server_buffers
+                                        }
                                     })
-                                    .ok();
-                            }
-                        });
+                                    .unwrap_or_default();
+
+                                if !buffers.is_empty() {
+                                    lsp_store_for_restart
+                                        .update(cx, |lsp_store, cx| {
+                                            lsp_store.restart_language_servers_for_buffers(
+                                                buffers,
+                                                HashSet::from_iter([LanguageServerSelector::Name(
+                                                    server_name_for_restart.clone(),
+                                                )]),
+                                                cx,
+                                            );
+                                        })
+                                        .ok();
+                                }
+                            },
+                        );
 
                         if can_stop {
                             let lsp_store_for_stop = lsp_store.clone();
                             let server_selector_for_stop = server_selector.clone();
 
-                            submenu = submenu.entry("Stop Server", None, move |_window, cx| {
-                                lsp_store_for_stop
-                                    .update(cx, |lsp_store, cx| {
-                                        lsp_store
-                                            .stop_language_servers_for_buffers(
-                                                Vec::new(),
-                                                HashSet::from_iter([
-                                                    server_selector_for_stop.clone()
-                                                ]),
-                                                cx,
-                                            )
-                                            .detach_and_log_err(cx);
-                                    })
-                                    .ok();
-                            });
+                            submenu = submenu.entry(
+                                translate(cx, "Stop Server"),
+                                None,
+                                move |_window, cx| {
+                                    lsp_store_for_stop
+                                        .update(cx, |lsp_store, cx| {
+                                            lsp_store
+                                                .stop_language_servers_for_buffers(
+                                                    Vec::new(),
+                                                    HashSet::from_iter([
+                                                        server_selector_for_stop.clone()
+                                                    ]),
+                                                    cx,
+                                                )
+                                                .detach_and_log_err(cx);
+                                        })
+                                        .ok();
+                                },
+                            );
                         }
 
                         submenu = submenu.separator().custom_row({
@@ -986,7 +1108,9 @@ impl LanguageServerState {
                                             format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
                                         }
                                     })
-                                    .or_else(|| Some("Memory unavailable".to_owned()));
+                                    .or_else(|| {
+                                        Some(translate(cx, "Memory unavailable").to_owned())
+                                    });
 
                                 let version_label =
                                     server_version.as_ref().map(|v| format!("v{}", v.as_ref()));
@@ -1010,7 +1134,7 @@ impl LanguageServerState {
                                                     .size(IconSize::Small),
                                             )
                                             .child(
-                                                Label::new(status_label)
+                                                Label::new(translate(cx, status_label))
                                                     .size(LabelSize::Small)
                                                     .color(Color::Muted),
                                             )
@@ -1060,13 +1184,13 @@ impl LanguageServerState {
         }
         if fleet {
             let store = self.lsp_store.clone();
-            menu = menu
-                .separator()
-                .submenu("Manage Services…", move |menu, _, _| {
+            menu = menu.separator().submenu(
+                translate(cx, "Manage Services…"),
+                move |menu, _, cx| {
                     let settings_target = settings_target.clone();
                     let mut menu = menu
                         .entry(
-                            "Project Toolchains & Smart Mode…",
+                            translate(cx, "Project Toolchains & Smart Mode…"),
                             None,
                             move |window, cx| {
                                 window.dispatch_action(
@@ -1079,15 +1203,21 @@ impl LanguageServerState {
                                 );
                             },
                         )
-                        .entry("Service Resources & Memory…", None, |window, cx| {
-                            window.dispatch_action(
-                                crate::resource_view::ShowServiceResources.boxed_clone(),
-                                cx,
-                            );
-                        });
+                        .entry(
+                            translate(cx, "Service Resources & Memory…"),
+                            None,
+                            |window, cx| {
+                                window.dispatch_action(
+                                    crate::resource_view::ShowServiceResources.boxed_clone(),
+                                    cx,
+                                );
+                            },
+                        );
                     if let Some(id) = override_root {
-                        menu =
-                            menu.entry("Use Global Smart Mode Default", None, move |window, cx| {
+                        menu = menu.entry(
+                            translate(cx, "Use Global Smart Mode Default"),
+                            None,
+                            move |window, cx| {
                                 window.dispatch_action(
                                     zed_actions::SetProjectSmartMode {
                                         worktree_id: id.to_usize(),
@@ -1096,16 +1226,18 @@ impl LanguageServerState {
                                     .boxed_clone(),
                                     cx,
                                 );
-                            });
+                            },
+                        );
                     }
                     if !bulk_actions.is_empty() {
                         menu = menu.separator();
                     }
                     for &restart in &bulk_actions {
-                        menu = menu.item(bulk_service_action(restart, store.clone()));
+                        menu = menu.item(bulk_service_action(restart, store.clone(), cx));
                     }
                     menu
-                });
+                },
+            );
         }
         menu
     }
@@ -1319,6 +1451,10 @@ impl LspButton {
                 }
             });
 
+        let locale_subscription =
+            cx.observe_global_in::<InterfaceLocale>(window, |button: &mut Self, window, cx| {
+                button.refresh_lsp_menu(false, window, cx);
+            });
         let lsp_store = workspace.project().read(cx).lsp_store();
         let mut language_servers = LanguageServers::default();
         for (_, status) in lsp_store.read(cx).language_server_statuses() {
@@ -1361,6 +1497,7 @@ impl LspButton {
             lsp_menu_refresh: Task::ready(()),
             _subscriptions: vec![
                 settings_subscription,
+                locale_subscription,
                 lsp_store_subscription,
                 maven_subscription,
             ],
@@ -1946,11 +2083,16 @@ impl Render for LspButton {
                             ))
                     })
                     .tab_index(0isize)
-                    .aria_label("Language Servers")
+                    .aria_label(translate(cx, "Language Servers"))
                     .when(is_restricted, |s| s.icon_color(Color::Warning))
                     .indicator_border_color(Some(cx.theme().colors().status_bar_background)),
                     move |_window, cx| {
-                        Tooltip::with_meta("Language Servers", Some(&ToggleMenu), description, cx)
+                        Tooltip::with_meta(
+                            translate(cx, "Language Servers"),
+                            Some(&ToggleMenu),
+                            translate(cx, description),
+                            cx,
+                        )
                     },
                 ),
         )
@@ -1960,6 +2102,45 @@ impl Render for LspButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn maven_sync_status_displays_in_chinese() {
+        let chinese = InterfaceLocale::SimplifiedChinese;
+        assert_eq!(
+            maven_status_label(&MavenSyncStatus::Syncing, false, false, chinese),
+            "正在同步…"
+        );
+        assert_eq!(
+            maven_status_label(&MavenSyncStatus::Requested, false, false, chinese),
+            "已请求同步"
+        );
+        assert_eq!(
+            maven_status_label(&MavenSyncStatus::ModelReported, true, false, chinese),
+            "需要处理"
+        );
+    }
+
+    #[test]
+    fn chinese_service_status_preserves_server_progress_and_error_details() {
+        let chinese = InterfaceLocale::SimplifiedChinese;
+        assert_eq!(
+            ServiceStatus::Downloading.detail(chinese, false, None, None),
+            "正在下载…"
+        );
+        assert_eq!(
+            ServiceStatus::Running.detail(chinese, true, None, None),
+            "可以跳转到定义"
+        );
+        // A server may send a string which also exists in the interface catalog.
+        assert_eq!(
+            ServiceStatus::Working.detail(chinese, false, Some("Running"), None),
+            "Running"
+        );
+        assert_eq!(
+            ServiceStatus::Error.detail(chinese, false, None, Some("Stopped")),
+            "Stopped"
+        );
+    }
 
     fn server_id(n: usize) -> LanguageServerId {
         LanguageServerId(n)

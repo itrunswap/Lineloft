@@ -63,22 +63,20 @@ impl DebuggerPaneItem {
         }
     }
 
-    pub(crate) fn to_shared_string(self) -> SharedString {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => {
-                SharedString::new_static("Console")
-            }
-            DebuggerPaneItem::Evaluate => SharedString::new_static("Evaluate"),
-            DebuggerPaneItem::Variables => SharedString::new_static("Variables"),
-            DebuggerPaneItem::BreakpointList => SharedString::new_static("Breakpoints"),
-            DebuggerPaneItem::Frames => SharedString::new_static("Frames"),
-            DebuggerPaneItem::Modules => SharedString::new_static("Modules"),
-            DebuggerPaneItem::LoadedSources => SharedString::new_static("Sources"),
-            DebuggerPaneItem::MemoryView => SharedString::new_static("Memory View"),
+            DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => "Console",
+            DebuggerPaneItem::Evaluate => "Evaluate",
+            DebuggerPaneItem::Variables => "Variables",
+            DebuggerPaneItem::BreakpointList => "Breakpoints",
+            DebuggerPaneItem::Frames => "Frames",
+            DebuggerPaneItem::Modules => "Modules",
+            DebuggerPaneItem::LoadedSources => "Sources",
+            DebuggerPaneItem::MemoryView => "Memory View",
         }
     }
-    pub(crate) fn tab_tooltip(self) -> SharedString {
-        let tooltip = match self {
+    pub(crate) fn tab_tooltip(self) -> &'static str {
+        match self {
             DebuggerPaneItem::Console | DebuggerPaneItem::Terminal => {
                 "Program output and input for this debug session"
             }
@@ -97,14 +95,13 @@ impl DebuggerPaneItem {
                 "Lists all source files currently loaded and used by the debugger"
             }
             DebuggerPaneItem::MemoryView => "Allows inspection of memory contents",
-        };
-        SharedString::new_static(tooltip)
+        }
     }
 }
 
 impl From<DebuggerPaneItem> for SharedString {
     fn from(item: DebuggerPaneItem) -> Self {
-        item.to_shared_string()
+        item.label().into()
     }
 }
 

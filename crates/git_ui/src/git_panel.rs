@@ -293,7 +293,10 @@ impl Render for StashMessageModal {
                     .w_full()
                     .gap_1p5()
                     .child(Icon::new(IconName::GitBranch).size(IconSize::XSmall))
-                    .child(Headline::new(self.kind.title()).size(HeadlineSize::XSmall)),
+                    .child(
+                        Headline::new(gpui::i18n::translate(cx, self.kind.title()))
+                            .size(HeadlineSize::XSmall),
+                    ),
             )
             .child(div().px_3().pb_3().w_full().child(self.editor.clone()))
     }
@@ -313,20 +316,28 @@ fn git_panel_context_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ContextMenu> {
-    ContextMenu::build(window, cx, |context_menu, _, _| {
+    ContextMenu::build(window, cx, |context_menu, _, cx| {
         context_menu
             .context(focus_handle.clone())
-            .action_disabled_when(!has_unstaged_changes, "Stage All", StageAll.boxed_clone())
-            .action_disabled_when(!has_staged_changes, "Unstage All", UnstageAll.boxed_clone())
+            .action_disabled_when(
+                !has_unstaged_changes,
+                gpui::i18n::translate(cx, "Stage All"),
+                StageAll.boxed_clone(),
+            )
+            .action_disabled_when(
+                !has_staged_changes,
+                gpui::i18n::translate(cx, "Unstage All"),
+                UnstageAll.boxed_clone(),
+            )
             .action_disabled_when(
                 !has_staged_tracked_changes,
-                "Restore All Changes",
+                gpui::i18n::translate(cx, "Restore All Changes"),
                 RestoreTrackedFiles.boxed_clone(),
             )
             .separator()
             .action_disabled_when(
                 !(has_new_changes || has_tracked_changes),
-                "Stash All",
+                gpui::i18n::translate(cx, "Stash All"),
                 StashAll.boxed_clone(),
             )
             // Offer the stash variant that matches how the list is currently grouped,
@@ -334,34 +345,47 @@ fn git_panel_context_menu(
             .when(group_by == GitPanelGroupBy::Status, |context_menu| {
                 context_menu.action_disabled_when(
                     !has_tracked_changes,
-                    "Stash Tracked",
+                    gpui::i18n::translate(cx, "Stash Tracked"),
                     StashTracked.boxed_clone(),
                 )
             })
             .when(group_by == GitPanelGroupBy::Staging, |context_menu| {
                 context_menu.action_disabled_when(
                     !has_staged_changes,
-                    "Stash Staged",
+                    gpui::i18n::translate(cx, "Stash Staged"),
                     StashStaged.boxed_clone(),
                 )
             })
-            .action_disabled_when(!has_stash_items, "Stash Pop", StashPop.boxed_clone())
-            .action("View Stash", zed_actions::git::ViewStash.boxed_clone())
+            .action_disabled_when(
+                !has_stash_items,
+                gpui::i18n::translate(cx, "Stash Pop"),
+                StashPop.boxed_clone(),
+            )
+            .action(
+                gpui::i18n::translate(cx, "View Stash"),
+                zed_actions::git::ViewStash.boxed_clone(),
+            )
             .when(include_copy_paths, |context_menu| {
                 context_menu
                     .separator()
-                    .action("Copy Path", CopyPath.boxed_clone())
-                    .action("Copy Relative Path", CopyRelativePath.boxed_clone())
+                    .action(
+                        gpui::i18n::translate(cx, "Copy Path"),
+                        CopyPath.boxed_clone(),
+                    )
+                    .action(
+                        gpui::i18n::translate(cx, "Copy Relative Path"),
+                        CopyRelativePath.boxed_clone(),
+                    )
             })
             .separator()
             .action_disabled_when(
                 !has_staged_tracked_changes,
-                "Discard Tracked Changes",
+                gpui::i18n::translate(cx, "Discard Tracked Changes"),
                 RestoreTrackedFiles.boxed_clone(),
             )
             .action_disabled_when(
                 !has_untracked_files,
-                "Trash Untracked Files",
+                gpui::i18n::translate(cx, "Trash Untracked Files"),
                 TrashUntrackedFiles.boxed_clone(),
             )
     })
@@ -1291,7 +1315,18 @@ pub(crate) fn commit_message_editor(
     commit_editor.set_use_modal_editing(true);
     commit_editor.set_show_wrap_guides(false, cx);
     commit_editor.set_show_indent_guides(false, cx);
-    let placeholder = placeholder.unwrap_or("Enter commit message".into());
+    if !in_panel && placeholder.is_none() {
+        cx.observe_global_in::<gpui::i18n::InterfaceLocale>(window, |editor, window, cx| {
+            editor.set_placeholder_text(
+                gpui::i18n::translate(cx, "Enter commit message"),
+                window,
+                cx,
+            );
+        })
+        .detach();
+    }
+    let placeholder =
+        placeholder.unwrap_or_else(|| gpui::i18n::translate(cx, "Enter commit message").into());
     commit_editor.set_placeholder_text(&placeholder, window, cx);
     commit_editor.set_custom_context_menu(|editor, _point, window, cx| {
         let has_selection = editor.has_non_empty_selection(&editor.display_snapshot(cx));
@@ -1376,6 +1411,14 @@ impl GitPanel {
             let focus_handle = cx.focus_handle();
             cx.on_focus(&focus_handle, window, Self::focus_in).detach();
 
+            cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+                window,
+                |panel: &mut Self, window, cx| {
+                    panel.refresh_commit_placeholder(window, cx);
+                    cx.notify();
+                },
+            )
+            .detach();
             let mut was_sort_by = GitPanelSettings::get_global(cx).sort_by;
             let mut was_group_by = GitPanelSettings::get_global(cx).group_by;
             let mut was_tree_view = GitPanelSettings::get_global(cx).tree_view;
@@ -4042,8 +4085,14 @@ impl GitPanel {
         let Some(active_repository) = self.active_repository.clone() else {
             return;
         };
-        let error_spawn = |message, window: &mut Window, cx: &mut App| {
-            let prompt = window.prompt(PromptLevel::Warning, message, None, &["OK"], cx);
+        let error_spawn = |message: &'static str, window: &mut Window, cx: &mut App| {
+            let prompt = window.prompt(
+                PromptLevel::Warning,
+                gpui::i18n::translate(cx, message),
+                None,
+                &[gpui::i18n::translate(cx, "OK")],
+                cx,
+            );
             cx.spawn(async move |_| {
                 prompt.await.ok();
             })
@@ -4213,6 +4262,16 @@ impl GitPanel {
     }
 
     /// Suggests a commit message based on the changed files and their statuses
+    fn refresh_commit_placeholder(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let suggested_commit_message = self.suggest_commit_message(cx);
+        let placeholder_text = suggested_commit_message
+            .unwrap_or_else(|| gpui::i18n::translate(cx, "Enter commit message").into());
+
+        self.commit_editor.update(cx, |editor, cx| {
+            editor.set_placeholder_text(&placeholder_text, window, cx)
+        });
+    }
+
     pub fn suggest_commit_message(&self, cx: &App) -> Option<String> {
         if let Some(merge_message) = self
             .active_repository
@@ -6087,13 +6146,7 @@ impl GitPanel {
         self.select_first_entry_if_none(window, cx);
         self.select_last_entry_if_out_of_bounds(window, cx);
 
-        let suggested_commit_message = self.suggest_commit_message(cx);
-        let placeholder_text = suggested_commit_message.unwrap_or("Enter commit message".into());
-
-        self.commit_editor.update(cx, |editor, cx| {
-            editor.set_placeholder_text(&placeholder_text, window, cx)
-        });
-
+        self.refresh_commit_placeholder(window, cx);
         cx.notify();
     }
 
@@ -6513,7 +6566,7 @@ impl GitPanel {
             .trigger_with_tooltip(
                 IconButton::new("view-options-menu-trigger", IconName::Filter)
                     .icon_size(IconSize::Small),
-                Tooltip::text("View Options"),
+                Tooltip::localized("View Options"),
             )
             .menu(move |window, cx| {
                 Some(git_panel_view_options_menu(
@@ -6542,14 +6595,17 @@ impl GitPanel {
                             .icon_color(Color::Error)
                             .icon_size(IconSize::Small)
                             .style(ButtonStyle::Tinted(TintColor::Error))
-                            .tooltip(Tooltip::text("Cancel Commit Message Generation"))
+                            .tooltip(Tooltip::text(gpui::i18n::translate(
+                                cx,
+                                "Cancel Commit Message Generation",
+                            )))
                             .on_click(cx.listener(|this, _event, _window, cx| {
                                 this.generate_commit_message_task.take();
                                 cx.notify();
                             })),
                     )
                     .child(
-                        Label::new("Generating Commit…")
+                        Label::new(gpui::i18n::translate(cx, "Generating Commit…"))
                             .size(LabelSize::Small)
                             .color(Color::Muted),
                     )
@@ -6665,14 +6721,14 @@ impl GitPanel {
                 let skip_hooks = self.skip_hooks_enabled;
 
                 move |window, cx| {
-                    Some(ContextMenu::build(window, cx, |context_menu, _, _| {
+                    Some(ContextMenu::build(window, cx, |context_menu, _, cx| {
                         context_menu
                             .when_some(keybinding_target.clone(), |el, keybinding_target| {
                                 el.context(keybinding_target)
                             })
                             .when(has_previous_commit, |this| {
                                 this.toggleable_entry(
-                                    "Amend",
+                                    gpui::i18n::translate(cx, "Amend"),
                                     amend,
                                     IconPosition::Start,
                                     Some(Box::new(Amend)),
@@ -6689,14 +6745,14 @@ impl GitPanel {
                                 )
                             })
                             .toggleable_entry(
-                                "Signoff",
+                                gpui::i18n::translate(cx, "Signoff"),
                                 signoff,
                                 IconPosition::Start,
                                 Some(Box::new(Signoff)),
                                 move |window, cx| window.dispatch_action(Box::new(Signoff), cx),
                             )
                             .item(
-                                ContextMenuEntry::new("Skip Hooks")
+                                ContextMenuEntry::new(gpui::i18n::translate(cx, "Skip Hooks"))
                                     .toggleable(IconPosition::Start, skip_hooks)
                                     .action(Box::new(SkipHooks))
                                     .handler(move |window, cx| {
@@ -6722,19 +6778,28 @@ impl GitPanel {
 
     pub fn configure_commit_button(&self, cx: &mut Context<Self>) -> (bool, &'static str) {
         if self.generate_commit_message_task.is_some() {
-            (false, "Generating commit message...")
+            (
+                false,
+                gpui::i18n::translate(cx, "Generating commit message..."),
+            )
         } else if self.has_unstaged_conflicts() {
-            (false, "You must resolve conflicts before committing")
+            (
+                false,
+                gpui::i18n::translate(cx, "You must resolve conflicts before committing"),
+            )
         } else if !self.has_staged_changes() && !self.has_tracked_changes() && !self.amend_pending {
-            (false, "No changes to commit")
+            (false, gpui::i18n::translate(cx, "No changes to commit"))
         } else if self.pending_commit.is_some() {
-            (false, "Commit in progress")
+            (false, gpui::i18n::translate(cx, "Commit in progress"))
         } else if !self.has_commit_message(cx) {
-            (false, "No commit message")
+            (false, gpui::i18n::translate(cx, "No commit message"))
         } else if !self.has_write_access(cx) {
-            (false, "You do not have write access to this project")
+            (
+                false,
+                gpui::i18n::translate(cx, "You do not have write access to this project"),
+            )
         } else {
-            (true, self.commit_button_title())
+            (true, gpui::i18n::translate(cx, self.commit_button_title()))
         }
     }
 
@@ -6869,7 +6934,11 @@ impl GitPanel {
             ButtonLike::new_rounded_left("git-changes-actions-split-button-left")
                 .layer(ElevationIndex::ModalSurface)
                 .size(ButtonSize::Compact)
-                .child(Label::new(text).size(LabelSize::Small).mr_0p5())
+                .child(
+                    Label::new(gpui::i18n::translate(cx, text))
+                        .size(LabelSize::Small)
+                        .mr_0p5(),
+                )
                 .tooltip(Tooltip::for_action_title_in(
                     tooltip,
                     action.as_ref(),
@@ -7195,7 +7264,7 @@ impl GitPanel {
 
     fn render_commit_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (can_commit, tooltip) = self.configure_commit_button(cx);
-        let title = self.commit_button_title();
+        let title = gpui::i18n::translate(cx, self.commit_button_title());
         let commit_tooltip_focus_handle = self.commit_editor.focus_handle(cx);
         let options = self.commit_options();
         let amend = options.amend;
@@ -7283,9 +7352,12 @@ impl GitPanel {
                     .overflow_hidden()
                     .max_w(relative(0.85))
                     .child(
-                        Label::new("This will update your most recent commit.")
-                            .size(LabelSize::Small)
-                            .truncate(),
+                        Label::new(gpui::i18n::translate(
+                            cx,
+                            "This will update your most recent commit.",
+                        ))
+                        .size(LabelSize::Small)
+                        .truncate(),
                     ),
             )
             .child(
@@ -8087,17 +8159,22 @@ impl GitPanel {
         v_flex()
             .gap_1()
             .items_center()
-            .child(Label::new("No changes to commit").color(Color::Muted))
+            .child(
+                Label::new(gpui::i18n::translate(cx, "No changes to commit")).color(Color::Muted),
+            )
             .when(show_branch_diff, |this| {
                 this.child(
-                    Button::new("view_branch_diff", "View Branch Diff")
-                        .label_size(LabelSize::Small)
-                        .style(ButtonStyle::Outlined)
-                        .on_click(move |_, _, cx| {
-                            cx.defer(move |cx| {
-                                cx.dispatch_action(&DeployBranchDiff);
-                            })
-                        }),
+                    Button::new(
+                        "view_branch_diff",
+                        gpui::i18n::translate(cx, "View Branch Diff"),
+                    )
+                    .label_size(LabelSize::Small)
+                    .style(ButtonStyle::Outlined)
+                    .on_click(move |_, _, cx| {
+                        cx.defer(move |cx| {
+                            cx.dispatch_action(&DeployBranchDiff);
+                        })
+                    }),
                 )
             })
             .into_any_element()
@@ -8128,7 +8205,7 @@ impl GitPanel {
                         .flex_wrap()
                         .gap_1()
                         .child(
-                            Button::new("trust_directory", "Trust Directory")
+                            Button::new("trust_directory", gpui::i18n::translate(cx, "Trust Directory"))
                             .label_size(LabelSize::Small)
                             .layer(ElevationIndex::ModalSurface)
                             .style(ButtonStyle::Filled)
@@ -8142,7 +8219,7 @@ impl GitPanel {
                             )
                     )
                     .child(
-                        Button::new("learn_more", "Learn More")
+                        Button::new("learn_more", gpui::i18n::translate(cx, "Learn More"))
                             .label_size(LabelSize::Small)
                             .style(ButtonStyle::Outlined)
                             .end_icon(Icon::new(IconName::ArrowUpRight).size(IconSize::Small).color(Color::Muted))
@@ -8163,22 +8240,28 @@ impl GitPanel {
             v_flex()
                 .gap_1()
                 .items_center()
-                .child(Label::new("No Git Repositories").color(Color::Muted))
+                .child(
+                    Label::new(gpui::i18n::translate(cx, "No Git Repositories"))
+                        .color(Color::Muted),
+                )
                 .when(has_directory_worktree, |this| {
                     this.child(
-                        Button::new("initialize_repository", "Initialize Repository")
-                            .label_size(LabelSize::Small)
-                            .style(ButtonStyle::Outlined)
-                            .tooltip(Tooltip::for_action_title_in(
-                                "git init",
-                                &git::Init,
-                                &self.focus_handle,
-                            ))
-                            .on_click(move |_, _, cx| {
-                                cx.defer(move |cx| {
-                                    cx.dispatch_action(&git::Init);
-                                })
-                            }),
+                        Button::new(
+                            "initialize_repository",
+                            gpui::i18n::translate(cx, "Initialize Repository"),
+                        )
+                        .label_size(LabelSize::Small)
+                        .style(ButtonStyle::Outlined)
+                        .tooltip(Tooltip::for_action_title_in(
+                            "git init",
+                            &git::Init,
+                            &self.focus_handle,
+                        ))
+                        .on_click(move |_, _, cx| {
+                            cx.defer(move |cx| {
+                                cx.dispatch_action(&git::Init);
+                            })
+                        }),
                     )
                 })
                 .into_any_element()
@@ -8362,7 +8445,7 @@ impl GitPanel {
                                             ));
                                         }
                                         Some(GitListEntry::EmptySection(section)) => {
-                                            items.push(this.render_empty_section(*section));
+                                            items.push(this.render_empty_section(*section, cx));
                                         }
                                         None => {}
                                     }
@@ -8475,7 +8558,7 @@ impl GitPanel {
                         .color(Color::Muted),
                     )
                     .child(
-                        Label::new(header.title())
+                        Label::new(gpui::i18n::translate(cx, header.title()))
                             .color(Color::Muted)
                             .size(LabelSize::Small),
                     ),
@@ -8518,7 +8601,9 @@ impl GitPanel {
                 };
                 if let Some(label) = tooltip_label {
                     checkbox
-                        .tooltip(move |_window, cx| Tooltip::simple(label, cx))
+                        .tooltip(move |_window, cx| {
+                            Tooltip::simple(gpui::i18n::translate(cx, label), cx)
+                        })
                         .into_any_element()
                 } else {
                     checkbox.into_any_element()
@@ -8533,7 +8618,7 @@ impl GitPanel {
             .into_any_element()
     }
 
-    fn render_empty_section(&self, section: Section) -> AnyElement {
+    fn render_empty_section(&self, section: Section, cx: &App) -> AnyElement {
         let message = match section {
             Section::Staged => "No staged changes yet",
             Section::Unstaged => "No unstaged changes",
@@ -8546,7 +8631,7 @@ impl GitPanel {
             .pr_1()
             .opacity(0.8)
             .child(
-                Label::new(message)
+                Label::new(gpui::i18n::translate(cx, message))
                     .color(Color::Placeholder)
                     .size(LabelSize::Small),
             )
@@ -8582,15 +8667,20 @@ impl GitPanel {
         // being affected.
         // As such, we need to ensure we show the correct label, depending on
         // the actual `file_count`.
-        let file_label = if file_count == 1 { "File" } else { "Files" };
+        let file_label = gpui::i18n::translate(cx, if file_count == 1 { "File" } else { "Files" });
+        let bulk_label = |pattern| {
+            gpui::i18n::translate(cx, pattern)
+                .replace("{count}", &file_count.to_string())
+                .replace("{files}", file_label)
+        };
 
         let stage_title = match (target_kind, will_unstage) {
             (SelectionTargetKind::Directory, true) => "Unstage Folder",
             (SelectionTargetKind::Directory, false) => "Stage Folder",
             (SelectionTargetKind::File, true) => "Unstage File",
             (SelectionTargetKind::File, false) => "Stage File",
-            (SelectionTargetKind::Multiple, true) => &format!("Unstage {file_count} {file_label}"),
-            (SelectionTargetKind::Multiple, false) => &format!("Stage {file_count} {file_label}"),
+            (SelectionTargetKind::Multiple, true) => &bulk_label("Unstage {count} {files}"),
+            (SelectionTargetKind::Multiple, false) => &bulk_label("Stage {count} {files}"),
         };
 
         let restore_title = match (target_kind, all_trashed, all_deleted) {
@@ -8599,12 +8689,10 @@ impl GitPanel {
             (SelectionTargetKind::File, true, _) => "Trash File",
             (SelectionTargetKind::File, _, true) => "Restore File",
             (SelectionTargetKind::File, _, _) => "Discard Changes",
-            (SelectionTargetKind::Multiple, true, _) => &format!("Trash {file_count} {file_label}"),
-            (SelectionTargetKind::Multiple, _, true) => {
-                &format!("Restore {file_count} {file_label}")
-            }
+            (SelectionTargetKind::Multiple, true, _) => &bulk_label("Trash {count} {files}"),
+            (SelectionTargetKind::Multiple, _, true) => &bulk_label("Restore {count} {files}"),
             (SelectionTargetKind::Multiple, _, _) => {
-                &format!("Discard Changes to {file_count} {file_label}")
+                &bulk_label("Discard Changes to {count} {files}")
             }
         };
         let is_bulk = matches!(target_kind, SelectionTargetKind::Multiple);
@@ -8629,47 +8717,75 @@ impl GitPanel {
         } else {
             "View File History"
         };
-        ContextMenu::build(window, cx, |context_menu, _, _| {
+        ContextMenu::build(window, cx, |context_menu, _, cx| {
             context_menu
                 .context(self.focus_handle.clone())
-                .action(stage_title, ToggleStaged.boxed_clone())
-                .action(restore_title, RestoreFile::default().boxed_clone())
+                .action(
+                    gpui::i18n::translate(cx, stage_title),
+                    ToggleStaged.boxed_clone(),
+                )
+                .action(
+                    gpui::i18n::translate(cx, restore_title),
+                    RestoreFile::default().boxed_clone(),
+                )
                 .separator()
-                .action("Unstaged Changes", ViewUnstagedChanges.boxed_clone())
-                .action("Staged Changes", ViewStagedChanges.boxed_clone())
+                .action(
+                    gpui::i18n::translate(cx, "Unstaged Changes"),
+                    ViewUnstagedChanges.boxed_clone(),
+                )
+                .action(
+                    gpui::i18n::translate(cx, "Staged Changes"),
+                    ViewStagedChanges.boxed_clone(),
+                )
                 .separator()
-                .action(copy_path_title, CopyPath.boxed_clone())
-                .action(copy_relative_path_title, CopyRelativePath.boxed_clone())
+                .action(
+                    gpui::i18n::translate(cx, copy_path_title),
+                    CopyPath.boxed_clone(),
+                )
+                .action(
+                    gpui::i18n::translate(cx, copy_relative_path_title),
+                    CopyRelativePath.boxed_clone(),
+                )
                 .separator()
                 .action_disabled_when(
                     !all_created,
                     if is_bulk && plural {
-                        "Add Files to .gitignore"
+                        gpui::i18n::translate(cx, "Add Files to .gitignore")
                     } else {
-                        "Add to .gitignore"
+                        gpui::i18n::translate(cx, "Add to .gitignore")
                     },
                     git::AddToGitignore.boxed_clone(),
                 )
                 .action_disabled_when(
                     !all_created,
                     if is_bulk && plural {
-                        "Add Files to .git/info/exclude"
+                        gpui::i18n::translate(cx, "Add Files to .git/info/exclude")
                     } else {
-                        "Add to .git/info/exclude"
+                        gpui::i18n::translate(cx, "Add to .git/info/exclude")
                     },
                     git::AddToGitInfoExclude.boxed_clone(),
                 )
                 .when(is_file_or_bulk, |context_menu| {
                     context_menu
                         .separator()
-                        .action(open_diff_title, menu::Confirm.boxed_clone())
-                        .action(open_file_diff_title, menu::SecondaryConfirm.boxed_clone())
-                        .action(view_file_title, ViewFile.boxed_clone())
+                        .action(
+                            gpui::i18n::translate(cx, open_diff_title),
+                            menu::Confirm.boxed_clone(),
+                        )
+                        .action(
+                            gpui::i18n::translate(cx, open_file_diff_title),
+                            menu::SecondaryConfirm.boxed_clone(),
+                        )
+                        .action(
+                            gpui::i18n::translate(cx, view_file_title),
+                            ViewFile.boxed_clone(),
+                        )
                 })
                 .when(is_file_or_bulk && has_tracked, |context_menu| {
-                    context_menu
-                        .separator()
-                        .action(view_file_history_title, Box::new(git::FileHistory))
+                    context_menu.separator().action(
+                        gpui::i18n::translate(cx, view_file_history_title),
+                        Box::new(git::FileHistory),
+                    )
                 })
         })
     }

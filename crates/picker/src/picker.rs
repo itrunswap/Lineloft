@@ -154,6 +154,7 @@ pub struct Picker<D: PickerDelegate> {
     /// picker open while that menu has focus.
     actions_menu_handle: PopoverMenuHandle<ContextMenu>,
     reopenable: bool,
+    _language_subscription: gpui::Subscription,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -677,6 +678,10 @@ impl<D: PickerDelegate> Picker<D> {
             size_bounds,
             actions_menu_handle: PopoverMenuHandle::default(),
             reopenable: true,
+            _language_subscription: cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+                window,
+                Self::refresh_placeholder,
+            ),
         };
         // give delegate the initial preview layout
         this.delegate

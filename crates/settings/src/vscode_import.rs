@@ -182,6 +182,7 @@ impl VsCodeSettings {
     pub fn settings_content(&self) -> SettingsContent {
         SettingsContent {
             workbench_ui: None,
+            ui_language: None,
             agent: self.agent_settings_content(),
             agent_servers: None,
             audio: None,

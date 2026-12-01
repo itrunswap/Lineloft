@@ -783,7 +783,10 @@ impl Render for BreakpointList {
                             .justify_center()
                             .gap_2()
                             .p_4()
-                            .child(Label::new("No breakpoints").color(Color::Muted))
+                            .child(
+                                Label::new(gpui::i18n::translate(cx, "No breakpoints"))
+                                    .color(Color::Muted),
+                            )
                             .child(
                                 Label::new("Click next to a line number to add a breakpoint.")
                                     .size(LabelSize::Small)

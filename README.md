@@ -7,6 +7,8 @@ NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fl
 
 **[下载 Windows / macOS 安装包](https://github.com/itrunswap/novcode/releases)** · [项目与运行配置](docs/src/novcode-project-environments.md) · [完整使用说明](docs/novcode/USER_GUIDE.zh-CN.md)
 
+从本分支构建的版本支持中文界面。在 **Settings → Global → General → Display Language** 中选择 **简体中文**，所有窗口会立即切换。也可以选 **English** 或 **跟随系统 / System**。中英文资源随程序内置，离线可用。
+
 当前版本为 **1.27.6**。本版更新 Files、Maven 项目同步、Run 和工具面板，并改善主题对比度。具体变更见 [发布说明](RELEASE_NOTES.md)。
 
 ## 下载与安装

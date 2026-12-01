@@ -55,6 +55,15 @@ impl ApplicationMenu {
         let menus = cx.get_menus().unwrap_or_default();
 
         let entries = Self::build_entries(menus);
+        cx.observe_global::<gpui::i18n::InterfaceLocale>(|this, cx| {
+            for entry in &this.entries {
+                if entry.handle.is_deployed() {
+                    entry.handle.hide(cx);
+                }
+            }
+            cx.notify();
+        })
+        .detach();
         let mut disable_ai = DisableAiSettings::get_global(cx).disable_ai;
         let settings_subscription =
             cx.observe_global::<SettingsStore>(move |application_menu, cx| {
@@ -123,6 +132,10 @@ impl ApplicationMenu {
         cleaned
     }
 
+    fn title(name: &str, cx: &App) -> SharedString {
+        gpui::i18n::translate(cx, name).into()
+    }
+
     fn build_menu_from_items(
         entry: MenuEntry,
         window: &mut Window,
@@ -143,7 +156,12 @@ impl ApplicationMenu {
                         checked,
                         disabled,
                         ..
-                    } => menu.action_checked_with_disabled(name, action, checked, disabled),
+                    } => menu.action_checked_with_disabled(
+                        Self::title(&name, cx),
+                        action,
+                        checked,
+                        disabled,
+                    ),
                     OwnedMenuItem::Submenu(submenu) => {
                         submenu
                             .items
@@ -156,8 +174,12 @@ impl ApplicationMenu {
                                     checked,
                                     disabled,
                                     ..
-                                } => menu
-                                    .action_checked_with_disabled(name, action, checked, disabled),
+                                } => menu.action_checked_with_disabled(
+                                    Self::title(&name, cx),
+                                    action,
+                                    checked,
+                                    disabled,
+                                ),
                                 OwnedMenuItem::Submenu(_) => menu,
                                 OwnedMenuItem::SystemMenu(_) => {
                                     // A system menu doesn't make sense in this context, so ignore it
@@ -173,7 +195,7 @@ impl ApplicationMenu {
         })
     }
 
-    fn render_application_menu(&self, entry: &MenuEntry) -> impl IntoElement {
+    fn render_application_menu(&self, entry: &MenuEntry, cx: &App) -> impl IntoElement {
         let handle = entry.handle.clone();
 
         let menu_name = entry.menu.name.clone();
@@ -196,14 +218,14 @@ impl ApplicationMenu {
                         .style(ButtonStyle::Subtle)
                         .icon_size(IconSize::Small)
                         .tab_index(0isize)
-                        .aria_label("Application menu"),
-                        Tooltip::text("Open Application Menu"),
+                        .aria_label(Self::title("Application menu", cx)),
+                        Tooltip::text(Self::title("Open Application Menu", cx)),
                     )
                     .with_handle(handle),
             )
     }
 
-    fn append_nested_items(menu: ContextMenu, items: Vec<OwnedMenuItem>) -> ContextMenu {
+    fn append_nested_items(menu: ContextMenu, items: Vec<OwnedMenuItem>, cx: &App) -> ContextMenu {
         Self::sanitize_menu_items(items)
             .into_iter()
             .fold(menu, |menu, item| match item {
@@ -214,13 +236,18 @@ impl ApplicationMenu {
                     checked,
                     disabled,
                     ..
-                } => menu.action_checked_with_disabled(name, action, checked, disabled),
+                } => menu.action_checked_with_disabled(
+                    Self::title(&name, cx),
+                    action,
+                    checked,
+                    disabled,
+                ),
                 OwnedMenuItem::Submenu(submenu) => {
                     if submenu.disabled {
-                        menu.label(submenu.name)
+                        menu.label(Self::title(&submenu.name, cx))
                     } else {
-                        menu.submenu(submenu.name, move |menu, _, _| {
-                            Self::append_nested_items(menu, submenu.items.clone())
+                        menu.submenu(Self::title(&submenu.name, cx), move |menu, _, cx| {
+                            Self::append_nested_items(menu, submenu.items.clone(), cx)
                         })
                     }
                 }
@@ -338,9 +365,12 @@ impl ApplicationMenu {
                             });
                             for entry in &menus {
                                 let items = entry.items.clone();
-                                menu = menu.submenu(entry.name.clone(), move |menu, _, _| {
-                                    Self::append_nested_items(menu, items.clone())
-                                });
+                                menu = menu.submenu(
+                                    Self::title(&entry.name, cx),
+                                    move |menu, _, cx| {
+                                        Self::append_nested_items(menu, items.clone(), cx)
+                                    },
+                                );
                             }
                             menu
                         }))
@@ -352,15 +382,15 @@ impl ApplicationMenu {
                             window,
                             cx,
                         )
-                        .aria_label("Application menu")
-                        .tooltip(Tooltip::text("Main Menu")),
+                        .aria_label(Self::title("Application menu", cx))
+                        .tooltip(Tooltip::text(Self::title("Main Menu", cx))),
                     )
                     .with_handle(handle),
             )
             .into_any_element()
     }
 
-    fn render_standard_menu(&self, entry: &MenuEntry) -> impl IntoElement {
+    fn render_standard_menu(&self, entry: &MenuEntry, cx: &App) -> impl IntoElement {
         let current_handle = entry.handle.clone();
 
         let menu_name = entry.menu.name.clone();
@@ -383,7 +413,7 @@ impl ApplicationMenu {
                     .trigger(
                         Button::new(
                             SharedString::from(format!("{}-menu-trigger", menu_name)),
-                            menu_name,
+                            Self::title(&menu_name, cx),
                         )
                         .style(ButtonStyle::Subtle)
                         .label_size(LabelSize::Small)
@@ -529,13 +559,13 @@ impl Render for ApplicationMenu {
             .flex_row()
             .gap_x_1()
             .when(!all_menus_shown && !self.entries.is_empty(), |this| {
-                this.child(self.render_application_menu(&self.entries[0]))
+                this.child(self.render_application_menu(&self.entries[0], cx))
             })
             .when(all_menus_shown, |this| {
                 this.children(
                     self.entries
                         .iter()
-                        .map(|entry| self.render_standard_menu(entry)),
+                        .map(|entry| self.render_standard_menu(entry, cx)),
                 )
             })
             .into_any_element()
@@ -578,7 +608,8 @@ mod tests {
     fn fleet_menu_preserves_nested_settings_and_all_application_actions(cx: &mut TestAppContext) {
         init_test(cx);
         let (application_menu, cx) = cx.add_window_view(ApplicationMenu::new);
-        application_menu.update(cx, |menu, _| {
+        application_menu.update(cx, |menu, cx| {
+            cx.set_global(gpui::i18n::InterfaceLocale::SimplifiedChinese);
             let mut application = owned_menu(product_config::APP_NAME, "About NovCode");
             application.items.push(OwnedMenuItem::Submenu(owned_menu("Settings", "Open Settings")));
             application.items.push(owned_menu("application", "Quit NovCode").items.remove(0));
@@ -586,6 +617,8 @@ mod tests {
                 std::iter::once(application).chain(["File", "Edit", "Selection", "View", "Go", "Run", "Window", "Help"].map(|name| owned_menu(name, "Original action"))).collect()
             );
             let fleet = menu.fleet_menus();
+            assert_eq!(ApplicationMenu::title(&fleet[0].name, cx), "文件");
+            assert_eq!(ApplicationMenu::title(&fleet[7].name, cx), "窗口");
             assert_eq!(fleet.iter().map(|menu| menu.name.as_ref()).collect::<Vec<_>>(), ["File", "Edit", "View", "Goto", "Code", "Run", "Git", "Window", "Help"]);
             assert!(matches!(&fleet[0].items[0], OwnedMenuItem::Submenu(settings) if settings.name == "Settings" && settings.items.len() == 1));
             assert!(fleet[0].items.iter().any(|item| matches!(item, OwnedMenuItem::Action { name, .. } if name == "Quit NovCode")));

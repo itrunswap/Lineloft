@@ -286,7 +286,7 @@ impl Render for DockerTool {
                         DockerKind::ICON
                     },
                     "Docker",
-                    description,
+                    gpui::i18n::translate(cx, description),
                     Some(
                         v_flex()
                             .gap_2()
@@ -294,29 +294,42 @@ impl Render for DockerTool {
                                 h_flex()
                                     .gap_2()
                                     .child(
-                                        Button::new("locate-docker", "Locate Docker…")
-                                            .disabled(self.busy)
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                        Button::new(
+                                            "locate-docker",
+                                            gpui::i18n::translate(cx, "Locate Docker…"),
+                                        )
+                                        .disabled(self.busy)
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
                                                 this.locate(window, cx)
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .child(
-                                        Button::new("retry-docker", "Refresh")
-                                            .disabled(self.busy)
-                                            .on_click(cx.listener(|this, _, window, cx| {
+                                        Button::new(
+                                            "retry-docker",
+                                            gpui::i18n::translate(cx, "Refresh"),
+                                        )
+                                        .disabled(self.busy)
+                                        .on_click(
+                                            cx.listener(|this, _, window, cx| {
                                                 this.refresh(window, cx)
-                                            })),
+                                            }),
+                                        ),
                                     ),
                             )
                             .when(self.error.is_some(), |this| {
                                 this.child(
                                     Button::new(
                                         "docker-details",
-                                        if self.show_details {
-                                            "Hide Details"
-                                        } else {
-                                            "Show Details"
-                                        },
+                                        gpui::i18n::translate(
+                                            cx,
+                                            if self.show_details {
+                                                "Hide Details"
+                                            } else {
+                                                "Show Details"
+                                            },
+                                        ),
                                     )
                                     .on_click(cx.listener(
                                         |this, _, _, cx| {
@@ -342,18 +355,24 @@ impl Render for DockerTool {
             .h(px(32.))
             .px_2()
             .gap_1()
-            .child(Label::new("Containers · local Docker context").size(LabelSize::Small))
+            .child(
+                Label::new(gpui::i18n::translate(
+                    cx,
+                    "Containers · local Docker context",
+                ))
+                .size(LabelSize::Small),
+            )
             .child(div().flex_1())
             .child(
                 IconButton::new("docker-executable", IconName::Settings)
                     .disabled(self.busy)
-                    .tooltip(Tooltip::text("Locate Docker"))
+                    .tooltip(Tooltip::localized("Locate Docker"))
                     .on_click(cx.listener(|this, _, window, cx| this.locate(window, cx))),
             )
             .child(
                 IconButton::new("refresh-containers", IconName::ArrowCircle)
                     .disabled(self.busy)
-                    .tooltip(Tooltip::text("Refresh Containers"))
+                    .tooltip(Tooltip::localized("Refresh Containers"))
                     .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
             );
         if let Some(id) = &self.selected {
@@ -364,17 +383,18 @@ impl Render for DockerTool {
                 ("Inspect", "inspect"),
             ] {
                 let id = id.clone();
-                toolbar =
-                    toolbar.child(Button::new(operation, label).disabled(self.busy).on_click(
-                        cx.listener(move |this, _, window, cx| {
+                toolbar = toolbar.child(
+                    Button::new(operation, gpui::i18n::translate(cx, label))
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
                             let mut args = vec![operation.to_string()];
                             if operation == "logs" {
                                 args.extend(["--tail".into(), "200".into()]);
                             }
                             args.push(id.clone());
                             this.run(args, false, window, cx);
-                        }),
-                    ));
+                        })),
+                );
             }
         }
         v_flex()
@@ -384,9 +404,9 @@ impl Render for DockerTool {
             .child(toolbar)
             .when(self.busy, |this| {
                 this.child(
-                    div()
-                        .px_3()
-                        .child(Label::new("Loading…").color(Color::Muted)),
+                    div().px_3().child(
+                        Label::new(gpui::i18n::translate(cx, "Loading…")).color(Color::Muted),
+                    ),
                 )
             })
             .when_some(self.error.clone(), |this, error| {
@@ -397,8 +417,11 @@ impl Render for DockerTool {
                 |this| {
                     this.child(
                         div().p_3().child(
-                            Label::new("No containers in the current Docker context")
-                                .color(Color::Muted),
+                            Label::new(gpui::i18n::translate(
+                                cx,
+                                "No containers in the current Docker context",
+                            ))
+                            .color(Color::Muted),
                         ),
                     )
                 },

@@ -596,7 +596,7 @@ impl Render for WebPreview {
                     .child(
                         IconButton::new("preview-back", IconName::ArrowLeft)
                             .disabled(!self.can_go_back)
-                            .tooltip(Tooltip::text("Back"))
+                            .tooltip(Tooltip::localized("Back"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.browser_action(WebView::go_back, cx)
                             })),
@@ -604,7 +604,7 @@ impl Render for WebPreview {
                     .child(
                         IconButton::new("preview-forward", IconName::ArrowRight)
                             .disabled(!self.can_go_forward)
-                            .tooltip(Tooltip::text("Forward"))
+                            .tooltip(Tooltip::localized("Forward"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.browser_action(WebView::go_forward, cx)
                             })),
@@ -612,7 +612,7 @@ impl Render for WebPreview {
                     .child(div().flex_1().min_w_0().child(self.address.clone()))
                     .child(
                         IconButton::new("preview-reload", IconName::ArrowCircle)
-                            .tooltip(Tooltip::text(if loaded {
+                            .tooltip(Tooltip::localized(if loaded {
                                 "Reload"
                             } else {
                                 "Load preview"
@@ -627,7 +627,7 @@ impl Render for WebPreview {
                     )
                     .child(
                         IconButton::new("preview-open-browser", IconName::ArrowUpRight)
-                            .tooltip(Tooltip::text("Open in Browser"))
+                            .tooltip(Tooltip::localized("Open in Browser"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 match preview_url(&this.address.read(cx).text(cx)) {
                                     Ok(address) => cx.open_url(&address),
@@ -641,11 +641,14 @@ impl Render for WebPreview {
             )
             .when(self.loading, |this| {
                 this.child(
-                    Label::new(if self.creating {
-                        "Starting browser…"
-                    } else {
-                        "Loading…"
-                    })
+                    Label::new(gpui::i18n::translate(
+                        cx,
+                        if self.creating {
+                            "Starting browser…"
+                        } else {
+                            "Loading…"
+                        },
+                    ))
                     .size(LabelSize::Small)
                     .color(Color::Muted),
                 )
@@ -669,10 +672,10 @@ impl Render for WebPreview {
                     .when_some(self.error.clone(), |this, error| {
                         this.child(tool_empty_state(
                             IconName::Eye,
-                            "Preview unavailable",
+                            gpui::i18n::translate(cx, "Preview unavailable"),
                             error,
                             Some(
-                                Button::new("preview-retry", "Reload")
+                                Button::new("preview-retry", gpui::i18n::translate(cx, "Reload"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.surface.borrow_mut().release();
                                         this.navigate(window, cx);
@@ -684,8 +687,11 @@ impl Render for WebPreview {
                     .when(self.error.is_none() && !loaded, |this| {
                         this.child(tool_empty_state(
                             IconName::Eye,
-                            "Preview",
-                            "Enter a web address and press Enter to preview your application",
+                            gpui::i18n::translate(cx, "Preview"),
+                            gpui::i18n::translate(
+                                cx,
+                                "Enter a web address and press Enter to preview your application",
+                            ),
                             None,
                         ))
                     })

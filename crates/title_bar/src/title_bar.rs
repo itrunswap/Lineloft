@@ -101,8 +101,14 @@ fn workbench_action_button(
 ) -> IconButton {
     let tooltip_action = action.boxed_clone();
     workbench_icon_button(id, icon, window, cx)
-        .aria_label(label)
-        .tooltip(move |_, cx| Tooltip::for_action(label, tooltip_action.as_ref(), cx))
+        .aria_label(gpui::i18n::translate(cx, label))
+        .tooltip(move |_, cx| {
+            Tooltip::for_action(
+                gpui::i18n::translate(cx, label),
+                tooltip_action.as_ref(),
+                cx,
+            )
+        })
         .on_click(move |_, window, cx| window.dispatch_action(action.boxed_clone(), cx))
 }
 
@@ -528,43 +534,133 @@ impl Render for TitleBar {
             h_flex()
                 .pr_1()
                 .gap_1()
-                .when(fleet, |this| this.h_full().flex_shrink_0().gap(WorkbenchTokens::TITLE_BUTTON_GAP).pr(px(8.)))
+                .when(fleet, |this| {
+                    this.h_full()
+                        .flex_shrink_0()
+                        .gap(WorkbenchTokens::TITLE_BUTTON_GAP)
+                        .pr(px(8.))
+                })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .when(fleet, |this| {
                     this.children(self.activity_indicator.clone().map(|indicator| {
-                        div().max_w(px(240.)).min_w_0().overflow_hidden().child(indicator)
+                        div()
+                            .max_w(px(240.))
+                            .min_w_0()
+                            .overflow_hidden()
+                            .child(indicator)
                     }))
-                    .child(self.language_services_control.clone().map(IntoElement::into_any_element).unwrap_or_else(|| self.render_language_services(window, cx).into_any_element()))
-                    .child(workbench_action_button(
-                        "fleet-run", IconName::WorkbenchRun, "Run Task", zed_actions::Spawn::modal(), window, cx,
-                    ).on_click(cx.listener(|this, _, window, cx| {
-                        this.workspace.update(cx, |workspace, cx| {
-                            if let Some(provider) = workspace.debugger_provider() {
-                                provider.spawn_task_or_modal(workspace, &zed_actions::Spawn::modal(), window, cx);
-                            } else {
-                                workspace.focus_handle(cx).dispatch_action(&zed_actions::Spawn::modal(), window, cx);
-                            }
-                        }).log_err();
-                    })))
-                    .child(workbench_icon_button("fleet-file-finder", IconName::WorkbenchSearch, window, cx)
-                        .tab_index(0_isize).aria_label("Goto").tooltip(Tooltip::text("Goto"))
+                    .child(
+                        self.language_services_control
+                            .clone()
+                            .map(IntoElement::into_any_element)
+                            .unwrap_or_else(|| {
+                                self.render_language_services(window, cx).into_any_element()
+                            }),
+                    )
+                    .child(
+                        workbench_action_button(
+                            "fleet-run",
+                            IconName::WorkbenchRun,
+                            "Run Task",
+                            zed_actions::Spawn::modal(),
+                            window,
+                            cx,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.workspace
+                                .update(cx, |workspace, cx| {
+                                    if let Some(provider) = workspace.debugger_provider() {
+                                        provider.spawn_task_or_modal(
+                                            workspace,
+                                            &zed_actions::Spawn::modal(),
+                                            window,
+                                            cx,
+                                        );
+                                    } else {
+                                        workspace.focus_handle(cx).dispatch_action(
+                                            &zed_actions::Spawn::modal(),
+                                            window,
+                                            cx,
+                                        );
+                                    }
+                                })
+                                .log_err();
+                        })),
+                    )
+                    .child(
+                        workbench_icon_button(
+                            "fleet-file-finder",
+                            IconName::WorkbenchSearch,
+                            window,
+                            cx,
+                        )
+                        .tab_index(0_isize)
+                        .aria_label(gpui::i18n::translate(cx, "Goto"))
+                        .tooltip(Tooltip::text(gpui::i18n::translate(cx, "Goto")))
                         .on_click(|_, window, cx| {
-                            if let Some(action) = cx.build_action("file_finder::Toggle", None).log_err() {
+                            if let Some(action) =
+                                cx.build_action("file_finder::Toggle", None).log_err()
+                            {
                                 window.dispatch_action(action, cx);
                             }
-                        }))
+                        }),
+                    )
                     .child(self.render_notifications_button(window, cx))
-                    .child(PopoverMenu::new("fleet-settings-menu")
-                        .menu(|window, cx| Some(ContextMenu::build(window, cx, |menu, _, _| menu
-                            .action("Settings", Box::new(zed_actions::OpenSettings))
-                            .action("Keymap", Box::new(zed_actions::OpenKeymap))
-                            .separator()
-                            .action("Color Theme", Box::new(zed_actions::theme_selector::Toggle::default()))
-                            .action("Icon Theme", Box::new(zed_actions::icon_theme_selector::Toggle::default()))
-                            .separator()
-                            .action("Extensions", Box::new(zed_actions::Extensions::default())))))
-                        .trigger(workbench_icon_button("fleet-settings", IconName::WorkbenchSettings, window, cx)
-                            .tab_index(0_isize).aria_label("Settings").tooltip(Tooltip::text("Settings"))))
+                    .child(
+                        PopoverMenu::new("fleet-settings-menu")
+                            .menu(|window, cx| {
+                                Some(ContextMenu::build(window, cx, |menu, _, cx| {
+                                    menu.action(
+                                        gpui::i18n::translate(cx, "Settings"),
+                                        Box::new(zed_actions::OpenSettings),
+                                    )
+                                    .when_some(
+                                        cx.build_action(
+                                            "settings_editor::ChangeDisplayLanguage",
+                                            None,
+                                        )
+                                        .ok(),
+                                        |menu, action| {
+                                            menu.action(
+                                                gpui::i18n::translate(cx, "Display Language…"),
+                                                action,
+                                            )
+                                        },
+                                    )
+                                    .action(
+                                        gpui::i18n::translate(cx, "Keymap"),
+                                        Box::new(zed_actions::OpenKeymap),
+                                    )
+                                    .separator()
+                                    .action(
+                                        gpui::i18n::translate(cx, "Color Theme"),
+                                        Box::new(zed_actions::theme_selector::Toggle::default()),
+                                    )
+                                    .action(
+                                        gpui::i18n::translate(cx, "Icon Theme"),
+                                        Box::new(
+                                            zed_actions::icon_theme_selector::Toggle::default(),
+                                        ),
+                                    )
+                                    .separator()
+                                    .action(
+                                        gpui::i18n::translate(cx, "Extensions"),
+                                        Box::new(zed_actions::Extensions::default()),
+                                    )
+                                }))
+                            })
+                            .trigger(
+                                workbench_icon_button(
+                                    "fleet-settings",
+                                    IconName::WorkbenchSettings,
+                                    window,
+                                    cx,
+                                )
+                                .tab_index(0_isize)
+                                .aria_label(gpui::i18n::translate(cx, "Settings"))
+                                .tooltip(Tooltip::text(gpui::i18n::translate(cx, "Settings"))),
+                            ),
+                    )
                 })
                 .map(|this| {
                     #[cfg(feature = "collaboration")]
@@ -594,9 +690,10 @@ impl Render for TitleBar {
                             ),
                     )
                 })
-                .when(!fleet && TitleBarSettings::get_global(cx).show_user_menu, |this| {
-                    this.child(self.render_user_menu_button(cx))
-                })
+                .when(
+                    !fleet && TitleBarSettings::get_global(cx).show_user_menu,
+                    |this| this.child(self.render_user_menu_button(cx)),
+                )
                 .into_any_element(),
         );
 
@@ -677,9 +774,9 @@ impl TitleBar {
                     })
                     .collect::<Vec<_>>();
                 Some(ContextMenu::build(window, cx, |mut menu, _, cx| {
-                    menu = menu.header("Language Services");
+                    menu = menu.header(gpui::i18n::translate(cx, "Language Services"));
                     if servers.is_empty() {
-                        menu = menu.label("No language servers running");
+                        menu = menu.label(gpui::i18n::translate(cx, "No language servers running"));
                     }
                     for server in servers {
                         menu = menu.label(server);
@@ -688,7 +785,9 @@ impl TitleBar {
                         .build_action("dev::OpenLanguageServerLogs", None)
                         .log_err()
                     {
-                        menu = menu.separator().action("Language Server Logs", action);
+                        menu = menu
+                            .separator()
+                            .action(gpui::i18n::translate(cx, "Language Server Logs"), action);
                     }
                     menu
                 }))
@@ -701,8 +800,11 @@ impl TitleBar {
                     cx,
                 )
                 .icon_color(if busy { Color::Accent } else { Color::Default })
-                .aria_label("Language Services")
-                .tooltip(Tooltip::text("Language Services")),
+                .aria_label(gpui::i18n::translate(cx, "Language Services"))
+                .tooltip(Tooltip::text(gpui::i18n::translate(
+                    cx,
+                    "Language Services",
+                ))),
             )
     }
 
@@ -722,8 +824,11 @@ impl TitleBar {
                     .when(count > 0, |button| {
                         button.indicator(Indicator::dot().color(Color::Accent))
                     })
-                    .aria_label("Notifications")
-                    .tooltip(Tooltip::text(format!("Notifications ({count})"))),
+                    .aria_label(gpui::i18n::translate(cx, "Notifications"))
+                    .tooltip(Tooltip::text(format!(
+                        "{} ({count})",
+                        gpui::i18n::translate(cx, "Notifications")
+                    ))),
             )
     }
 
@@ -1648,7 +1753,7 @@ impl TitleBar {
                 let is_agent = matches!(current_layout, WindowLayout::Agent(_));
                 let is_custom = matches!(current_layout, WindowLayout::Custom(_));
 
-                ContextMenu::build(window, cx, |menu, _, _cx| {
+                ContextMenu::build(window, cx, |menu, _, cx| {
                     menu.when(is_signed_in, |this| {
                         let username = username.clone();
                         this.custom_entry(
@@ -1742,18 +1847,24 @@ impl TitleBar {
 
                         this.separator()
                     })
-                    .action("Settings", zed_actions::OpenSettings.boxed_clone())
-                    .action("Keymap", Box::new(zed_actions::OpenKeymap))
                     .action(
-                        "Themes…",
+                        gpui::i18n::translate(cx, "Settings"),
+                        zed_actions::OpenSettings.boxed_clone(),
+                    )
+                    .action(
+                        gpui::i18n::translate(cx, "Keymap"),
+                        Box::new(zed_actions::OpenKeymap),
+                    )
+                    .action(
+                        gpui::i18n::translate(cx, "Themes…"),
                         zed_actions::theme_selector::Toggle::default().boxed_clone(),
                     )
                     .action(
-                        "Icon Themes…",
+                        gpui::i18n::translate(cx, "Icon Themes…"),
                         zed_actions::icon_theme_selector::Toggle::default().boxed_clone(),
                     )
                     .action(
-                        "Extensions",
+                        gpui::i18n::translate(cx, "Extensions"),
                         zed_actions::Extensions::default().boxed_clone(),
                     )
                     .when(ai_enabled, |menu| {

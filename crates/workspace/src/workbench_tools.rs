@@ -101,7 +101,7 @@ fn navigation_button(
     selected: bool,
     cx: &App,
 ) -> ui::ButtonLike {
-    workbench_layout::selection_tab(label, label, selected, cx)
+    workbench_layout::selection_tab(label, gpui::i18n::translate(cx, label), selected, cx)
         .tab_index(0_isize)
         .on_click(move |_, window, cx| {
             if active != kind {
@@ -118,7 +118,10 @@ fn navigation_button(
                                 workspace.show_toast(
                                     crate::Toast::new(
                                         crate::NotificationId::unique::<OpenFileSymbols>(),
-                                        "Open a single file to search its symbols",
+                                        gpui::i18n::translate(
+                                            cx,
+                                            "Open a single file to search its symbols",
+                                        ),
                                     ),
                                     cx,
                                 )
@@ -293,7 +296,10 @@ impl Render for DraggedTool {
             .py_1()
             .rounded_md()
             .bg(cx.theme().colors().elevated_surface_background)
-            .child(Label::new(tool_label(self.panel.persistent_name())))
+            .child(Label::new(gpui::i18n::translate(
+                cx,
+                tool_label(self.panel.persistent_name()),
+            )))
     }
 }
 
@@ -651,6 +657,7 @@ pub(crate) struct ToolSelector {
     selected: usize,
     scroll_handle: ScrollHandle,
     _input_subscription: Subscription,
+    _language_subscription: Subscription,
 }
 
 impl ToolSelector {
@@ -674,7 +681,8 @@ impl ToolSelector {
         cx: &mut Context<Self>,
     ) -> Self {
         let input = cx.new(|cx| {
-            InputField::new(window, cx, "Search tools")
+            let placeholder = gpui::i18n::translate(cx, "Search tools");
+            InputField::new(window, cx, placeholder)
                 .start_icon(IconName::MagnifyingGlass)
                 .label_min_width(px(0.))
         });
@@ -700,6 +708,17 @@ impl ToolSelector {
             selected: 0,
             scroll_handle: ScrollHandle::new(),
             _input_subscription: subscription,
+            _language_subscription: cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+                window,
+                |this, window, cx| {
+                    let editor = this.input.read(cx).editor().clone();
+                    editor.set_placeholder_text(
+                        gpui::i18n::translate(cx, "Search tools"),
+                        window,
+                        cx,
+                    );
+                },
+            ),
         }
     }
 
@@ -709,7 +728,11 @@ impl ToolSelector {
             .rows
             .iter()
             .enumerate()
-            .filter(|(_, row)| row.label.to_lowercase().contains(query.trim()))
+            .filter(|(_, row)| {
+                row.label.to_lowercase().contains(query.trim())
+                    || gpui::i18n::chinese_text(row.label)
+                        .is_some_and(|label| label.contains(query.trim()))
+            })
             .map(|(index, _)| index)
             .collect();
         self.selected = 0;
@@ -812,7 +835,7 @@ impl Render for ToolSelector {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll_handle)
                     .when(self.matches.is_empty(), |this| {
-                        this.child(Label::new("No matching tools").color(Color::Muted))
+                        this.child(Label::new(gpui::i18n::translate(cx, "No matching tools")).color(Color::Muted))
                     })
                     .children(
                         self.matches
@@ -832,11 +855,11 @@ impl Render for ToolSelector {
                                             |this| {
                                                 this.child(
                                                     div().px_1().pt_2().pb_1().child(
-                                                        Label::new(if row.active {
+                                                        Label::new(gpui::i18n::translate(cx, if row.active {
                                                             "Active"
                                                         } else {
                                                             "New"
-                                                        })
+                                                        }))
                                                         .size(LabelSize::Small)
                                                         .color(Color::Muted),
                                                     ),
@@ -858,10 +881,10 @@ impl Render for ToolSelector {
                                                 .start_slot(
                                                     Icon::new(row.icon).size(IconSize::Small),
                                                 )
-                                                .child(Label::new(row.label).size(LabelSize::Custom(workbench_layout::WorkbenchTokens::label_size(cx))))
+                                                .child(Label::new(gpui::i18n::translate(cx, row.label)).size(LabelSize::Custom(workbench_layout::WorkbenchTokens::label_size(cx))))
                                                 .when_some(row.location, |this, position| {
                                                     this.end_slot(
-                                                        Label::new(position.label())
+                                                        Label::new(gpui::i18n::translate(cx, position.label()))
                                                             .size(LabelSize::Small)
                                                             .color(Color::Muted),
                                                     )

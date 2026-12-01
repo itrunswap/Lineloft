@@ -267,7 +267,18 @@ impl SearchToolControls {
         let mut input = |placeholder: &'static str, text: &str| {
             cx.new(|cx| {
                 let mut editor = Editor::single_line(window, cx);
-                editor.set_placeholder_text(placeholder, window, cx);
+                cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+                    window,
+                    move |editor: &mut Editor, window, cx| {
+                        editor.set_placeholder_text(
+                            gpui::i18n::translate(cx, placeholder),
+                            window,
+                            cx,
+                        );
+                    },
+                )
+                .detach();
+                editor.set_placeholder_text(gpui::i18n::translate(cx, placeholder), window, cx);
                 editor.set_text(text, window, cx);
                 editor
             })
@@ -275,6 +286,14 @@ impl SearchToolControls {
         let replacement = input("Replace with…", &state.replacement);
         let include = input("Include: src/**, *.rs", &state.include);
         let exclude = input("Exclude: vendor/**, *.lock", &state.exclude);
+        cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+            window,
+            |picker: &mut Picker<Delegate>, window, cx| {
+                picker.refresh_placeholder(window, cx);
+                cx.notify();
+            },
+        )
+        .detach();
         let subscriptions = [(&replacement, false), (&include, true), (&exclude, true)]
             .into_iter()
             .map(|(editor, affects_query)| {
@@ -382,32 +401,38 @@ impl SearchToolControls {
                 h_flex()
                     .gap_1()
                     .child(
-                        Button::new("search-tool-toggle-replace", "Replace")
-                            .size(ButtonSize::Compact)
-                            .toggle_state(self.show_replace)
-                            .on_click(cx.listener(|picker, _, _, cx| {
-                                if let Some(controls) = &mut picker.delegate.tool_controls {
-                                    controls.show_replace = !controls.show_replace;
-                                }
-                                cx.notify();
-                            })),
+                        Button::new(
+                            "search-tool-toggle-replace",
+                            gpui::i18n::translate(cx, "Replace"),
+                        )
+                        .size(ButtonSize::Compact)
+                        .toggle_state(self.show_replace)
+                        .on_click(cx.listener(|picker, _, _, cx| {
+                            if let Some(controls) = &mut picker.delegate.tool_controls {
+                                controls.show_replace = !controls.show_replace;
+                            }
+                            cx.notify();
+                        })),
                     )
                     .child(
-                        Button::new("search-tool-toggle-filters", "Paths")
-                            .size(ButtonSize::Compact)
-                            .toggle_state(self.show_filters)
-                            .on_click(cx.listener(|picker, _, window, cx| {
-                                if let Some(controls) = &mut picker.delegate.tool_controls {
-                                    controls.show_filters = !controls.show_filters;
-                                }
-                                picker.refresh(window, cx);
-                            })),
+                        Button::new(
+                            "search-tool-toggle-filters",
+                            gpui::i18n::translate(cx, "Paths"),
+                        )
+                        .size(ButtonSize::Compact)
+                        .toggle_state(self.show_filters)
+                        .on_click(cx.listener(|picker, _, window, cx| {
+                            if let Some(controls) = &mut picker.delegate.tool_controls {
+                                controls.show_filters = !controls.show_filters;
+                            }
+                            picker.refresh(window, cx);
+                        })),
                     )
                     .child(div().flex_1())
                     .child(
                         IconButton::new("search-tool-refresh", IconName::ArrowCircle)
-                            .aria_label("Refresh Search")
-                            .tooltip(Tooltip::text("Refresh Search"))
+                            .aria_label(gpui::i18n::translate(cx, "Refresh Search"))
+                            .tooltip(Tooltip::text(gpui::i18n::translate(cx, "Refresh Search")))
                             .on_click(
                                 cx.listener(|picker, _, window, cx| picker.refresh(window, cx)),
                             ),
@@ -426,8 +451,11 @@ impl SearchToolControls {
                         .child(
                             IconButton::new("search-tool-replace-next", IconName::ReplaceNext)
                                 .disabled(disabled)
-                                .aria_label("Replace Selected Match")
-                                .tooltip(Tooltip::text("Replace Selected Match"))
+                                .aria_label(gpui::i18n::translate(cx, "Replace Selected Match"))
+                                .tooltip(Tooltip::text(gpui::i18n::translate(
+                                    cx,
+                                    "Replace Selected Match",
+                                )))
                                 .on_click(cx.listener(|picker, _, window, cx| {
                                     Self::replace(picker, false, window, cx)
                                 })),
@@ -435,11 +463,11 @@ impl SearchToolControls {
                         .child(
                             IconButton::new("search-tool-replace-all", IconName::ReplaceAll)
                                 .disabled(disabled)
-                                .aria_label("Replace All Results")
-                                .tooltip(Tooltip::text(format!(
-                                    "Replace All {} Results",
-                                    delegate.matches.len()
-                                )))
+                                .aria_label(gpui::i18n::translate(cx, "Replace All Results"))
+                                .tooltip(Tooltip::text(
+                                    gpui::i18n::translate(cx, "Replace All {count} Results")
+                                        .replace("{count}", &delegate.matches.len().to_string()),
+                                ))
                                 .on_click(cx.listener(|picker, _, window, cx| {
                                     Self::replace(picker, true, window, cx)
                                 })),
@@ -452,10 +480,18 @@ impl SearchToolControls {
             })
             .when_some(self.error.clone(), |this, error| {
                 this.child(
-                    Label::new(error)
-                        .size(LabelSize::Small)
-                        .color(Color::Error)
-                        .line_clamp(3),
+                    Label::new(match error.as_str() {
+                        "A matching file is read-only"
+                        | "Search results changed; refresh the search before replacing"
+                        | "Search changed before replacement"
+                        | "Replacement text changed"
+                        | "Invalid include pattern"
+                        | "Invalid exclude pattern" => gpui::i18n::translate(cx, &error),
+                        _ => &error,
+                    })
+                    .size(LabelSize::Small)
+                    .color(Color::Error)
+                    .line_clamp(3),
                 )
             })
             .into_any_element()
@@ -914,6 +950,28 @@ mod tests {
             assert_eq!(state.include, "two.rs");
             assert_eq!(state.replacement, "replacement");
             assert!(state.show_filters && state.show_replace);
+        });
+    }
+
+    #[gpui::test]
+    async fn changing_language_preserves_search_and_replacement_text(cx: &mut TestAppContext) {
+        let (workspace, window) = setup(cx).await;
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        let (_tool, picker) = new_tool(&workspace, cx).await;
+        picker.update_in(cx, |picker, window, cx| {
+            picker.set_query("Search", window, cx);
+            let replacement = &picker.delegate.tool_controls.as_ref().unwrap().replacement;
+            replacement.update(cx, |editor, cx| editor.set_text("Commit", window, cx));
+            cx.set_global(gpui::i18n::InterfaceLocale::SimplifiedChinese);
+        });
+        cx.run_until_parked();
+        picker.update(cx, |picker, cx| {
+            assert_eq!(picker.query(cx), "Search");
+            let replacement = &picker.delegate.tool_controls.as_ref().unwrap().replacement;
+            replacement.update(cx, |editor, cx| {
+                assert_eq!(editor.text(cx), "Commit");
+                assert_eq!(editor.placeholder_text(cx).as_deref(), Some("替换为…"));
+            });
         });
     }
 

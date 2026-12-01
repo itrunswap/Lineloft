@@ -10,6 +10,7 @@ use editor::{
     MultiBufferOffset, SizingBehavior,
 };
 use fuzzy::StringMatchCandidate;
+use gpui::i18n::translate;
 use gpui::{
     Action as _, AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle,
     Hsla, Render, Subscription, Task, TextStyle, WeakEntity, actions,
@@ -50,7 +51,7 @@ pub struct Console {
     history: SearchHistory,
     cursor: SearchHistoryCursor,
     source: OutputSource,
-    empty_message: SharedString,
+    empty_message: &'static str,
     retained_events: VecDeque<OutputEvent>,
     retained_bytes: usize,
 }
@@ -69,7 +70,11 @@ impl Console {
         let this = cx.weak_entity();
         let query_bar = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Evaluate in the selected stack frame", window, cx);
+            editor.set_placeholder_text(
+                translate(cx, "Evaluate in the selected stack frame"),
+                window,
+                cx,
+            );
             editor.set_use_autoclose(false);
             editor.set_show_gutter(false, cx);
             editor.set_show_wrap_guides(false, cx);
@@ -109,9 +114,7 @@ impl Console {
             ),
             cursor: Default::default(),
             source: OutputSource::Evaluation,
-            empty_message:
-                "Pause at a breakpoint to evaluate an expression in the selected stack frame."
-                    .into(),
+            empty_message: "Pause at a breakpoint to evaluate an expression in the selected stack frame.",
             retained_events: VecDeque::new(),
             retained_bytes: 0,
         }
@@ -126,7 +129,7 @@ impl Console {
     ) -> Self {
         let mut console = Self::new(session, stack_frame_list, variable_list, window, cx);
         console.source = OutputSource::Adapter;
-        console.empty_message = "Waiting for program output. Attached processes may keep their output in the terminal where they were started.".into();
+        console.empty_message = "Waiting for program output. Attached processes may keep their output in the terminal where they were started.";
         console
     }
 
@@ -560,14 +563,14 @@ impl Render for Console {
         self.update_output(window, cx);
         let empty_message = if self.session.read(cx).is_terminated() {
             if self.source == OutputSource::Evaluation {
-                "Session ended without any expression evaluations.".into()
+                "Session ended without any expression evaluations."
             } else {
-                "Session ended without output. For attached processes, check the original terminal or log file.".into()
+                "Session ended without output. For attached processes, check the original terminal or log file."
             }
         } else if self.source == OutputSource::Evaluation && self.can_evaluate(cx) {
-            "Enter an expression below to evaluate it in the selected stack frame.".into()
+            "Enter an expression below to evaluate it in the selected stack frame."
         } else {
-            self.empty_message.clone()
+            self.empty_message
         };
 
         v_flex()
@@ -588,7 +591,7 @@ impl Render for Console {
                     .when(self.retained_events.is_empty(), |this| {
                         this.child(
                             div().absolute().inset_0().p_4().child(
-                                Label::new(empty_message)
+                                Label::new(translate(cx, empty_message))
                                     .color(Color::Muted)
                                     .size(LabelSize::Small),
                             ),
@@ -601,9 +604,9 @@ impl Render for Console {
                     this.child(
                         div().px_2().py_1().child(
                             Label::new(if self.session.read(cx).is_terminated() {
-                                "Session ended. Evaluation history is preserved."
+                                translate(cx, "Session ended. Evaluation history is preserved.")
                             } else {
-                                "Pause and select a stack frame to evaluate."
+                                translate(cx, "Pause and select a stack frame to evaluate.")
                             })
                             .color(Color::Muted)
                             .size(LabelSize::Small),
@@ -629,13 +632,13 @@ impl Render for Console {
                             })
                             .layer(ui::ElevationIndex::ModalSurface)
                             .size(ui::ButtonSize::Compact)
-                            .child(Label::new("Evaluate"))
+                            .child(Label::new(translate(cx, "Evaluate")))
                             .tooltip({
                                 let query_focus_handle = query_focus_handle.clone();
 
                                 move |_window, cx| {
                                     Tooltip::for_action_in(
-                                        "Evaluate",
+                                        translate(cx, "Evaluate"),
                                         &Confirm,
                                         &query_focus_handle,
                                         cx,

@@ -1,6 +1,7 @@
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
 fn main() {
+    generate_interface_catalog();
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo::rustc-check-cfg=cfg(gles)");
 
@@ -32,6 +33,67 @@ fn main() {
         #[cfg(feature = "windows-manifest")]
         embed_resource();
     }
+}
+
+fn generate_interface_catalog() {
+    use std::{collections::BTreeMap, fmt::Write, fs, path::Path};
+
+    let directory = Path::new("resources/i18n");
+    println!("cargo:rerun-if-changed={}", directory.display());
+    let mut messages = BTreeMap::new();
+    for entry in fs::read_dir(directory).expect("read interface catalogs") {
+        let path = entry.expect("read catalog entry").path();
+        if !path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with(".zh-CN.json"))
+        {
+            continue;
+        }
+        let data = fs::read(&path).expect("read catalog");
+        let catalog: BTreeMap<String, String> = serde_json::from_slice(&data)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        for (key, value) in catalog {
+            assert!(
+                !key.trim().is_empty() && !value.trim().is_empty(),
+                "empty translation in {}",
+                path.display()
+            );
+            assert_eq!(
+                message_variables(&key),
+                message_variables(&value),
+                "translation variables changed for {key:?} in {}",
+                path.display()
+            );
+            if let Some(previous) = messages.insert(key.clone(), value.clone()) {
+                assert_eq!(
+                    previous,
+                    value,
+                    "conflicting translations of {key:?} in {}",
+                    path.display()
+                );
+            }
+        }
+    }
+    let mut code = String::from("static CHINESE: &[(&str, &str)] = &[\n");
+    for (key, value) in messages {
+        writeln!(code, "({key:?}, {value:?}),").expect("write generated catalog");
+    }
+    code.push_str("];\n");
+    let output = std::env::var_os("OUT_DIR").expect("Cargo output directory");
+    fs::write(Path::new(&output).join("interface_catalog.rs"), code)
+        .expect("save generated catalog");
+}
+
+fn message_variables(text: &str) -> std::collections::BTreeSet<&str> {
+    text.split('{')
+        .skip(1)
+        .filter_map(|part| {
+            let (name, _) = part.split_once('}')?;
+            (!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
+                .then_some(name)
+        })
+        .collect()
 }
 
 #[cfg(feature = "windows-manifest")]

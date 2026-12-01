@@ -2010,9 +2010,13 @@ impl Pane {
                     let detail = Self::file_names_for_prompt(&mut dirty_items.iter(), cx);
                     window.prompt(
                         PromptLevel::Warning,
-                        "Do you want to save changes to the following files?",
+                        gpui::i18n::translate(
+                            cx,
+                            "Do you want to save changes to the following files?",
+                        ),
                         Some(&detail),
-                        &["Save all", "Discard all", "Cancel"],
+                        &["Save all", "Discard all", "Cancel"]
+                            .map(|label| gpui::i18n::translate(cx, label)),
                         cx,
                     )
                 })?;
@@ -2061,9 +2065,11 @@ impl Pane {
                                 );
                                 window.prompt(
                                     PromptLevel::Warning,
-                                    &format!("Unable to save file: {err}"),
+                                    &gpui::i18n::translate(cx, "Unable to save file: {error}")
+                                        .replace("{error}", &err.to_string()),
                                     Some(&detail),
-                                    &["Close Without Saving", "Cancel"],
+                                    &["Close Without Saving", "Cancel"]
+                                        .map(|label| gpui::i18n::translate(cx, label)),
                                     cx,
                                 )
                             })?;
@@ -2335,9 +2341,9 @@ impl Pane {
                     pane.activate_item(item_ix, true, true, window, cx);
                     window.prompt(
                         PromptLevel::Warning,
-                        DELETED_MESSAGE,
+                        gpui::i18n::translate(cx, DELETED_MESSAGE),
                         None,
-                        &["Save", "Close", "Cancel"],
+                        &["Save", "Close", "Cancel"].map(|label| gpui::i18n::translate(cx, label)),
                         cx,
                     )
                 })?;
@@ -2370,9 +2376,10 @@ impl Pane {
                     pane.activate_item(item_ix, true, true, window, cx);
                     window.prompt(
                         PromptLevel::Warning,
-                        CONFLICT_MESSAGE,
+                        gpui::i18n::translate(cx, CONFLICT_MESSAGE),
                         None,
-                        &["Overwrite", "Discard Edits", "Cancel"],
+                        &["Overwrite", "Discard Edits", "Cancel"]
+                            .map(|label| gpui::i18n::translate(cx, label)),
                         cx,
                     )
                 })?;
@@ -2410,14 +2417,21 @@ impl Pane {
                     let answer_task = pane.update_in(cx, |pane, window, cx| {
                         if pane.save_modals_spawned.insert(item_id) {
                             pane.activate_item(item_ix, true, true, window, cx);
-                            let prompt = dirty_message_for(item.project_path(cx), path_style);
-                            Some(window.prompt(
-                                PromptLevel::Warning,
-                                &prompt,
-                                None,
-                                &["Save", "Don't Save", "Cancel"],
-                                cx,
-                            ))
+                            let prompt = dirty_message_for(
+                                item.project_path(cx),
+                                path_style,
+                                gpui::i18n::InterfaceLocale::current(cx),
+                            );
+                            Some(
+                                window.prompt(
+                                    PromptLevel::Warning,
+                                    &prompt,
+                                    None,
+                                    &["Save", "Don't Save", "Cancel"]
+                                        .map(|label| gpui::i18n::translate(cx, label)),
+                                    cx,
+                                ),
+                            )
                         } else {
                             None
                         }
@@ -3152,6 +3166,7 @@ impl Pane {
                 let pane = pane.clone();
                 let menu_context = menu_context.clone();
                 let extra_actions = item_handle.tab_extra_context_menu_actions(window, cx);
+                let locale = gpui::i18n::InterfaceLocale::current(cx);
                 ContextMenu::build(window, cx, move |mut menu, window, cx| {
                     let close_active_item_action = CloseActiveItem {
                         save_intent: None,
@@ -3181,7 +3196,7 @@ impl Pane {
                     if let Some(pane) = pane.upgrade() {
                         menu = menu
                             .entry(
-                                "Close",
+                                locale.text("Close"),
                                 Some(Box::new(close_active_item_action)),
                                 window.handler_for(&pane, move |pane, window, cx| {
                                     pane.close_item_by_id(item_id, SaveIntent::Close, window, cx)
@@ -3189,7 +3204,7 @@ impl Pane {
                                 }),
                             )
                             .item(ContextMenuItem::Entry(
-                                ContextMenuEntry::new("Close Others")
+                                ContextMenuEntry::new(locale.text("Close Others"))
                                     .action(Box::new(close_inactive_items_action.clone()))
                                     .disabled(total_items == 1)
                                     .handler(window.handler_for(&pane, move |pane, window, cx| {
@@ -3205,7 +3220,7 @@ impl Pane {
                             // We make this optional, instead of using disabled as to not overwhelm the context menu unnecessarily
                             .extend(has_multibuffer_items.then(|| {
                                 ContextMenuItem::Entry(
-                                    ContextMenuEntry::new("Close Multibuffers")
+                                    ContextMenuEntry::new(locale.text("Close Multibuffers"))
                                         .action(Box::new(close_multibuffers_action.clone()))
                                         .handler(window.handler_for(
                                             &pane,
@@ -3222,7 +3237,7 @@ impl Pane {
                             }))
                             .separator()
                             .item(ContextMenuItem::Entry(
-                                ContextMenuEntry::new("Close Left")
+                                ContextMenuEntry::new(locale.text("Close Left"))
                                     .action(Box::new(close_items_to_the_left_action.clone()))
                                     .disabled(!has_items_to_left)
                                     .handler(window.handler_for(&pane, move |pane, window, cx| {
@@ -3236,7 +3251,7 @@ impl Pane {
                                     })),
                             ))
                             .item(ContextMenuItem::Entry(
-                                ContextMenuEntry::new("Close Right")
+                                ContextMenuEntry::new(locale.text("Close Right"))
                                     .action(Box::new(close_items_to_the_right_action.clone()))
                                     .disabled(!has_items_to_right)
                                     .handler(window.handler_for(&pane, move |pane, window, cx| {
@@ -3251,7 +3266,7 @@ impl Pane {
                             ))
                             .separator()
                             .item(ContextMenuItem::Entry(
-                                ContextMenuEntry::new("Close Saved")
+                                ContextMenuEntry::new(locale.text("Close Saved"))
                                     .action(Box::new(close_clean_items_action.clone()))
                                     .disabled(!has_clean_items)
                                     .handler(window.handler_for(&pane, move |pane, window, cx| {
@@ -3264,7 +3279,7 @@ impl Pane {
                                     })),
                             ))
                             .entry(
-                                "Close All",
+                                locale.text("Close All"),
                                 Some(Box::new(close_all_items_action.clone())),
                                 window.handler_for(&pane, move |pane, window, cx| {
                                     pane.close_all_items(&close_all_items_action, window, cx)
@@ -3276,7 +3291,7 @@ impl Pane {
                             menu.separator().map(|this| {
                                 if is_pinned {
                                     this.entry(
-                                        "Unpin Tab",
+                                        locale.text("Unpin Tab"),
                                         Some(TogglePinTab.boxed_clone()),
                                         window.handler_for(&pane, move |pane, window, cx| {
                                             pane.unpin_tab_at(ix, window, cx);
@@ -3284,7 +3299,7 @@ impl Pane {
                                     )
                                 } else {
                                     this.entry(
-                                        "Pin Tab",
+                                        locale.text("Pin Tab"),
                                         Some(TogglePinTab.boxed_clone()),
                                         window.handler_for(&pane, move |pane, window, cx| {
                                             pane.pin_tab_at(ix, window, cx);
@@ -3301,7 +3316,7 @@ impl Pane {
                                 "Make Tab Editable"
                             };
                             menu = menu.separator().entry(
-                                read_only_label,
+                                locale.text(read_only_label),
                                 None,
                                 window.handler_for(&pane, move |pane, window, cx| {
                                     if let Some(item) = pane.item_for_index(ix) {
@@ -3368,7 +3383,7 @@ impl Pane {
                                 .separator()
                                 .when_some(entry_abs_path, |menu, abs_path| {
                                     menu.entry(
-                                        "Copy Path",
+                                        locale.text("Copy Path"),
                                         Some(Box::new(zed_actions::workspace::CopyPath)),
                                         window.handler_for(&pane, move |_, _, cx| {
                                             cx.write_to_clipboard(ClipboardItem::new_string(
@@ -3379,7 +3394,7 @@ impl Pane {
                                 })
                                 .when_some(relative_path, |menu, relative_path| {
                                     menu.entry(
-                                        "Copy Relative Path",
+                                        locale.text("Copy Relative Path"),
                                         Some(Box::new(zed_actions::workspace::CopyRelativePath)),
                                         window.handler_for(&pane, move |this, _, cx| {
                                             let Some(project) = this.project.upgrade() else {
@@ -3398,7 +3413,7 @@ impl Pane {
                                         project_path.clone(),
                                         |menu, project_path| {
                                             menu.entry(
-                                                "Open File Permalink",
+                                                locale.text("Open File Permalink"),
                                                 Some(OpenFilePermalink.boxed_clone()),
                                                 window.handler_for(&pane, {
                                                     let project_path = project_path.clone();
@@ -3418,7 +3433,7 @@ impl Pane {
                                                 }),
                                             )
                                             .entry(
-                                                "Copy File Permalink",
+                                                locale.text("Copy File Permalink"),
                                                 Some(CopyFilePermalink.boxed_clone()),
                                                 window.handler_for(
                                                     &pane,
@@ -3443,7 +3458,9 @@ impl Pane {
                                 .when(is_local, |menu| {
                                     menu.when_some(reveal_path, |menu, reveal_path| {
                                         menu.separator().entry(
-                                            ui::utils::reveal_in_file_manager_label(is_remote),
+                                            locale.text(ui::utils::reveal_in_file_manager_label(
+                                                is_remote,
+                                            )),
                                             Some(Box::new(
                                                 zed_actions::editor::RevealInFileManager,
                                             )),
@@ -3462,7 +3479,7 @@ impl Pane {
                                 .map(pin_tab_entries)
                                 .when(visible_in_project_panel, |menu| {
                                     menu.entry(
-                                        "Reveal In Project Panel",
+                                        locale.text("Reveal In Project Panel"),
                                         Some(Box::new(RevealInProjectPanel::default())),
                                         window.handler_for(&pane, move |pane, _, cx| {
                                             pane.project
@@ -3477,7 +3494,7 @@ impl Pane {
                                 })
                                 .when_some(parent_abs_path, |menu, parent_abs_path| {
                                     menu.entry(
-                                        "Open in Terminal",
+                                        locale.text("Open in Terminal"),
                                         Some(Box::new(OpenInTerminal)),
                                         window.handler_for(&pane, move |_, window, cx| {
                                             window.dispatch_action(
@@ -4378,21 +4395,34 @@ fn default_render_tab_bar_buttons(
             PopoverMenu::new("pane-tab-bar-popover-menu")
                 .trigger_with_tooltip(
                     IconButton::new("plus", IconName::Plus).icon_size(IconSize::Small),
-                    Tooltip::text("New…"),
+                    Tooltip::localized("New…"),
                 )
                 .anchor(Anchor::TopRight)
                 .with_handle(pane.new_item_context_menu_handle.clone())
                 .menu(move |window, cx| {
-                    Some(ContextMenu::build(window, cx, |menu, _, _| {
-                        menu.action("New File", NewFile.boxed_clone())
-                            .action("Open File", ToggleFileFinder::default().boxed_clone())
-                            .separator()
-                            .action("Search Project", DeploySearch::default().boxed_clone())
-                            .action("Search Symbols", ToggleProjectSymbols.boxed_clone())
-                            .separator()
-                            .action("New Terminal", NewTerminal::default().boxed_clone())
+                    Some(ContextMenu::build(window, cx, |menu, _, cx| {
+                        let locale = gpui::i18n::InterfaceLocale::current(cx);
+                        menu.action(locale.text("New File"), NewFile.boxed_clone())
                             .action(
-                                "New Center Terminal",
+                                locale.text("Open File"),
+                                ToggleFileFinder::default().boxed_clone(),
+                            )
+                            .separator()
+                            .action(
+                                locale.text("Search Project"),
+                                DeploySearch::default().boxed_clone(),
+                            )
+                            .action(
+                                locale.text("Search Symbols"),
+                                ToggleProjectSymbols.boxed_clone(),
+                            )
+                            .separator()
+                            .action(
+                                locale.text("New Terminal"),
+                                NewTerminal::default().boxed_clone(),
+                            )
+                            .action(
+                                locale.text("New Center Terminal"),
                                 NewCenterTerminal::default().boxed_clone(),
                             )
                     }))
@@ -4404,23 +4434,36 @@ fn default_render_tab_bar_buttons(
                     IconButton::new("split", IconName::Split)
                         .icon_size(IconSize::Small)
                         .disabled(!can_clone && !can_split_move),
-                    Tooltip::text("Split Pane"),
+                    Tooltip::localized("Split Pane"),
                 )
                 .anchor(Anchor::TopRight)
                 .with_handle(pane.split_item_context_menu_handle.clone())
                 .menu(move |window, cx| {
-                    ContextMenu::build(window, cx, |menu, _, _| {
+                    ContextMenu::build(window, cx, |menu, _, cx| {
+                        let locale = gpui::i18n::InterfaceLocale::current(cx);
                         let mode = SplitMode::MovePane;
                         if can_split_move {
-                            menu.action("Split Right", SplitRight { mode }.boxed_clone())
-                                .action("Split Left", SplitLeft { mode }.boxed_clone())
-                                .action("Split Up", SplitUp { mode }.boxed_clone())
-                                .action("Split Down", SplitDown { mode }.boxed_clone())
+                            menu.action(
+                                locale.text("Split Right"),
+                                SplitRight { mode }.boxed_clone(),
+                            )
+                            .action(locale.text("Split Left"), SplitLeft { mode }.boxed_clone())
+                            .action(locale.text("Split Up"), SplitUp { mode }.boxed_clone())
+                            .action(locale.text("Split Down"), SplitDown { mode }.boxed_clone())
                         } else {
-                            menu.action("Split Right", SplitRight::default().boxed_clone())
-                                .action("Split Left", SplitLeft::default().boxed_clone())
-                                .action("Split Up", SplitUp::default().boxed_clone())
-                                .action("Split Down", SplitDown::default().boxed_clone())
+                            menu.action(
+                                locale.text("Split Right"),
+                                SplitRight::default().boxed_clone(),
+                            )
+                            .action(
+                                locale.text("Split Left"),
+                                SplitLeft::default().boxed_clone(),
+                            )
+                            .action(locale.text("Split Up"), SplitUp::default().boxed_clone())
+                            .action(
+                                locale.text("Split Down"),
+                                SplitDown::default().boxed_clone(),
+                            )
                         }
                     })
                     .into()
@@ -5080,7 +5123,11 @@ impl NavHistoryState {
     }
 }
 
-fn dirty_message_for(buffer_path: Option<ProjectPath>, path_style: PathStyle) -> String {
+fn dirty_message_for(
+    buffer_path: Option<ProjectPath>,
+    path_style: PathStyle,
+    locale: gpui::i18n::InterfaceLocale,
+) -> String {
     let path = buffer_path.as_ref().and_then(|p| {
         let path = p.path.display(path_style);
         if path.is_empty() { None } else { Some(path) }
@@ -5088,12 +5135,13 @@ fn dirty_message_for(buffer_path: Option<ProjectPath>, path_style: PathStyle) ->
     match path {
         Some(path) => {
             let path = truncate_and_remove_front(&path, 80);
-            format!(
-                "{} contains unsaved edits. Do you want to save it?",
-                MarkdownInlineCode(path.as_str())
-            )
+            locale
+                .text("{file} contains unsaved edits. Do you want to save it?")
+                .replace("{file}", &MarkdownInlineCode(path.as_str()).to_string())
         }
-        None => "This buffer contains unsaved edits. Do you want to save it?".to_string(),
+        None => locale
+            .text("This buffer contains unsaved edits. Do you want to save it?")
+            .to_owned(),
     }
 }
 
@@ -9575,11 +9623,23 @@ mod tests {
             path: util::rel_path::rel_path("dir/__init__.py").into(),
         };
         assert_eq!(
-            dirty_message_for(Some(project_path), PathStyle::Unix),
+            dirty_message_for(
+                Some(project_path.clone()),
+                PathStyle::Unix,
+                gpui::i18n::InterfaceLocale::SimplifiedChinese
+            ),
+            "`dir/__init__.py` 有尚未保存的更改。要保存吗？"
+        );
+        assert_eq!(
+            dirty_message_for(
+                Some(project_path),
+                PathStyle::Unix,
+                gpui::i18n::InterfaceLocale::English
+            ),
             "`dir/__init__.py` contains unsaved edits. Do you want to save it?"
         );
         assert_eq!(
-            dirty_message_for(None, PathStyle::Unix),
+            dirty_message_for(None, PathStyle::Unix, gpui::i18n::InterfaceLocale::English),
             "This buffer contains unsaved edits. Do you want to save it?"
         );
     }

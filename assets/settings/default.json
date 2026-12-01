@@ -1,5 +1,7 @@
 {
   "$schema": "zed://schemas/settings",
+  // Interface language for all windows: "en", "zh-CN", or "system".
+  "ui_language": "en",
   // Workbench appearance: classic or fleet. Restart to apply.
   "workbench_ui": "classic",
   // The name of the Zed theme to use for the UI.

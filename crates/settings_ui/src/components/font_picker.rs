@@ -167,14 +167,18 @@ impl Render for FontPicker {
                 self.loading || self.missing_font || self.fonts.is_empty(),
                 |menu| {
                     let status = if self.loading {
-                        "Loading fonts…".into()
+                        gpui::i18n::translate(cx, "Loading fonts…").into()
                     } else if self.missing_font {
-                        format!(
-                            "{} is unavailable. Using a fallback font.",
-                            self.current_font
-                        )
+                        if gpui::i18n::chinese(cx) {
+                            format!("无法使用 {}，已使用备用字体。", self.current_font)
+                        } else {
+                            format!(
+                                "{} is unavailable. Using a fallback font.",
+                                self.current_font
+                            )
+                        }
                     } else {
-                        "No fonts found".into()
+                        gpui::i18n::translate(cx, "No fonts found").into()
                     };
                     menu.child(
                         div().px_2().child(

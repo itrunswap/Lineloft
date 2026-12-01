@@ -8,6 +8,7 @@ use crate::{
         },
     },
 };
+use gpui::i18n::translate;
 use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, WeakEntity, Window};
 use ui::{ContextMenu, PopoverMenu, Tooltip, prelude::*};
 use util::ResultExt;
@@ -152,18 +153,22 @@ impl Render for DebugTool {
                         IconName::Debug
                     },
                     if self.console_only {
-                        "Debugger Console"
+                        translate(cx, "Debugger Console")
                     } else {
-                        "Debug"
+                        translate(cx, "Debug")
                     },
-                    "Create new or run existing configuration to debug your code",
+                    translate(
+                        cx,
+                        "Create new or run existing configuration to debug your code",
+                    ),
                     Some(
                         h_flex()
-                            .child(Button::new("configure-debug", "Run & Debug…").on_click(
-                                |_, window, cx| {
-                                    window.dispatch_action(Box::new(crate::Start), cx);
-                                },
-                            ))
+                            .child(
+                                Button::new("configure-debug", translate(cx, "Run & Debug…"))
+                                    .on_click(|_, window, cx| {
+                                        window.dispatch_action(Box::new(crate::Start), cx);
+                                    }),
+                            )
                             .into_any_element(),
                     ),
                 ))
@@ -221,7 +226,7 @@ impl Render for DebugTool {
         }
         let label = selected
             .update(cx, |session, cx| session.label(cx))
-            .unwrap_or_else(|| "Debug session".into());
+            .unwrap_or_else(|| translate(cx, "Debug session").into());
         let tool: WeakEntity<Self> = cx.weak_entity();
         let mut controls = h_flex().h(px(32.)).px_2().gap_1().child(
             PopoverMenu::new("debug-tool-sessions")
@@ -236,7 +241,7 @@ impl Render for DebugTool {
                         for session in sessions {
                             let label = session
                                 .update(cx, |session, cx| session.label(cx))
-                                .unwrap_or_else(|| "Debug session".into());
+                                .unwrap_or_else(|| translate(cx, "Debug session").into());
                             let tool = tool.clone();
                             menu = menu.entry(label, None, move |_, cx| {
                                 tool.update(cx, |tool, cx| {
@@ -274,7 +279,7 @@ impl Render for DebugTool {
                                     _ => false,
                                 },
                         )
-                        .tooltip(Tooltip::text(label))
+                        .tooltip(Tooltip::localized(label))
                         .on_click(move |_, _, cx| {
                             state.update(cx, |state, cx| match operation {
                                 0 => state.continue_program(cx),
@@ -292,9 +297,12 @@ impl Render for DebugTool {
         if self.console_only {
             root = root.child(
                 div().px_2().py_1().child(
-                    Label::new("Evaluate expressions · Program logs are in Debug → Console")
-                        .size(LabelSize::Small)
-                        .color(Color::Muted),
+                    Label::new(translate(
+                        cx,
+                        "Evaluate expressions · Program logs are in Debug → Console",
+                    ))
+                    .size(LabelSize::Small)
+                    .color(Color::Muted),
                 ),
             );
             root = root.child(
@@ -309,42 +317,39 @@ impl Render for DebugTool {
             if let Some(variables) = &self.variables {
                 variables.update(cx, |variables, cx| variables.disabled(!stopped, cx));
             }
-            root = root.child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .items_stretch()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .w_0()
-                            .min_w_0()
-                            .min_h_0()
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .child(Label::new("Frames").color(Color::Muted)),
-                            )
-                            .child(div().flex_1().min_h_0().children(self.frames.clone())),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .w_0()
-                            .min_w_0()
-                            .min_h_0()
-                            .border_l_1()
-                            .border_color(cx.theme().colors().border)
-                            .child(
-                                div()
-                                    .px_3()
-                                    .py_1()
-                                    .child(Label::new("Variables").color(Color::Muted)),
-                            )
-                            .child(div().flex_1().min_h_0().children(self.variables.clone())),
-                    ),
-            );
+            root =
+                root.child(
+                    h_flex()
+                        .flex_1()
+                        .min_h_0()
+                        .items_stretch()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .w_0()
+                                .min_w_0()
+                                .min_h_0()
+                                .child(
+                                    div().px_3().py_1().child(
+                                        Label::new(translate(cx, "Frames")).color(Color::Muted),
+                                    ),
+                                )
+                                .child(div().flex_1().min_h_0().children(self.frames.clone())),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .w_0()
+                                .min_w_0()
+                                .min_h_0()
+                                .border_l_1()
+                                .border_color(cx.theme().colors().border)
+                                .child(div().px_3().py_1().child(
+                                    Label::new(translate(cx, "Variables")).color(Color::Muted),
+                                ))
+                                .child(div().flex_1().min_h_0().children(self.variables.clone())),
+                        ),
+                );
         }
         root.into_any_element()
     }

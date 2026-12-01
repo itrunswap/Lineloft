@@ -3,6 +3,7 @@ mod content_into_gpui;
 mod editable_setting_control;
 mod editorconfig_store;
 mod granted_write_path;
+mod interface_language;
 mod keymap_file;
 mod settings_file;
 mod settings_store;
@@ -52,6 +53,7 @@ pub use settings_store::{
     SettingsJsonSchemaParams, SettingsKey, SettingsLocation, SettingsParseResult, SettingsStore,
 };
 
+use interface_language::InterfaceLanguageSettings;
 pub use vscode_import::{VsCodeSettings, VsCodeSettingsSource};
 pub use workbench_ui::{ActiveWorkbenchUi, WorkbenchUiSettings};
 
@@ -148,6 +150,7 @@ util::fs_embed! {
 pub fn init(cx: &mut App) {
     let settings = SettingsStore::new(cx, &default_settings());
     cx.set_global(settings);
+    InterfaceLanguageSettings::observe(cx);
     SettingsStore::observe_active_settings_profile_name(cx).detach();
 }
 

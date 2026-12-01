@@ -1554,7 +1554,8 @@ impl Session {
             }
             Events::Exited(event) => {
                 self.push_console_status(format!(
-                    "Process finished with exit code {}\n",
+                    "{} {}\n",
+                    gpui::i18n::translate(cx, "Process finished with exit code"),
                     event.exit_code
                 ));
                 self.clear_active_debug_line(cx);

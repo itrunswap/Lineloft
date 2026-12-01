@@ -1,27 +1,11 @@
-use collections::HashMap;
 use command_palette;
 use editor::{CompletionProvider, Editor};
 use fuzzy::StringMatchCandidate;
-use gpui::{Context, Entity, SharedString, Window};
+use gpui::{Context, Entity, Task, WeakEntity, Window};
 use language::{self, ToOffset};
 use project::{self, CompletionDisplayOptions};
 
-pub struct ActionCompletionProvider {
-    action_names: Vec<&'static str>,
-    humanized_names: HashMap<&'static str, SharedString>,
-}
-
-impl ActionCompletionProvider {
-    pub fn new(
-        action_names: Vec<&'static str>,
-        humanized_names: HashMap<&'static str, SharedString>,
-    ) -> Self {
-        Self {
-            action_names,
-            humanized_names,
-        }
-    }
-}
+pub(super) struct ActionCompletionProvider(pub(super) WeakEntity<super::KeymapEditor>);
 
 impl CompletionProvider for ActionCompletionProvider {
     fn completions(
@@ -36,8 +20,8 @@ impl CompletionProvider for ActionCompletionProvider {
         let mut count_back = 0;
 
         for char in buffer.reversed_chars_at(buffer_position) {
-            if char.is_ascii_alphanumeric() || char == '_' || char == ':' {
-                count_back += 1;
+            if char.is_alphanumeric() || char == '_' || char == ':' {
+                count_back += char.len_utf8();
             } else {
                 break;
             }
@@ -54,24 +38,25 @@ impl CompletionProvider for ActionCompletionProvider {
         let query: String = snapshot.text_for_range(replace_range.clone()).collect();
         let normalized_query = command_palette::normalize_action_query(&query);
 
-        let candidates: Vec<StringMatchCandidate> = self
-            .action_names
+        let Some(editor) = self.0.upgrade() else {
+            return Task::ready(Ok(Vec::new()));
+        };
+        let captions = &editor.read(cx).humanized_action_names;
+        let (candidates, actions): (Vec<_>, Vec<_>) = cx
+            .all_action_names()
             .iter()
             .enumerate()
             .map(|(ix, &name)| {
-                let humanized = self
-                    .humanized_names
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(|| name.into());
-                StringMatchCandidate::new(ix, &humanized)
+                let caption = captions.get(name);
+                (
+                    StringMatchCandidate::new(ix, &caption.search_text),
+                    (name, caption.display),
+                )
             })
-            .collect();
+            .unzip();
 
         let executor = cx.background_executor().clone();
         let executor_for_fuzzy = executor.clone();
-        let action_names = self.action_names.clone();
-        let humanized_names = self.humanized_names.clone();
 
         executor.spawn(async move {
             let matches = fuzzy::match_strings(
@@ -79,7 +64,7 @@ impl CompletionProvider for ActionCompletionProvider {
                 &normalized_query,
                 true,
                 true,
-                action_names.len(),
+                actions.len(),
                 &Default::default(),
                 executor_for_fuzzy,
             )
@@ -89,11 +74,7 @@ impl CompletionProvider for ActionCompletionProvider {
                 .iter()
                 .take(50)
                 .map(|m| {
-                    let action_name = action_names[m.candidate_id];
-                    let humanized = humanized_names
-                        .get(action_name)
-                        .cloned()
-                        .unwrap_or_else(|| action_name.into());
+                    let (action_name, humanized) = &actions[m.candidate_id];
 
                     project::Completion {
                         replace_range: replace_range.clone(),
@@ -131,7 +112,7 @@ impl CompletionProvider for ActionCompletionProvider {
         _cx: &mut Context<Editor>,
     ) -> bool {
         text.chars().last().is_some_and(|last_char| {
-            last_char.is_ascii_alphanumeric() || last_char == '_' || last_char == ':'
+            last_char.is_alphanumeric() || last_char == '_' || last_char == ':'
         })
     }
 }

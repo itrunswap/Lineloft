@@ -2292,30 +2292,35 @@ impl Dock {
                     .enumerate()
                     .any(|(i, tab)| scope.includes(i, anchor, tab.pinned));
                 let dock = dock.clone();
-                menu = menu.item(ContextMenuEntry::new(label).disabled(!enabled).handler(
-                    move |window, cx| {
-                        dock.update(cx, |dock, cx| {
-                            dock.close_tool_tabs(group, id, scope, window, cx)
-                        });
-                    },
-                ));
+                menu = menu.item(
+                    ContextMenuEntry::new(gpui::i18n::translate(cx, label))
+                        .disabled(!enabled)
+                        .handler(move |window, cx| {
+                            dock.update(cx, |dock, cx| {
+                                dock.close_tool_tabs(group, id, scope, window, cx)
+                            });
+                        }),
+                );
             }
             let split = dock.clone();
             let pin = dock.clone();
             menu = menu
                 .separator()
                 .item(
-                    ContextMenuEntry::new(match position {
-                        DockPosition::Left | DockPosition::Right => "Split Down",
-                        DockPosition::Bottom => "Split Right",
-                    })
+                    ContextMenuEntry::new(gpui::i18n::translate(
+                        cx,
+                        match position {
+                            DockPosition::Left | DockPosition::Right => "Split Down",
+                            DockPosition::Bottom => "Split Right",
+                        },
+                    ))
                     .disabled(tabs.len() < 2)
                     .handler(move |window, cx| {
                         Self::place_tool_tab(&split, group, id, None, window, cx);
                     }),
                 )
                 .entry(
-                    if tab.pinned { "Unpin" } else { "Pin" },
+                    gpui::i18n::translate(cx, if tab.pinned { "Unpin" } else { "Pin" }),
                     None,
                     move |window, cx| {
                         pin.update(cx, |dock, cx| {
@@ -2348,20 +2353,24 @@ impl Dock {
                 let dock = dock.clone();
                 let pane = pane.clone();
                 let panel_id = tab.panel.panel_id();
-                menu = menu.entry("Rename…", None, move |window, cx| {
-                    dock.update(cx, |dock, cx| {
-                        if let Some(index) = dock.panel_index_for_id(panel_id) {
-                            dock.activate_panel(index, window, cx);
-                        }
-                    });
-                    pane.update(cx, |pane, cx| {
-                        let index = pane.items().position(|item| item.item_id() == id);
-                        if let Some(index) = index {
-                            pane.activate_item(index, true, true, window, cx);
-                        }
-                    });
-                    rename(window, cx);
-                });
+                menu = menu.entry(
+                    gpui::i18n::translate(cx, "Rename…"),
+                    None,
+                    move |window, cx| {
+                        dock.update(cx, |dock, cx| {
+                            if let Some(index) = dock.panel_index_for_id(panel_id) {
+                                dock.activate_panel(index, window, cx);
+                            }
+                        });
+                        pane.update(cx, |pane, cx| {
+                            let index = pane.items().position(|item| item.item_id() == id);
+                            if let Some(index) = index {
+                                pane.activate_item(index, true, true, window, cx);
+                            }
+                        });
+                        rename(window, cx);
+                    },
+                );
             }
             for target in [
                 DockPosition::Left,
@@ -2371,7 +2380,14 @@ impl Dock {
                 if target != position && tab.panel.position_is_valid(target, cx) {
                     let dock = dock.clone();
                     menu = menu.entry(
-                        format!("Move to {} Panel", target.label()),
+                        gpui::i18n::translate(
+                            cx,
+                            match target {
+                                DockPosition::Left => "Move to Left Panel",
+                                DockPosition::Bottom => "Move to Bottom Panel",
+                                DockPosition::Right => "Move to Right Panel",
+                            },
+                        ),
                         None,
                         move |window, cx| {
                             Self::place_tool_tab(&dock, group, id, Some(target), window, cx);
@@ -2424,7 +2440,7 @@ impl Dock {
             )
         } else {
             (
-                tool_label(tab.panel.persistent_name()).into(),
+                gpui::i18n::translate(cx, tool_label(tab.panel.persistent_name())).into(),
                 entry.fleet_selected,
                 tab.panel
                     .activation_focus_handle(cx)
@@ -2528,7 +2544,7 @@ impl Dock {
                                 .width(ui::WorkbenchStyle::scaled(px(20.), cx))
                                 .height(ui::WorkbenchStyle::scaled(px(20.), cx))
                                 .icon_size(IconSize::XSmall)
-                                .tooltip(Tooltip::text("Close Tool"))
+                                .tooltip(Tooltip::localized("Close Tool"))
                                 .on_click(cx.listener(move |dock, _, window, cx| {
                                     cx.stop_propagation();
                                     dock.close_tool_tabs(group, id, CloseToolTabs::One, window, cx);
@@ -2647,7 +2663,7 @@ impl Dock {
                                         .width(ui::WorkbenchStyle::row_height(cx))
                                         .height(ui::WorkbenchStyle::row_height(cx))
                                         .icon_size(IconSize::Small)
-                                        .tooltip(Tooltip::text("Open Tool")),
+                                        .tooltip(Tooltip::localized("Open Tool")),
                                 ),
                         ),
                 )
@@ -2683,13 +2699,21 @@ impl Dock {
                                 .gap_2()
                                 .child(Icon::new(icon).size(IconSize::Custom(rems_from_px(24_f32))))
                                 .child(
-                                    Label::new(format!("{} Panel", position.label()))
-                                        .weight(FontWeight::SEMIBOLD),
+                                    Label::new(gpui::i18n::translate(
+                                        cx,
+                                        match position {
+                                            DockPosition::Left => "Left Panel",
+                                            DockPosition::Bottom => "Bottom Panel",
+                                            DockPosition::Right => "Right Panel",
+                                        },
+                                    ))
+                                    .weight(FontWeight::SEMIBOLD),
                                 )
                                 .child(
-                                    Label::new(
+                                    Label::new(gpui::i18n::translate(
+                                        cx,
                                         "Open new tool or drag-n-drop tool from other panels",
-                                    )
+                                    ))
                                     .size(LabelSize::Small)
                                     .color(Color::Muted),
                                 )
@@ -2711,11 +2735,15 @@ impl Dock {
                                                         h_flex()
                                                             .gap(px(4.))
                                                             .px(px(2.))
-                                                            .child(Label::new("Open Tool").size(
-                                                                LabelSize::Custom(
+                                                            .child(
+                                                                Label::new(gpui::i18n::translate(
+                                                                    cx,
+                                                                    "Open Tool",
+                                                                ))
+                                                                .size(LabelSize::Custom(
                                                                     WorkbenchTokens::label_size(cx),
-                                                                ),
-                                                            ))
+                                                                )),
+                                                            )
                                                             .child(
                                                                 Icon::new(IconName::ChevronDown)
                                                                     .size(IconSize::XSmall),

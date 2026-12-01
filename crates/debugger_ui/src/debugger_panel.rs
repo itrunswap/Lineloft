@@ -17,6 +17,7 @@ use dap::{DapRegistry, StartDebuggingRequestArguments};
 use dap::{client::SessionId, debugger_settings::DebuggerSettings};
 use editor::Editor;
 use feature_flags::{FeatureFlag, FeatureFlagAppExt as _, PresenceFlag, register_feature_flag};
+use gpui::i18n::translate;
 use gpui::{
     Action, Anchor, App, AsyncWindowContext, ClipboardItem, Context, DismissEvent, Entity,
     EntityId, EventEmitter, FocusHandle, Focusable, MouseButton, MouseDownEvent, Point,
@@ -559,29 +560,36 @@ impl DebugPanel {
             let pane_items_status = running_state.read(cx).pane_items_status(cx);
             let this = cx.weak_entity();
 
-            let context_menu = ContextMenu::build(window, cx, |mut menu, _window, _cx| {
+            let context_menu = ContextMenu::build(window, cx, |mut menu, _window, cx| {
                 for (item_kind, is_visible) in pane_items_status.into_iter() {
-                    menu = menu.toggleable_entry(item_kind, is_visible, IconPosition::End, None, {
-                        let this = this.clone();
-                        move |window, cx| {
-                            this.update(cx, |this, cx| {
-                                if let Some(running_state) = this
-                                    .active_session
-                                    .as_ref()
-                                    .map(|session| session.read(cx).running_state().clone())
-                                {
-                                    running_state.update(cx, |state, cx| {
-                                        if is_visible {
-                                            state.remove_pane_item(item_kind, window, cx);
-                                        } else {
-                                            state.add_pane_item(item_kind, position, window, cx);
-                                        }
-                                    })
-                                }
-                            })
-                            .ok();
-                        }
-                    });
+                    menu = menu.toggleable_entry(
+                        translate(cx, item_kind.label()),
+                        is_visible,
+                        IconPosition::End,
+                        None,
+                        {
+                            let this = this.clone();
+                            move |window, cx| {
+                                this.update(cx, |this, cx| {
+                                    if let Some(running_state) = this
+                                        .active_session
+                                        .as_ref()
+                                        .map(|session| session.read(cx).running_state().clone())
+                                    {
+                                        running_state.update(cx, |state, cx| {
+                                            if is_visible {
+                                                state.remove_pane_item(item_kind, window, cx);
+                                            } else {
+                                                state
+                                                    .add_pane_item(item_kind, position, window, cx);
+                                            }
+                                        })
+                                    }
+                                })
+                                .ok();
+                            }
+                        },
+                    );
                 }
 
                 menu
@@ -636,7 +644,7 @@ impl DebugPanel {
                     let focus_handle = focus_handle.clone();
                     move |_window, cx| {
                         Tooltip::for_action_in(
-                            "Start Debug Session",
+                            translate(cx, "Start Debug Session"),
                             &crate::Start,
                             &focus_handle,
                             cx,
@@ -651,14 +659,14 @@ impl DebugPanel {
                 .on_click(|_, window, cx| {
                     window.dispatch_action(zed_actions::OpenProjectDebugTasks.boxed_clone(), cx);
                 })
-                .tooltip(Tooltip::text("Edit debug.json"))
+                .tooltip(Tooltip::localized("Edit debug.json"))
         };
 
         let documentation_button = || {
             IconButton::new("debug-open-documentation", IconName::CircleHelp)
                 .icon_size(IconSize::Small)
                 .on_click(move |_, _, cx| cx.open_url("https://zed.dev/docs/debugger"))
-                .tooltip(Tooltip::text("Open Documentation"))
+                .tooltip(Tooltip::localized("Open Documentation"))
         };
 
         let logs_button = || {
@@ -667,7 +675,7 @@ impl DebugPanel {
                 .on_click(move |_, window, cx| {
                     window.dispatch_action(debugger_tools::OpenDebugAdapterLogs.boxed_clone(), cx)
                 })
-                .tooltip(Tooltip::text("Open Debug Adapter Logs"))
+                .tooltip(Tooltip::localized("Open Debug Adapter Logs"))
         };
 
         let close_bottom_panel_button = {
@@ -677,7 +685,7 @@ impl DebugPanel {
                     .on_click(move |_, window, cx| {
                         window.dispatch_action(workspace::ToggleBottomDock.boxed_clone(), cx)
                     })
-                    .tooltip(Tooltip::text("Close Panel")),
+                    .tooltip(Tooltip::localized("Close Panel")),
             )
         };
 
@@ -726,7 +734,7 @@ impl DebugPanel {
                                                     let focus_handle = focus_handle.clone();
                                                     move |_window, cx| {
                                                         Tooltip::for_action_in(
-                                                            "Pause Program",
+                                                            translate(cx, "Pause Program"),
                                                             &Pause,
                                                             &focus_handle,
                                                             cx,
@@ -751,7 +759,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Continue Program",
+                                                        translate(cx, "Continue Program"),
                                                         &Continue,
                                                         &focus_handle,
                                                         cx,
@@ -783,7 +791,10 @@ impl DebugPanel {
                                                             let focus_handle = focus_handle.clone();
                                                             move |_window, cx| {
                                                                 Tooltip::for_action_in(
-                                                                    "Continue Thread",
+                                                                    translate(
+                                                                        cx,
+                                                                        "Continue Thread",
+                                                                    ),
                                                                     &ContinueThread,
                                                                     &focus_handle,
                                                                     cx,
@@ -809,7 +820,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Step Over",
+                                                        translate(cx, "Step Over"),
                                                         &StepOver,
                                                         &focus_handle,
                                                         cx,
@@ -831,7 +842,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Step In",
+                                                        translate(cx, "Step In"),
                                                         &StepInto,
                                                         &focus_handle,
                                                         cx,
@@ -853,7 +864,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Step Out",
+                                                        translate(cx, "Step Out"),
                                                         &StepOut,
                                                         &focus_handle,
                                                         cx,
@@ -875,7 +886,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Rerun Session",
+                                                        translate(cx, "Rerun Session"),
                                                         &RerunSession,
                                                         &focus_handle,
                                                         cx,
@@ -913,9 +924,9 @@ impl DebugPanel {
                                                     .supports_terminate_threads_request
                                                     .unwrap_or_default()
                                                 {
-                                                    "Terminate Thread"
+                                                    translate(cx, "Terminate Thread")
                                                 } else {
-                                                    "Terminate All Threads"
+                                                    translate(cx, "Terminate All Threads")
                                                 };
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
@@ -948,7 +959,7 @@ impl DebugPanel {
                                                 let focus_handle = focus_handle.clone();
                                                 move |_window, cx| {
                                                     Tooltip::for_action_in(
-                                                        "Detach",
+                                                        translate(cx, "Detach"),
                                                         &Detach,
                                                         &focus_handle,
                                                         cx,
@@ -1332,7 +1343,7 @@ impl DebugPanel {
             .disabled(
                 thread_status == ThreadStatus::Running || thread_status == ThreadStatus::Stepping,
             )
-            .tooltip(Tooltip::text("Step Back in Session History"))
+            .tooltip(Tooltip::localized("Step Back in Session History"))
             .on_click(window.listener_for(running_state, |this, _, _window, cx| {
                 this.session().update(cx, |session, cx| {
                     let ix = session
@@ -1386,12 +1397,13 @@ impl DebugPanel {
                                 .read(cx)
                                 .historic_snapshots();
 
-                            context_menu = context_menu.entry("Current State", None, {
-                                let running_state = running_state.clone();
-                                move |_window, cx| {
-                                    handler(None, running_state.clone(), cx);
-                                }
-                            });
+                            context_menu =
+                                context_menu.entry(translate(cx, "Current State"), None, {
+                                    let running_state = running_state.clone();
+                                    move |_window, cx| {
+                                        handler(None, running_state.clone(), cx);
+                                    }
+                                });
 
                             if !history.is_empty() {
                                 context_menu = context_menu.separator();
@@ -1807,18 +1819,21 @@ impl Render for DebugPanel {
                         .justify_center()
                         .gap_2()
                         .child(
-                            Button::new("spawn-new-session-empty-state", "New Session")
-                                .start_icon(
-                                    Icon::new(IconName::Plus)
-                                        .size(IconSize::Small)
-                                        .color(Color::Muted),
-                                )
-                                .on_click(|_, window, cx| {
-                                    window.dispatch_action(crate::Start.boxed_clone(), cx);
-                                }),
+                            Button::new(
+                                "spawn-new-session-empty-state",
+                                translate(cx, "New Session"),
+                            )
+                            .start_icon(
+                                Icon::new(IconName::Plus)
+                                    .size(IconSize::Small)
+                                    .color(Color::Muted),
+                            )
+                            .on_click(|_, window, cx| {
+                                window.dispatch_action(crate::Start.boxed_clone(), cx);
+                            }),
                         )
                         .child(
-                            Button::new("edit-debug-settings", "Edit debug.json")
+                            Button::new("edit-debug-settings", translate(cx, "Edit debug.json"))
                                 .start_icon(
                                     Icon::new(IconName::Code)
                                         .size(IconSize::Small)
@@ -1832,7 +1847,7 @@ impl Render for DebugPanel {
                                 }),
                         )
                         .child(
-                            Button::new("open-debugger-docs", "Debugger Docs")
+                            Button::new("open-debugger-docs", translate(cx, "Debugger Docs"))
                                 .start_icon(
                                     Icon::new(IconName::Book)
                                         .size(IconSize::Small)
@@ -1843,7 +1858,7 @@ impl Render for DebugPanel {
                         .child(
                             Button::new(
                                 "spawn-new-session-install-extensions",
-                                "Debugger Extensions",
+                                translate(cx, "Debugger Extensions"),
                             )
                             .start_icon(
                                 Icon::new(IconName::Blocks)
@@ -1889,7 +1904,9 @@ impl Render for DebugPanel {
                                 .justify_between()
                                 .border_b_1()
                                 .border_color(cx.theme().colors().border_variant)
-                                .child(Label::new("Breakpoints").size(LabelSize::Small))
+                                .child(
+                                    Label::new(translate(cx, "Breakpoints")).size(LabelSize::Small),
+                                )
                                 .child(
                                     h_flex().visible_on_hover("base-breakpoint-list").child(
                                         self.breakpoint_list.read(cx).render_control_strip(),
@@ -1902,7 +1919,7 @@ impl Render for DebugPanel {
                         .when(!has_breakpoints, |this| {
                             this.child(
                                 v_flex().size_full().items_center().justify_center().child(
-                                    Label::new("No Breakpoints Set")
+                                    Label::new(translate(cx, "No Breakpoints Set"))
                                         .size(LabelSize::Small)
                                         .color(Color::Muted),
                                 ),

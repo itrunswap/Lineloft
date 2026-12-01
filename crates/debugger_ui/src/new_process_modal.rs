@@ -14,6 +14,7 @@ use dap::{
 };
 use editor::Editor;
 use fuzzy::{StringMatch, StringMatchCandidate};
+use gpui::i18n::translate;
 use gpui::{
     Action, App, AppContext, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     KeyContext, Render, Subscription, Task, TaskExt, WeakEntity, actions,
@@ -510,7 +511,7 @@ impl NewProcessModal {
             .debugger
             .as_ref()
             .map(|d| d.0.clone())
-            .unwrap_or_else(|| SELECT_DEBUGGER_LABEL.clone());
+            .unwrap_or_else(|| translate(cx, "Select Debugger").into());
 
         DropdownMenu::new(
             "dap-adapter-picker",
@@ -546,8 +547,6 @@ impl NewProcessModal {
         })
     }
 }
-
-static SELECT_DEBUGGER_LABEL: SharedString = SharedString::new_static("Select Debugger");
 
 #[derive(Clone, Copy)]
 pub(crate) enum NewProcessMode {
@@ -607,11 +606,15 @@ impl Render for NewProcessModal {
                         .h(px(32.))
                         .px_3()
                         .justify_between()
-                        .child(Label::new("Run & Debug").size(LabelSize::Small))
+                        .child(Label::new(translate(cx, "Run & Debug")).size(LabelSize::Small))
                         .child(
-                            Button::new("run-project-environment", "Project Environment…")
-                                .label_size(LabelSize::Small)
-                                .on_click(cx.listener(|this, _, window, cx| {
+                            Button::new(
+                                "run-project-environment",
+                                translate(cx, "Project Environment…"),
+                            )
+                            .label_size(LabelSize::Small)
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
                                     let target = this.workspace.upgrade().and_then(|workspace| {
                                         let workspace = workspace.read(cx);
                                         let project = workspace.project().read(cx);
@@ -624,24 +627,29 @@ impl Render for NewProcessModal {
                                                 .into_iter()
                                                 .filter(|project| {
                                                     project.worktree_id == active_path.worktree_id
-                                                        && active_path.path.starts_with(&project.path)
+                                                        && active_path
+                                                            .path
+                                                            .starts_with(&project.path)
                                                 })
-                                                .max_by_key(|project| project.path.as_unix_str().len())
-                                                .map(|project| project.path.as_unix_str().to_owned())
+                                                .max_by_key(|project| {
+                                                    project.path.as_unix_str().len()
+                                                })
+                                                .map(|project| {
+                                                    project.path.as_unix_str().to_owned()
+                                                })
                                                 .unwrap_or_default();
-                                            return Some(zed_actions::OpenSettingsAtTarget::ProjectDirectory {
+                                            return Some(
+                                            zed_actions::OpenSettingsAtTarget::ProjectDirectory {
                                                 worktree_id: active_path.worktree_id.to_usize(),
                                                 path: scope,
-                                            });
+                                            },
+                                        );
                                         }
-                                        project
-                                            .visible_worktrees(cx)
-                                            .next()
-                                            .map(|worktree| {
-                                                zed_actions::OpenSettingsAtTarget::Project {
-                                                    worktree_id: worktree.read(cx).id().to_usize(),
-                                                }
-                                            })
+                                        project.visible_worktrees(cx).next().map(|worktree| {
+                                            zed_actions::OpenSettingsAtTarget::Project {
+                                                worktree_id: worktree.read(cx).id().to_usize(),
+                                            }
+                                        })
                                     });
                                     cx.emit(DismissEvent);
                                     window.dispatch_action(
@@ -652,7 +660,8 @@ impl Render for NewProcessModal {
                                         .boxed_clone(),
                                         cx,
                                     );
-                                })),
+                                },
+                            )),
                         ),
                 )
             })
@@ -707,7 +716,7 @@ impl Render for NewProcessModal {
                         "debugger-mode-buttons",
                         [
                             ToggleButtonSimple::new(
-                                NewProcessMode::Task.to_string(),
+                                translate(cx, "Run"),
                                 cx.listener(|this, _, window, cx| {
                                     this.mode = NewProcessMode::Task;
                                     this.mode_focus_handle(cx).focus(window, cx);
@@ -716,14 +725,14 @@ impl Render for NewProcessModal {
                             )
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in(
-                                    "Run predefined task",
+                                    translate(cx, "Run predefined task"),
                                     &ActivateTaskTab,
                                     &task_focus_handle,
                                     cx,
                                 )
                             }),
                             ToggleButtonSimple::new(
-                                NewProcessMode::Debug.to_string(),
+                                translate(cx, "Debug"),
                                 cx.listener(|this, _, window, cx| {
                                     this.mode = NewProcessMode::Debug;
                                     this.mode_focus_handle(cx).focus(window, cx);
@@ -732,14 +741,14 @@ impl Render for NewProcessModal {
                             )
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in(
-                                    "Start a predefined debug scenario",
+                                    translate(cx, "Start a predefined debug scenario"),
                                     &ActivateDebugTab,
                                     &debug_focus_handle,
                                     cx,
                                 )
                             }),
                             ToggleButtonSimple::new(
-                                NewProcessMode::Attach.to_string(),
+                                translate(cx, "Attach"),
                                 cx.listener(|this, _, window, cx| {
                                     this.mode = NewProcessMode::Attach;
 
@@ -757,14 +766,14 @@ impl Render for NewProcessModal {
                             )
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in(
-                                    "Attach the debugger to a running process",
+                                    translate(cx, "Attach the debugger to a running process"),
                                     &ActivateAttachTab,
                                     &attach_focus_handle,
                                     cx,
                                 )
                             }),
                             ToggleButtonSimple::new(
-                                NewProcessMode::Launch.to_string(),
+                                translate(cx, "Launch"),
                                 cx.listener(|this, _, window, cx| {
                                     this.mode = NewProcessMode::Launch;
                                     this.mode_focus_handle(cx).focus(window, cx);
@@ -773,7 +782,7 @@ impl Render for NewProcessModal {
                             )
                             .tooltip(move |_, cx| {
                                 Tooltip::for_action_in(
-                                    "Launch a new process with a debugger",
+                                    translate(cx, "Launch a new process with a debugger"),
                                     &ActivateLaunchTab,
                                     &launch_focus_handle,
                                     cx,
@@ -807,24 +816,27 @@ impl Render for NewProcessModal {
                         container
                             .child(
                                 h_flex().child(
-                                    Button::new("edit-custom-debug", "Edit in debug.json")
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.save_debug_scenario(window, cx);
-                                        }))
-                                        .key_binding(KeyBinding::for_action(&*secondary_action, cx))
-                                        .disabled(
-                                            self.debugger.is_none()
-                                                || self
-                                                    .configure_mode
-                                                    .read(cx)
-                                                    .program
-                                                    .read(cx)
-                                                    .is_empty(cx),
-                                        ),
+                                    Button::new(
+                                        "edit-custom-debug",
+                                        translate(cx, "Edit in debug.json"),
+                                    )
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.save_debug_scenario(window, cx);
+                                    }))
+                                    .key_binding(KeyBinding::for_action(&*secondary_action, cx))
+                                    .disabled(
+                                        self.debugger.is_none()
+                                            || self
+                                                .configure_mode
+                                                .read(cx)
+                                                .program
+                                                .read(cx)
+                                                .is_empty(cx),
+                                    ),
                                 ),
                             )
                             .child(
-                                Button::new("debugger-spawn", "Start")
+                                Button::new("debugger-spawn", translate(cx, "Start"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.start_new_session(window, cx)
                                     }))
@@ -854,7 +866,7 @@ impl Render for NewProcessModal {
                         let secondary_action = menu::SecondaryConfirm.boxed_clone();
                         container
                             .child(div().child({
-                                Button::new("edit-attach-task", "Edit in debug.json")
+                                Button::new("edit-attach-task", translate(cx, "Edit in debug.json"))
                                     .key_binding(KeyBinding::for_action(&*secondary_action, cx))
                                     .on_click(move |_, window, cx| {
                                         window.dispatch_action(secondary_action.boxed_clone(), cx)
@@ -903,14 +915,14 @@ impl ConfigureMode {
     pub(super) fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
         let program = cx.new(|cx| {
             InputField::new(window, cx, "ENV=Zed ~/bin/program --option")
-                .label("Program")
+                .label(translate(cx, "Program"))
                 .tab_stop(true)
                 .tab_index(1)
         });
 
         let cwd = cx.new(|cx| {
             InputField::new(window, cx, "Ex: $ZED_WORKTREE_ROOT")
-                .label("Working Directory")
+                .label(translate(cx, "Working Directory"))
                 .tab_stop(true)
                 .tab_index(2)
         });
@@ -1007,7 +1019,7 @@ impl ConfigureMode {
             .child(
                 h_flex()
                     .gap_1()
-                    .child(Label::new("Debugger:").color(Color::Muted))
+                    .child(Label::new(translate(cx, "Debugger:")).color(Color::Muted))
                     .child(adapter_menu),
             )
             .child(self.program.clone())
@@ -1015,7 +1027,7 @@ impl ConfigureMode {
             .child(
                 Switch::new("debugger-stop-on-entry", self.stop_on_entry)
                     .tab_index(3_isize)
-                    .label("Stop on Entry")
+                    .label(translate(cx, "Stop on Entry"))
                     .label_position(SwitchLabelPosition::Start)
                     .label_size(LabelSize::Default)
                     .on_click({
@@ -1303,8 +1315,8 @@ impl PickerDelegate for DebugDelegate {
         self.selected_index = ix;
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> std::sync::Arc<str> {
-        "Find a debug task, or debug a command".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> std::sync::Arc<str> {
+        translate(cx, "Find a debug task, or debug a command").into()
     }
 
     fn update_matches(
@@ -1564,17 +1576,17 @@ impl PickerDelegate for DebugDelegate {
             .child({
                 let action = menu::SecondaryConfirm.boxed_clone();
                 if self.matches.is_empty() {
-                    Button::new("edit-debug-json", "Edit debug.json").on_click(cx.listener(
-                        |_picker, _, window, cx| {
+                    Button::new("edit-debug-json", translate(cx, "Edit debug.json")).on_click(
+                        cx.listener(|_picker, _, window, cx| {
                             window.dispatch_action(
                                 zed_actions::OpenProjectDebugTasks.boxed_clone(),
                                 cx,
                             );
                             cx.emit(DismissEvent);
-                        },
-                    ))
+                        }),
+                    )
                 } else {
-                    Button::new("edit-debug-task", "Edit in debug.json")
+                    Button::new("edit-debug-task", translate(cx, "Edit in debug.json"))
                         .key_binding(KeyBinding::for_action(&*action, cx))
                         .on_click(move |_, window, cx| {
                             window.dispatch_action(action.boxed_clone(), cx)
@@ -1585,7 +1597,7 @@ impl PickerDelegate for DebugDelegate {
                 if (current_modifiers.alt || self.matches.is_empty()) && !self.prompt.is_empty() {
                     let action = picker::ConfirmInput { secondary: false }.boxed_clone();
                     this.child({
-                        Button::new("launch-custom", "Launch Custom")
+                        Button::new("launch-custom", translate(cx, "Launch Custom"))
                             .key_binding(KeyBinding::for_action(&*action, cx))
                             .on_click(move |_, window, cx| {
                                 window.dispatch_action(action.boxed_clone(), cx)
@@ -1594,7 +1606,11 @@ impl PickerDelegate for DebugDelegate {
                 } else {
                     this.child({
                         let is_recent_selected = self.divider_index >= Some(self.selected_index);
-                        let run_entry_label = if is_recent_selected { "Rerun" } else { "Spawn" };
+                        let run_entry_label = if is_recent_selected {
+                            translate(cx, "Rerun")
+                        } else {
+                            translate(cx, "Spawn")
+                        };
 
                         Button::new("spawn", run_entry_label)
                             .key_binding(KeyBinding::for_action(&menu::Confirm, cx))

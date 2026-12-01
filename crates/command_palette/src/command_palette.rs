@@ -3,7 +3,7 @@ mod persistence;
 
 use std::{
     cmp::{self, Reverse},
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     sync::Arc,
     time::Duration,
 };
@@ -129,6 +129,7 @@ impl CommandPalette {
     ) -> Self {
         let filter = CommandPaletteFilter::try_global(cx);
 
+        let labels = ActionLabelCatalog::new(cx);
         let commands = window
             .available_actions(cx)
             .into_iter()
@@ -138,7 +139,8 @@ impl CommandPalette {
                 }
 
                 Some(Command {
-                    name: SharedString::from(humanize_action_name(action.name())),
+                    name: humanize_action_name(action.name()).into(),
+                    aliases: labels.aliases(action.name()),
                     action,
                     usage: None,
                 })
@@ -153,6 +155,14 @@ impl CommandPalette {
         );
 
         let picker = cx.new(|cx| {
+            cx.observe_global_in::<gpui::i18n::InterfaceLocale>(
+                window,
+                |picker: &mut Picker<CommandPaletteDelegate>, window, cx| {
+                    picker.refresh_placeholder(window, cx);
+                    picker.refresh(window, cx);
+                },
+            )
+            .detach();
             // One-shot action; there's nothing to reopen.
             let picker = Picker::uniform_list(delegate, window, cx)
                 .initial_width(rems(38.0))
@@ -219,8 +229,109 @@ pub struct CommandPaletteDelegate {
     query_history: QueryHistory,
 }
 
+/// Menu titles supplement the stable English names already used by keymaps and command history.
+pub struct ActionLabelCatalog {
+    menu_labels: HashMap<&'static str, SharedString>,
+}
+
+impl ActionLabelCatalog {
+    pub fn new(cx: &App) -> Self {
+        fn collect(
+            menu: gpui::OwnedMenu,
+            labels: &mut HashMap<&'static str, Option<SharedString>>,
+        ) {
+            for item in menu.items {
+                match item {
+                    gpui::OwnedMenuItem::Action { name, action, .. } => {
+                        let name = SharedString::from(name);
+                        // Parameterized actions may have multiple different menu captions.
+                        labels
+                            .entry(action.name())
+                            .and_modify(|existing| {
+                                if existing.as_ref() != Some(&name) {
+                                    *existing = None;
+                                }
+                            })
+                            .or_insert(Some(name));
+                    }
+                    gpui::OwnedMenuItem::Submenu(menu) => collect(menu, labels),
+                    _ => {}
+                }
+            }
+        }
+
+        let mut menu_labels = HashMap::new();
+        for menu in cx.get_menus().unwrap_or_default() {
+            collect(menu, &mut menu_labels);
+        }
+        Self {
+            menu_labels: menu_labels
+                .into_iter()
+                .filter_map(|(id, label)| Some((id, label?)))
+                .collect(),
+        }
+    }
+
+    pub fn aliases(&self, action: &'static str) -> ActionAliases {
+        let friendly = match action {
+            "settings_editor::ChangeDisplayLanguage" => Some("Change Display Language"),
+            "pane::CloseCleanItems" => Some("Close Saved"),
+            "pane::CloseAllItems" => Some("Close All"),
+            "pane::CloseOtherItems" => Some("Close Others"),
+            "pane::CloseItemsToTheLeft" => Some("Close Left"),
+            "pane::CloseItemsToTheRight" => Some("Close Right"),
+            "editor::GoToImplementation" => Some("Go to Implementation"),
+            _ => None,
+        };
+        let label = friendly
+            .map(SharedString::new_static)
+            .or_else(|| self.menu_labels.get(action).cloned());
+        let chinese = label
+            .as_deref()
+            .and_then(gpui::i18n::chinese_text)
+            .or_else(|| gpui::i18n::chinese_text(action));
+        let keywords: &'static [&'static str] = match action {
+            "settings_editor::ChangeDisplayLanguage" => {
+                &["中文", "English", "简体中文", "界面语言"]
+            }
+            _ => &[],
+        };
+        ActionAliases {
+            label,
+            chinese,
+            keywords,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub struct ActionAliases {
+    label: Option<SharedString>,
+    chinese: Option<&'static str>,
+    keywords: &'static [&'static str],
+}
+
+impl ActionAliases {
+    pub fn display(&self, english: &SharedString, chinese: bool) -> SharedString {
+        if chinese && let Some(text) = self.chinese {
+            text.into()
+        } else {
+            english.clone()
+        }
+    }
+
+    pub fn search_terms(&self) -> impl Iterator<Item = &str> {
+        self.label
+            .as_deref()
+            .into_iter()
+            .chain(self.chinese)
+            .chain(self.keywords.iter().copied())
+    }
+}
+
 struct Command {
     name: SharedString,
+    aliases: ActionAliases,
     action: Box<dyn Action>,
     usage: Option<CommandUsage>,
 }
@@ -320,6 +431,7 @@ impl Clone for Command {
     fn clone(&self) -> Self {
         Self {
             name: self.name.clone(),
+            aliases: self.aliases.clone(),
             action: self.action.boxed_clone(),
             usage: self.usage,
         }
@@ -375,6 +487,7 @@ impl CommandPaletteDelegate {
             let string = SharedString::from(string);
             commands.push(Command {
                 name: string.clone(),
+                aliases: ActionAliases::default(),
                 action,
                 usage: None,
             });
@@ -468,9 +581,15 @@ impl CommandPaletteDelegate {
             })
             .child(
                 ButtonLike::new(("remove-command-history", ix))
-                    .aria_label("Remove from Command History")
-                    .tooltip(Tooltip::for_action_title(
+                    .aria_label(SharedString::from(gpui::i18n::translate(
+                        cx,
                         "Remove from Command History",
+                    )))
+                    .tooltip(Tooltip::for_action_title(
+                        SharedString::from(gpui::i18n::translate(
+                            cx,
+                            "Remove from Command History",
+                        )),
                         &RemoveSelected,
                     ))
                     .child(
@@ -534,8 +653,12 @@ impl PickerDelegate for CommandPaletteDelegate {
         "command palette"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Execute a command...".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        gpui::i18n::translate(cx, "Execute a command...").into()
+    }
+
+    fn no_matches_text(&self, _window: &mut Window, cx: &mut App) -> Option<SharedString> {
+        Some(gpui::i18n::translate(cx, "No matches").into())
     }
 
     fn select_history(
@@ -617,28 +740,55 @@ impl PickerDelegate for CommandPaletteDelegate {
             let executor = cx.background_executor().clone();
             let query = normalize_action_query(query_str);
             let query_for_link = query_str.to_string();
+            let search_identifiers = query_str.contains("::");
+            let chinese = gpui::i18n::chinese(cx);
             async move {
                 for command in &mut commands {
                     command.usage = command_usage.get(&command.name).copied();
                 }
                 commands.sort_by_key(|command| (Reverse(command.usage), command.name.clone()));
 
-                let candidates = commands
-                    .iter()
-                    .enumerate()
-                    .map(|(ix, command)| StringMatchCandidate::new(ix, &command.name))
-                    .collect::<Vec<_>>();
+                let mut candidates = Vec::with_capacity(commands.len());
+                for (ix, command) in commands.iter().enumerate() {
+                    candidates.push(StringMatchCandidate::new(ix, &command.name));
+                    if !query.is_empty() {
+                        candidates.extend(
+                            command
+                                .aliases
+                                .search_terms()
+                                .map(|term| StringMatchCandidate::new(ix, term)),
+                        );
+                        if search_identifiers {
+                            candidates.push(StringMatchCandidate::new(
+                                ix,
+                                normalize_action_query(command.action.name()),
+                            ));
+                        }
+                    }
+                }
 
                 let mut matches = fuzzy_nucleo::match_strings_async(
                     &candidates,
                     &query,
                     fuzzy_nucleo::Case::Smart,
                     fuzzy_nucleo::LengthPenalty::On,
-                    10000,
+                    candidates.len(),
                     &Default::default(),
                     executor,
                 )
                 .await;
+
+                let mut seen = HashSet::new();
+                matches.retain(|matched| seen.insert(matched.candidate_id));
+                matches.truncate(10000);
+                for matched in &mut matches {
+                    let command = &commands[matched.candidate_id];
+                    let display = command.aliases.display(&command.name, chinese);
+                    if matched.string != display {
+                        matched.positions.clear();
+                        matched.string = display;
+                    }
+                }
 
                 let used_commands = commands
                     .iter()
@@ -785,6 +935,15 @@ impl PickerDelegate for CommandPaletteDelegate {
         let matching_command = self.matches.get(ix)?;
         let command = self.commands.get(matching_command.candidate_id)?;
 
+        let display_name = command
+            .aliases
+            .display(&command.name, gpui::i18n::chinese(cx));
+        // Fuzzy-match positions are byte offsets into the matched alias.
+        let positions = if matching_command.string == display_name {
+            matching_command.positions.clone()
+        } else {
+            Vec::new()
+        };
         Some(
             ListItem::new(ix)
                 .inset(true)
@@ -801,13 +960,7 @@ impl PickerDelegate for CommandPaletteDelegate {
                         })
                         .justify_between()
                         .gap_2()
-                        .child(
-                            HighlightedLabel::new(
-                                command.name.clone(),
-                                matching_command.positions.clone(),
-                            )
-                            .truncate(),
-                        )
+                        .child(HighlightedLabel::new(display_name, positions).truncate())
                         .child(
                             h_flex()
                                 .flex_shrink_0()
@@ -1397,6 +1550,7 @@ mod tests {
                 .enumerate()
                 .map(|(index, (name, action))| Command {
                     name: SharedString::from(name),
+                    aliases: ActionAliases::default(),
                     action,
                     usage: (index < 2).then_some(CommandUsage {
                         last_invoked: 0,
@@ -1472,6 +1626,60 @@ mod tests {
             assert!(picker.delegate.selected_command().is_none());
         });
     }
+    #[gpui::test]
+    async fn bilingual_search_preserves_action_and_command_history(cx: &mut TestAppContext) {
+        let state = init_test(cx);
+        let db = cx.update(|cx| {
+            cx.set_global(gpui::i18n::InterfaceLocale::SimplifiedChinese);
+            CommandPaletteDB::global(cx)
+        });
+        db.clear_all().await.unwrap();
+        let project = Project::test(state.fs.clone(), [], cx).await;
+        let (multi_workspace, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace = multi_workspace.read_with(cx, |multi, _| multi.workspace().clone());
+        let editor = cx.new_window_entity(|window, cx| Editor::single_line(window, cx));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.add_item_to_active_pane(Box::new(editor.clone()), None, true, window, cx);
+            editor.update(cx, |editor, cx| {
+                editor.set_text("ab", window, cx);
+                window.focus(&editor.focus_handle(cx), cx);
+            });
+        });
+        let palette = open_palette_with_history(&workspace, &[], cx);
+        for query in ["向左删除", "editor: backspace", "editor::Backspace"] {
+            palette.update_in(cx, |picker, window, cx| picker.set_query(query, window, cx));
+            cx.run_until_parked();
+            palette.read_with(cx, |picker, _| {
+                let matching: Vec<_> = picker
+                    .delegate
+                    .matches
+                    .iter()
+                    .filter(|m| {
+                        picker.delegate.commands[m.candidate_id].action.name()
+                            == "editor::Backspace"
+                    })
+                    .collect();
+                assert_eq!(matching.len(), 1);
+                assert_eq!(matching[0].string, "向左删除");
+                if query.is_ascii() {
+                    assert!(matching[0].positions.is_empty());
+                }
+            });
+        }
+        cx.dispatch_action(menu::Confirm);
+        cx.run_until_parked();
+        assert_eq!(editor.read_with(cx, |editor, cx| editor.text(cx)), "a");
+        assert_eq!(
+            db.get_command_usage("editor: backspace")
+                .unwrap()
+                .unwrap()
+                .invocations,
+            1
+        );
+        assert!(db.get_command_usage("向左删除").unwrap().is_none());
+    }
+
     #[gpui::test]
     async fn test_normalized_matches(cx: &mut TestAppContext) {
         let app_state = init_test(cx);

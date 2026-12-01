@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, path::PathBuf, rc::Rc};
 
 use collections::HashMap;
 use db::kvp::KeyValueStore;
+use gpui::i18n::{chinese, translate};
 use gpui::{Entity, Global, ReadGlobal, Role, Subscription, Task, WeakEntity};
 use project::{
     Project, ProjectPath,
@@ -568,19 +569,19 @@ impl Render for ToolchainField {
             .filter(|_| self.kind != DevelopmentToolKind::PackageManager && !per_project);
         let resolved = selected.or(automatic_tool);
         let label = if per_project {
-            "Automatic (project environments)".to_owned()
+            translate(cx, "Automatic (project environments)").to_owned()
         } else if automatic && self.kind == DevelopmentToolKind::MavenSettings {
-            "Default".to_owned()
+            translate(cx, "Default").to_owned()
         } else if let Some(selected) = resolved {
             selected.name.clone()
         } else if let Some(value) = effective.as_deref().filter(|value| !value.is_empty()) {
             value.to_owned()
         } else if self.task.is_some() {
-            "Detecting installed tools…".to_owned()
+            translate(cx, "Detecting installed tools…").to_owned()
         } else if self.kind == DevelopmentToolKind::PackageManager {
-            "Automatic (project lockfile / PATH)".to_owned()
+            translate(cx, "Automatic (project lockfile / PATH)").to_owned()
         } else {
-            "Automatic".to_owned()
+            translate(cx, "Automatic").to_owned()
         };
         let inherited = current.is_none() && matches!(self.file, SettingsUiFile::Project(_));
         let path_label = resolved
@@ -602,7 +603,7 @@ impl Render for ToolchainField {
         let menu = ContextMenu::build(window, cx, |mut menu, _, cx| {
             menu = menu
                 .fixed_width(px(318.).into())
-                .entry(self.kind.add_label(), None, {
+                .entry(translate(cx, self.kind.add_label()), None, {
                     let this = this.clone();
                     move |window, cx| {
                         this.update(cx, |this, cx| this.add(window, cx)).log_err();
@@ -612,8 +613,8 @@ impl Render for ToolchainField {
             for (index, tool) in self.tools.iter().enumerate() {
                 let name = tool.name.clone();
                 let source = match tool.source.as_str() {
-                    "Auto-detected" => "Auto-Detected".to_owned(),
-                    _ => tool.source.clone(),
+                    "Auto-detected" => translate(cx, "Auto-Detected").to_owned(),
+                    _ => translate(cx, &tool.source).to_owned(),
                 };
                 let path = tool.path.to_string_lossy().into_owned();
                 let value = path.clone();
@@ -652,11 +653,14 @@ impl Render for ToolchainField {
                 );
             }
             if self.tools.is_empty() {
-                menu = menu.label(if self.task.is_some() {
-                    "Detecting…"
-                } else {
-                    "No installed tool detected"
-                });
+                menu = menu.label(translate(
+                    cx,
+                    if self.task.is_some() {
+                        "Detecting…"
+                    } else {
+                        "No installed tool detected"
+                    },
+                ));
             }
             let saved_path = configured
                 .as_ref()
@@ -672,12 +676,12 @@ impl Render for ToolchainField {
                 .cloned();
             let library = self.library.clone();
             let kind = self.kind;
-            menu.separator().submenu("Options", {
+            menu.separator().submenu(translate(cx, "Options"), {
                 let this = this.clone();
-                move |mut menu, _, _| {
+                move |mut menu, _, cx| {
                     menu = menu
                         .toggleable_entry(
-                            "Automatic detection",
+                            translate(cx, "Automatic detection"),
                             automatic,
                             IconPosition::End,
                             None,
@@ -691,7 +695,7 @@ impl Render for ToolchainField {
                                 }
                             },
                         )
-                        .entry("Restore inherited setting", None, {
+                        .entry(translate(cx, "Restore inherited setting"), None, {
                             let this = this.clone();
                             move |window, cx| {
                                 this.update(cx, |this, cx| this.select(None, window, cx))
@@ -699,7 +703,7 @@ impl Render for ToolchainField {
                             }
                         })
                         .separator()
-                        .entry("Refresh installed tools", None, {
+                        .entry(translate(cx, "Refresh installed tools"), None, {
                             let this = this.clone();
                             move |_, cx| {
                                 this.update(cx, |this, cx| this.refresh(cx)).log_err();
@@ -707,9 +711,13 @@ impl Render for ToolchainField {
                         });
                     if let Some(path) = saved_path.clone() {
                         let library = library.clone();
-                        menu = menu.entry("Forget this saved installation", None, move |_, cx| {
-                            library.update(cx, |library, cx| library.remove(kind, &path, cx));
-                        });
+                        menu = menu.entry(
+                            translate(cx, "Forget this saved installation"),
+                            None,
+                            move |_, cx| {
+                                library.update(cx, |library, cx| library.remove(kind, &path, cx));
+                            },
+                        );
                     }
                     menu
                 }
@@ -722,11 +730,15 @@ impl Render for ToolchainField {
             .cloned();
         let hint = format!(
             "{}{}{}",
-            if inherited { "Inherited setting. " } else { "" },
-            if automatic {
-                "Selected automatically from the environment."
+            if inherited {
+                translate(cx, "Inherited setting. ")
             } else {
-                "Explicit tool selection."
+                ""
+            },
+            if automatic {
+                translate(cx, "Selected automatically from the environment.")
+            } else {
+                translate(cx, "Explicit tool selection.")
             },
             path_label
                 .map(|path| format!("\n{path}"))
@@ -739,17 +751,17 @@ impl Render for ToolchainField {
         let overrides = (self.overrides)(cx);
         let override_count = overrides.len();
         let override_menu = (!overrides.is_empty()).then(|| {
-            ContextMenu::build(window, cx, |mut menu, _, _| {
+            ContextMenu::build(window, cx, |mut menu, _, cx| {
                 menu = menu
                     .fixed_width(px(420.).into())
-                    .header("Existing subfolder settings");
+                    .header(translate(cx, "Existing subfolder settings"));
                 for (file, value) in overrides {
                     let SettingsUiFile::Project((_, path)) = &file else {
                         continue;
                     };
                     let path = path.display(PathStyle::local()).to_string();
                     let value = if value.is_empty() {
-                        "Automatic".to_owned()
+                        translate(cx, "Automatic").to_owned()
                     } else {
                         value
                     };
@@ -830,10 +842,10 @@ impl Render for ToolchainField {
                     ),
             )
             .when_some(override_menu, |element, menu| {
-                element.child(DropdownMenu::new("toolchain-overrides", format!("{override_count} subfolder override(s)"), menu)
+                element.child(DropdownMenu::new("toolchain-overrides", if chinese(cx) { format!("{override_count} 个子文件夹覆盖项") } else { format!("{override_count} subfolder override(s)") }, menu)
                     .style(DropdownStyle::Ghost).trigger_size(ButtonSize::Compact)
                     .attach(gpui::Anchor::BottomLeft)
-                    .trigger_tooltip(Tooltip::text("These subfolders use their own setting. Select one to review its settings.json.")))
+                    .trigger_tooltip(Tooltip::text(translate(cx, "These subfolders use their own setting. Select one to review its settings.json."))))
             })
             .when_some(error, |element, error| {
                 element.child(Label::new(error).size(LabelSize::Small).color(Color::Error))

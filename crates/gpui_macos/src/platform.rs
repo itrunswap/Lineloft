@@ -273,6 +273,7 @@ impl MacPlatform {
         delegate: *mut AnyObject,
         actions: &mut Vec<Box<dyn Action>>,
         keymap: &Keymap,
+        locale: gpui::i18n::InterfaceLocale,
     ) -> Retained<NSMenu> {
         unsafe {
             let application_menu = NSMenu::new(self.1);
@@ -280,12 +281,18 @@ impl MacPlatform {
 
             for menu_config in menus {
                 let menu = NSMenu::new(self.1);
-                let menu_title = NSString::from_str(&menu_config.name);
+                let menu_title = NSString::from_str(locale.text(&menu_config.name));
                 menu.setTitle(&menu_title);
                 let _: () = msg_send![&menu, setDelegate: delegate];
 
                 for item_config in &menu_config.items {
-                    menu.addItem(&self.create_menu_item(item_config, delegate, actions, keymap));
+                    menu.addItem(&self.create_menu_item(
+                        item_config,
+                        delegate,
+                        actions,
+                        keymap,
+                        locale,
+                    ));
                 }
 
                 let menu_item = NSMenuItem::new(self.1);
@@ -314,7 +321,13 @@ impl MacPlatform {
             let dock_menu = NSMenu::new(self.1);
             let _: () = msg_send![&dock_menu, setDelegate: delegate];
             for item_config in menu_items {
-                dock_menu.addItem(&self.create_menu_item(&item_config, delegate, actions, keymap));
+                dock_menu.addItem(&self.create_menu_item(
+                    &item_config,
+                    delegate,
+                    actions,
+                    keymap,
+                    gpui::i18n::InterfaceLocale::English,
+                ));
             }
 
             dock_menu
@@ -327,6 +340,7 @@ impl MacPlatform {
         delegate: *mut AnyObject,
         actions: &mut Vec<Box<dyn Action>>,
         keymap: &Keymap,
+        locale: gpui::i18n::InterfaceLocale,
     ) -> Retained<NSMenuItem> {
         static DEFAULT_CONTEXT: OnceLock<Vec<KeyContext>> = OnceLock::new();
 
@@ -399,7 +413,7 @@ impl MacPlatform {
 
                             item = NSMenuItem::initWithTitle_action_keyEquivalent(
                                 NSMenuItem::alloc(self.1),
-                                &NSString::from_str(name),
+                                &NSString::from_str(locale.text(name)),
                                 Some(selector),
                                 &NSString::from_str(key_to_native(keystroke.key()).as_ref()),
                             );
@@ -410,7 +424,7 @@ impl MacPlatform {
                         } else {
                             item = NSMenuItem::initWithTitle_action_keyEquivalent(
                                 NSMenuItem::alloc(self.1),
-                                &NSString::from_str(name),
+                                &NSString::from_str(locale.text(name)),
                                 Some(selector),
                                 &NSString::from_str(""),
                             );
@@ -418,7 +432,7 @@ impl MacPlatform {
                     } else {
                         item = NSMenuItem::initWithTitle_action_keyEquivalent(
                             NSMenuItem::alloc(self.1),
-                            &NSString::from_str(name),
+                            &NSString::from_str(locale.text(name)),
                             Some(selector),
                             &NSString::from_str(""),
                         );
@@ -429,9 +443,16 @@ impl MacPlatform {
                     }
                     item.setEnabled(!disabled);
 
-                    let tag = actions.len() as NSInteger;
-                    item.setTag(tag);
-                    actions.push(action.boxed_clone());
+                    // The menu bar and dock share tags even as their titles are rebuilt.
+                    let tag = actions
+                        .iter()
+                        .position(|existing| existing.partial_eq(&**action))
+                        .unwrap_or_else(|| {
+                            let tag = actions.len();
+                            actions.push(action.boxed_clone());
+                            tag
+                        });
+                    item.setTag(tag as NSInteger);
                     item
                 }
                 MenuItem::Submenu(Menu {
@@ -443,11 +464,13 @@ impl MacPlatform {
                     let submenu = NSMenu::new(self.1);
                     let _: () = msg_send![&submenu, setDelegate: delegate];
                     for item in items {
-                        submenu.addItem(&self.create_menu_item(item, delegate, actions, keymap));
+                        submenu.addItem(
+                            &self.create_menu_item(item, delegate, actions, keymap, locale),
+                        );
                     }
                     item.setSubmenu(Some(&submenu));
                     item.setEnabled(!disabled);
-                    item.setTitle(&NSString::from_str(name));
+                    item.setTitle(&NSString::from_str(locale.text(name)));
                     item
                 }
                 MenuItem::SystemMenu(OsMenu { name, menu_type }) => {
@@ -455,12 +478,12 @@ impl MacPlatform {
                     let submenu = NSMenu::new(self.1);
                     let _: () = msg_send![&submenu, setDelegate: delegate];
                     item.setSubmenu(Some(&submenu));
-                    item.setTitle(&NSString::from_str(name));
+                    item.setTitle(&NSString::from_str(locale.text(name)));
 
                     match menu_type {
                         SystemMenuType::Services => {
                             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-                            let _: () = msg_send![app, setServicesMenu: &*item];
+                            let _: () = msg_send![app, setServicesMenu: &*submenu];
                         }
                     }
 
@@ -1132,12 +1155,21 @@ impl Platform for MacPlatform {
     }
 
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
+        self.set_menus_with_locale(menus, keymap, gpui::i18n::InterfaceLocale::English);
+    }
+
+    fn set_menus_with_locale(
+        &self,
+        menus: Vec<Menu>,
+        keymap: &Keymap,
+        locale: gpui::i18n::InterfaceLocale,
+    ) {
         unsafe {
             let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
             let mut state = self.0.lock();
             let actions = &mut state.menu_actions;
             let delegate: *mut AnyObject = msg_send![app, delegate];
-            let menu = self.create_menu_bar(&menus, delegate, actions, keymap);
+            let menu = self.create_menu_bar(&menus, delegate, actions, keymap, locale);
             drop(state);
             let _: () = msg_send![app, setMainMenu: &*menu];
         }

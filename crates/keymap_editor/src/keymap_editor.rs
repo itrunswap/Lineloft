@@ -568,6 +568,18 @@ impl KeymapEditor {
     fn new(workspace: WeakEntity<Workspace>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let _keymap_subscription =
             cx.observe_global_in::<KeymapEventChannel>(window, Self::on_keymap_changed);
+        cx.observe_global_in::<gpui::i18n::InterfaceLocale>(window, |this, window, cx| {
+            this.humanized_action_names = HumanizedActionNameCache::new(cx);
+            this.filter_editor.update(cx, |editor, cx| {
+                editor.set_placeholder_text(
+                    gpui::i18n::translate(cx, "Filter action names…"),
+                    window,
+                    cx,
+                );
+            });
+            this.on_keymap_changed(window, cx);
+        })
+        .detach();
         let table_interaction_state = cx.new(|cx| {
             TableInteractionState::new(cx).with_custom_scrollbar(ui::Scrollbars::for_settings::<
                 editor::EditorSettingsScrollbarProxy,
@@ -582,7 +594,11 @@ impl KeymapEditor {
 
         let filter_editor = cx.new(|cx| {
             let mut editor = Editor::single_line(window, cx);
-            editor.set_placeholder_text("Filter action names…", window, cx);
+            editor.set_placeholder_text(
+                gpui::i18n::translate(cx, "Filter action names…"),
+                window,
+                cx,
+            );
             editor
         });
 
@@ -898,8 +914,10 @@ impl KeymapEditor {
             );
 
             let index = processed_bindings.len();
-            let string_match_candidate =
-                StringMatchCandidate::new(index, &action_information.humanized_name);
+            let string_match_candidate = StringMatchCandidate::new(
+                index,
+                &humanized_action_names.get(action_name).search_text,
+            );
             processed_bindings.push(ProcessedBinding::new_mapped(
                 keystroke_text,
                 binding,
@@ -921,8 +939,10 @@ impl KeymapEditor {
                 action_documentation,
                 humanized_action_names,
             );
-            let string_match_candidate =
-                StringMatchCandidate::new(index, &action_information.humanized_name);
+            let string_match_candidate = StringMatchCandidate::new(
+                index,
+                &humanized_action_names.get(action_name).search_text,
+            );
 
             processed_bindings.push(ProcessedBinding::Unmapped(action_information));
             string_match_candidates.push(string_match_candidate);
@@ -1171,7 +1191,10 @@ impl KeymapEditor {
             base_button_style(index, IconName::Warning)
                 .icon_color(Color::Warning)
                 .disabled(true)
-                .tooltip(Tooltip::text("This action is unbound"))
+                .tooltip(Tooltip::text(gpui::i18n::translate(
+                    cx,
+                    "This action is unbound",
+                )))
         } else if self.filter_state != FilterState::Conflicts
             && let Some(conflict) = conflict
         {
@@ -1644,9 +1667,9 @@ impl KeymapEditor {
 
                         menu = menu
                             .context(focus_handle.clone())
-                            .header("Filters")
+                            .header(gpui::i18n::translate(cx, "Filters"))
                             .map(add_filter(
-                                "Conflicts",
+                                gpui::i18n::translate(cx, "Conflicts"),
                                 matches!(filter_state, FilterState::Conflicts),
                                 Some(ToggleConflictFilter.boxed_clone()),
                                 &focus_handle,
@@ -1654,7 +1677,7 @@ impl KeymapEditor {
                                 None,
                             ))
                             .map(add_filter(
-                                "No Action",
+                                gpui::i18n::translate(cx, "No Action"),
                                 show_no_action_bindings,
                                 Some(ToggleNoActionBindings.boxed_clone()),
                                 &focus_handle,
@@ -1662,9 +1685,9 @@ impl KeymapEditor {
                                 None,
                             ))
                             .separator()
-                            .header("Categories")
+                            .header(gpui::i18n::translate(cx, "Categories"))
                             .map(add_filter(
-                                "User",
+                                gpui::i18n::translate(cx, "User"),
                                 source_filters.user,
                                 None,
                                 &focus_handle,
@@ -1674,7 +1697,7 @@ impl KeymapEditor {
                                 }),
                             ))
                             .map(add_filter(
-                                "Default",
+                                gpui::i18n::translate(cx, "Default"),
                                 source_filters.zed_defaults,
                                 None,
                                 &focus_handle,
@@ -1709,7 +1732,7 @@ impl KeymapEditor {
                         self.keybinding_conflict_state.any_user_binding_conflicts(),
                         |this| this.indicator(Indicator::dot().color(Color::Warning)),
                     ),
-                Tooltip::text("Filters"),
+                Tooltip::text(gpui::i18n::translate(cx, "Filters")),
             );
 
         fn add_filter(
@@ -1742,26 +1765,49 @@ impl KeymapEditor {
     }
 }
 
+#[derive(Clone)]
+struct ActionCaption {
+    display: SharedString,
+    search_text: SharedString,
+}
+
 struct HumanizedActionNameCache {
-    cache: HashMap<&'static str, SharedString>,
+    cache: HashMap<&'static str, ActionCaption>,
 }
 
 impl HumanizedActionNameCache {
     fn new(cx: &App) -> Self {
+        let labels = command_palette::ActionLabelCatalog::new(cx);
+        let chinese = gpui::i18n::chinese(cx);
         let cache = HashMap::from_iter(cx.all_action_names().iter().map(|&action_name| {
+            let english = SharedString::from(command_palette::humanize_action_name(action_name));
+            let aliases = labels.aliases(action_name);
+            let mut search_text = english.to_string();
+            for alias in aliases.search_terms() {
+                search_text.push(' ');
+                search_text.push_str(alias);
+            }
+            search_text.push(' ');
+            search_text.push_str(&command_palette::normalize_action_query(action_name));
             (
                 action_name,
-                command_palette::humanize_action_name(action_name).into(),
+                ActionCaption {
+                    display: aliases.display(&english, chinese),
+                    search_text: search_text.into(),
+                },
             )
         }));
         Self { cache }
     }
 
-    fn get(&self, action_name: &'static str) -> SharedString {
-        match self.cache.get(action_name) {
-            Some(name) => name.clone(),
-            None => action_name.into(),
-        }
+    fn get(&self, action_name: &'static str) -> ActionCaption {
+        self.cache
+            .get(action_name)
+            .cloned()
+            .unwrap_or_else(|| ActionCaption {
+                display: action_name.into(),
+                search_text: action_name.into(),
+            })
     }
 }
 
@@ -1817,7 +1863,7 @@ impl ActionInformation {
         action_name_cache: &HumanizedActionNameCache,
     ) -> Self {
         Self {
-            humanized_name: action_name_cache.get(action_name),
+            humanized_name: action_name_cache.get(action_name).display,
             has_schema: actions_with_schemas.contains(action_name),
             arguments: action_arguments,
             documentation: action_documentation.get(action_name).copied(),
@@ -1974,8 +2020,8 @@ fn muted_styled_text(text: SharedString, cx: &App) -> StyledText {
 impl Item for KeymapEditor {
     type Event = ();
 
-    fn tab_content_text(&self, _detail: usize, _cx: &App) -> ui::SharedString {
-        "Keymap Editor".into()
+    fn tab_content_text(&self, _detail: usize, cx: &App) -> ui::SharedString {
+        gpui::i18n::translate(cx, "Keymap Editor").into()
     }
 }
 
@@ -1985,7 +2031,7 @@ impl Render for KeymapEditor {
             let button = IconButton::new("keystrokes-exact-match", IconName::CaseSensitive)
                 .tooltip(move |_window, cx| {
                     Tooltip::for_action(
-                        "Toggle Exact Match Mode",
+                        gpui::i18n::translate(cx, "Toggle Exact Match Mode"),
                         &ToggleExactKeystrokeMatching,
                         cx,
                     )
@@ -2080,7 +2126,7 @@ impl Render for KeymapEditor {
                                             let focus_handle = focus_handle.clone();
                                             move |_window, cx| {
                                                 Tooltip::for_action_in(
-                                                    "Search by Keystrokes",
+                                                    gpui::i18n::translate(cx, "Search by Keystrokes"),
                                                     &ToggleKeystrokeSearch,
                                                     &focus_handle,
                                                     cx,
@@ -2098,7 +2144,7 @@ impl Render for KeymapEditor {
                                         self.render_filter_dropdown(focus_handle, cx)
                                     )
                                     .child(
-                                        Button::new("edit-in-json", "Edit in JSON")
+                                        Button::new("edit-in-json", gpui::i18n::translate(cx, "Edit in JSON"))
                                             .key_binding(
                                                 ui::KeyBinding::for_action_in(&zed_actions::OpenKeymapFile, &focus_handle, cx)
                                                     .map(|kb| kb.size(rems_from_px(10_f32))),
@@ -2149,7 +2195,7 @@ impl Render for KeymapEditor {
                     .width_config(ColumnWidthConfig::redistributable(
                         self.current_widths.clone(),
                     ))
-                    .header(vec!["", "Action", "Arguments", "Keystrokes", "Context", "Source"])
+                    .header(["", "Action", "Arguments", "Keystrokes", "Context", "Source"].map(|label| gpui::i18n::translate(cx, label)).to_vec())
                     .uniform_list(
                         "keymap-editor-table",
                         row_count,
@@ -2359,7 +2405,7 @@ impl Render for KeymapEditor {
                                             },
                                         )
                                         .when(is_unbound_by_unbind, |row| {
-                                            row.tooltip(Tooltip::text("This action is unbound"))
+                                            row.tooltip(Tooltip::text(gpui::i18n::translate(cx, "This action is unbound")))
                                         }),
                                 )
                                 .border_2()
@@ -2526,8 +2572,9 @@ impl KeybindingEditorModal {
             .new(|cx| KeystrokeInput::new(editing_keybind.keystrokes().map(Vec::from), window, cx));
 
         let context_editor: Entity<InputField> = cx.new(|cx| {
-            let input = InputField::new(window, cx, "Keybinding Context")
-                .label("Edit Context")
+            let placeholder = gpui::i18n::translate(cx, "Keybinding Context");
+            let input = InputField::new(window, cx, placeholder)
+                .label(gpui::i18n::translate(cx, "Edit Context"))
                 .label_size(LabelSize::Default);
 
             if let Some(context) = editing_keybind
@@ -2571,19 +2618,15 @@ impl KeybindingEditorModal {
         let (action_editor, action_name_to_static) = if has_action_editor {
             let actions: Vec<&'static str> = cx.all_action_names().to_vec();
 
-            let humanized_names: HashMap<&'static str, SharedString> = actions
-                .iter()
-                .map(|&name| (name, command_palette::humanize_action_name(name).into()))
-                .collect();
-
             let action_name_to_static: HashMap<String, &'static str> = actions
                 .iter()
                 .map(|&name| (name.to_string(), name))
                 .collect();
 
             let editor = cx.new(|cx| {
-                let input = InputField::new(window, cx, "Type an action name")
-                    .label("Action")
+                let placeholder = gpui::i18n::translate(cx, "Type an action name");
+                let input = InputField::new(window, cx, placeholder)
+                    .label(gpui::i18n::translate(cx, "Action"))
                     .label_size(LabelSize::Default);
 
                 let editor_entity = input.editor();
@@ -2593,7 +2636,7 @@ impl KeybindingEditorModal {
                     .unwrap();
                 editor_entity.update(cx, |editor, _cx| {
                     editor.set_completion_provider(Some(std::rc::Rc::new(
-                        ActionCompletionProvider::new(actions, humanized_names),
+                        ActionCompletionProvider(keymap_editor.downgrade()),
                     )));
                 });
 
@@ -2875,8 +2918,12 @@ impl KeybindingEditorModal {
             .get_selected_action_name(cx)
             .map_err(InputError::error)?;
 
-        let humanized_action_name: SharedString =
-            command_palette::humanize_action_name(action_name).into();
+        let humanized_action_name = self
+            .keymap_editor
+            .read(cx)
+            .humanized_action_names
+            .get(action_name)
+            .display;
 
         let action_information = ActionInformation::new(
             action_name,
@@ -3110,7 +3157,11 @@ impl Render for KeybindingEditorModal {
                                 .border_color(theme.border_variant)
                                 .when(!self.creating, |this| {
                                     this.child(Label::new(
-                                        self.editing_keybind.action().humanized_name.clone(),
+                                        self.keymap_editor
+                                            .read(cx)
+                                            .humanized_action_names
+                                            .get(self.editing_keybind.action().name)
+                                            .display,
                                     ))
                                     .when_some(
                                         self.editing_keybind.action().documentation,
@@ -3124,7 +3175,10 @@ impl Render for KeybindingEditorModal {
                                     )
                                 })
                                 .when(self.creating, |this| {
-                                    this.child(Label::new("Create Keybinding"))
+                                    this.child(Label::new(gpui::i18n::translate(
+                                        cx,
+                                        "Create Keybinding",
+                                    )))
                                 }),
                         ),
                     )
@@ -3141,7 +3195,10 @@ impl Render for KeybindingEditorModal {
                                 .child(
                                     v_flex()
                                         .gap_1()
-                                        .child(Label::new("Edit Keystroke"))
+                                        .child(Label::new(gpui::i18n::translate(
+                                            cx,
+                                            "Edit Keystroke",
+                                        )))
                                         .child(self.keybind_editor.clone())
                                         .child(h_flex().gap_px().when(
                                             matching_bindings_count > 0,
@@ -3189,7 +3246,10 @@ impl Render for KeybindingEditorModal {
                                     this.child(
                                         v_flex()
                                             .gap_1()
-                                            .child(Label::new("Edit Arguments"))
+                                            .child(Label::new(gpui::i18n::translate(
+                                                cx,
+                                                "Edit Arguments",
+                                            )))
                                             .child(editor),
                                     )
                                 })
@@ -3416,7 +3476,7 @@ impl ActionArgumentsEditor {
             editor.set_text(arguments, window, cx);
         } else {
             // TODO: default value from schema?
-            editor.set_placeholder_text("Action Arguments", window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, "Action Arguments"), window, cx);
         }
     }
 

@@ -176,13 +176,19 @@ impl Render for BufferSearchBar {
         } = self.supported_options(cx);
 
         self.query_editor.update(cx, |query_editor, cx| {
-            if query_editor.placeholder_text(cx).is_none() {
-                query_editor.set_placeholder_text("Search…", window, cx);
+            let placeholder = query_editor.placeholder_text(cx);
+            let desired = gpui::i18n::translate(cx, "Search…");
+            if placeholder.as_deref() != Some(desired)
+                && (placeholder.is_none()
+                    || placeholder.as_deref() == Some("Search…")
+                    || placeholder.as_deref() == gpui::i18n::chinese_text("Search…"))
+            {
+                query_editor.set_placeholder_text(desired, window, cx);
             }
         });
 
         self.replacement_editor.update(cx, |editor, cx| {
-            editor.set_placeholder_text("Replace with…", window, cx);
+            editor.set_placeholder_text(gpui::i18n::translate(cx, "Replace with…"), window, cx);
         });
 
         let mut color_override = None;

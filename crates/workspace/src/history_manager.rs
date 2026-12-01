@@ -61,6 +61,9 @@ impl HistoryManager {
                 })
                 .collect::<Vec<_>>();
             this.update(cx, |this, cx| {
+                #[cfg(target_os = "windows")]
+                cx.observe_global::<gpui::i18n::InterfaceLocale>(Self::update_jump_list)
+                    .detach();
                 this.history = recent_folders;
                 this.update_jump_list(cx);
             })
@@ -99,7 +102,10 @@ impl HistoryManager {
     }
 
     fn update_jump_list(&mut self, cx: &mut Context<'_, HistoryManager>) {
-        let menus = vec![MenuItem::action("New Window", NewWindow)];
+        let menus = vec![MenuItem::action(
+            gpui::i18n::translate(cx, "New Window"),
+            NewWindow,
+        )];
         let entries = self
             .history
             .iter()

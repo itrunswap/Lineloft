@@ -2870,7 +2870,11 @@ impl App {
     /// Sets the menu bar for this application. This will replace any existing menu bar.
     pub fn set_menus(&self, menus: impl IntoIterator<Item = Menu>) {
         let menus: Vec<Menu> = menus.into_iter().collect();
-        self.platform.set_menus(menus, &self.keymap.borrow());
+        self.platform.set_menus_with_locale(
+            menus,
+            &self.keymap.borrow(),
+            crate::i18n::InterfaceLocale::current(self),
+        );
     }
 
     /// Gets the menu bar for this application.

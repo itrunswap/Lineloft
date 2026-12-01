@@ -168,10 +168,25 @@ fn developer_page(cx: &App) -> SettingsPage {
     }
 }
 
-fn general_page(cx: &App) -> SettingsPage {
+pub(super) fn general_page(cx: &App) -> SettingsPage {
     fn general_settings_section(_cx: &App) -> Vec<SettingsPageItem> {
         vec![
             SettingsPageItem::SectionHeader("General Settings"),
+            SettingsPageItem::SettingItem(SettingItem {
+                title: "Display Language",
+                description: "Choose the interface language for all windows. System follows your preferred display languages.",
+                field: Box::new(SettingField {
+                    organization_override: None,
+                    json_path: Some("ui_language"),
+                    pick: |settings| settings.ui_language.as_ref(),
+                    write: |settings, value, _| settings.ui_language = value,
+                }),
+                metadata: Some(Box::new(SettingsFieldMetadata {
+                    should_do_titlecase: Some(false),
+                    ..Default::default()
+                })),
+                files: USER,
+            }),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Accessible Mode",
                 description: "Optimize NovCode's interface for assistive technology such as screen readers. When enabled, otherwise-collapsed controls stay expanded and keyboard-reachable.",

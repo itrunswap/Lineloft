@@ -4543,13 +4543,14 @@ impl Editor {
         let (anchor, breakpoint) =
             breakpoint.unwrap_or_else(|| (anchor, Arc::new(Breakpoint::new_standard())));
 
+        let locale = gpui::i18n::InterfaceLocale::current(cx);
         ContextMenu::build(window, cx, |menu, _, _cx| {
             menu.on_blur_subscription(Subscription::new(|| {}))
                 .context(focus_handle)
                 .when_some(
                     clear_runnable_task_status,
                     |this, (buffer_id, buffer_row)| {
-                        this.entry("Clear Run Status", None, {
+                        this.entry(locale.text("Clear Run Status"), None, {
                             let weak_editor = weak_editor.clone();
                             move |_window, cx| {
                                 weak_editor
@@ -4565,7 +4566,7 @@ impl Editor {
                 .when(run_to_cursor, |this| {
                     let weak_editor = weak_editor.clone();
                     this.entry(
-                        "Run to Cursor",
+                        locale.text("Run to Cursor"),
                         Some(RunToCursor.boxed_clone()),
                         move |window, cx| {
                             weak_editor
@@ -4589,7 +4590,7 @@ impl Editor {
                     .separator()
                 })
                 .when_some(toggle_state_entry, |this, (msg, action)| {
-                    this.entry(msg, Some(action), {
+                    this.entry(locale.text(msg), Some(action), {
                         let weak_editor = weak_editor.clone();
                         let breakpoint = breakpoint.clone();
                         move |_window, cx| {
@@ -4607,7 +4608,7 @@ impl Editor {
                     })
                 })
                 .entry(
-                    set_breakpoint_msg,
+                    locale.text(set_breakpoint_msg),
                     Some(crate::actions::ToggleBreakpoint.boxed_clone()),
                     {
                         let weak_editor = weak_editor.clone();
@@ -4627,7 +4628,7 @@ impl Editor {
                     },
                 )
                 .entry(
-                    log_breakpoint_msg,
+                    locale.text(log_breakpoint_msg),
                     Some(crate::actions::EditLogBreakpoint.boxed_clone()),
                     {
                         let breakpoint = breakpoint.clone();
@@ -4647,7 +4648,7 @@ impl Editor {
                         }
                     },
                 )
-                .entry(condition_breakpoint_msg, None, {
+                .entry(locale.text(condition_breakpoint_msg), None, {
                     let breakpoint = breakpoint.clone();
                     let weak_editor = weak_editor.clone();
                     move |window, cx| {
@@ -4664,7 +4665,7 @@ impl Editor {
                             .log_err();
                     }
                 })
-                .entry(hit_condition_breakpoint_msg, None, {
+                .entry(locale.text(hit_condition_breakpoint_msg), None, {
                     let breakpoint = breakpoint.clone();
                     let weak_editor = weak_editor.clone();
                     move |window, cx| {
@@ -4682,7 +4683,7 @@ impl Editor {
                     }
                 })
                 .separator()
-                .entry(git_blame_msg, Some(Blame.boxed_clone()), {
+                .entry(locale.text(git_blame_msg), Some(Blame.boxed_clone()), {
                     let weak_editor = weak_editor.clone();
                     move |window, cx| {
                         weak_editor
@@ -4693,19 +4694,23 @@ impl Editor {
                     }
                 })
                 .separator()
-                .entry(set_bookmark_msg, Some(ToggleBookmark.boxed_clone()), {
-                    let weak_editor = weak_editor.clone();
-                    move |_window, cx| {
-                        weak_editor
-                            .update(cx, |this, cx| {
-                                this.toggle_bookmark_at_anchor(anchor, cx);
-                            })
-                            .log_err();
-                    }
-                })
+                .entry(
+                    locale.text(set_bookmark_msg),
+                    Some(ToggleBookmark.boxed_clone()),
+                    {
+                        let weak_editor = weak_editor.clone();
+                        move |_window, cx| {
+                            weak_editor
+                                .update(cx, |this, cx| {
+                                    this.toggle_bookmark_at_anchor(anchor, cx);
+                                })
+                                .log_err();
+                        }
+                    },
+                )
                 .when(has_bookmark, |this| {
                     this.entry(
-                        "Edit Bookmark",
+                        locale.text("Edit Bookmark"),
                         Some(EditBookmark.boxed_clone()),
                         move |window, cx| {
                             weak_editor

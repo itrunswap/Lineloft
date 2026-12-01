@@ -71,9 +71,10 @@ impl TerminalView {
         if let Some(title) = self.terminal.read(cx).profile_title() {
             return title.to_owned();
         }
+        let label = gpui::i18n::translate(cx, "Terminal");
         match self.dock_number {
-            Some(n) if n > 1 => format!("Terminal {n}"),
-            _ => "Terminal".into(),
+            Some(n) if n > 1 => format!("{label} {n}"),
+            _ => label.into(),
         }
     }
 
@@ -215,12 +216,23 @@ impl TerminalView {
                 .child(Label::new(title))
                 .child(Divider::horizontal())
                 .when_some(module, |column, path| {
-                    column.child(detail(format!("Module: {}", path.display())))
+                    column.child(detail(format!(
+                        "{}: {}",
+                        gpui::i18n::translate(cx, "Module"),
+                        path.display()
+                    )))
                 })
                 .when_some(directory, |column, path| {
-                    column.child(detail(format!("Directory: {}", path.display())))
+                    column.child(detail(format!(
+                        "{}: {}",
+                        gpui::i18n::translate(cx, "Directory"),
+                        path.display()
+                    )))
                 })
-                .child(detail(format!("Shell: {shell}")))
+                .child(detail(format!(
+                    "{}: {shell}",
+                    gpui::i18n::translate(cx, "Shell")
+                )))
                 .when_some(task, |column, task| {
                     let status = match task.status {
                         TaskStatus::Running if task.is_cancelled() => "Stopping",
@@ -230,14 +242,23 @@ impl TerminalView {
                         TaskStatus::Completed { success: false } => "Failed",
                         TaskStatus::Unknown => "Finished without an exit code",
                     };
+                    let status = gpui::i18n::translate(cx, status);
                     let status = terminal.exit_code().map_or_else(
                         || status.to_owned(),
-                        |code| format!("{status} · Exit code {code}"),
+                        |code| {
+                            format!(
+                                "{status} · {} {code}",
+                                gpui::i18n::translate(cx, "Exit code")
+                            )
+                        },
                     );
                     column
                         .child(detail(status))
                         .when(instance > 1, |column| {
-                            column.child(detail(format!("Instance #{instance}")))
+                            column.child(detail(format!(
+                                "{} #{instance}",
+                                gpui::i18n::translate(cx, "Instance")
+                            )))
                         })
                         .when(!task.spawned_task.command_label.is_empty(), |column| {
                             column.child(detail(task.spawned_task.command_label.clone()))

@@ -172,6 +172,9 @@ pub enum ReduceMotionMode {
 #[with_fallible_options]
 #[derive(Debug, PartialEq, Default, Clone, Serialize, JsonSchema, MergeFrom)]
 pub struct SettingsContent {
+    /// Preferred display language for all application windows.
+    pub ui_language: Option<UiLanguage>,
+
     /// Workbench appearance. Changes take effect after restarting NovCode.
     /// This user preference is independent of the theme and keymap.
     ///
@@ -418,7 +421,7 @@ fallible_options::flattened_deserialize!(SettingsContent {
         journal, log, line_indicator_format, language_models, copilot, outline_panel, project_panel,
         node, proxy, reduce_motion, server_url, credentials_url, session, telemetry, terminal,
         title_bar, vim_mode, calls, which_key, vim, modeline_lines, feature_flags,
-        instrumentation, workbench_ui,
+        instrumentation, workbench_ui, ui_language,
     },
     defaults: {},
 });
@@ -590,6 +593,33 @@ impl WorkbenchUi {
 
 impl strum::VariantNames for WorkbenchUi {
     const VARIANTS: &'static [&'static str] = &["Classic", "Fleet Preview"];
+}
+
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    JsonSchema,
+    MergeFrom,
+    strum::VariantArray,
+)]
+pub enum UiLanguage {
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "zh-CN")]
+    SimplifiedChinese,
+    #[default]
+    #[serde(rename = "en")]
+    English,
+}
+
+impl strum::VariantNames for UiLanguage {
+    const VARIANTS: &'static [&'static str] = &["跟随系统 / System", "简体中文", "English"];
 }
 
 impl strum::VariantNames for BaseKeymapContent {

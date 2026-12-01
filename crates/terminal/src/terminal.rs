@@ -3390,7 +3390,8 @@ impl Terminal {
             }
         };
 
-        let (finished_successfully, task_line) = task_summary(task, exit_status);
+        let (finished_successfully, task_line) =
+            task_summary(task, exit_status, gpui::i18n::InterfaceLocale::current(cx));
         let mut lines_to_show = Vec::new();
         if task.spawned_task.show_summary {
             lines_to_show.push(task_line.as_str());
@@ -3474,13 +3475,23 @@ fn task_command_line(task: &SpawnInTerminal) -> String {
         .collect()
 }
 
-fn task_summary(task: &TaskState, exit_status: Option<ExitStatus>) -> (bool, String) {
+fn task_summary(
+    task: &TaskState,
+    exit_status: Option<ExitStatus>,
+    locale: gpui::i18n::InterfaceLocale,
+) -> (bool, String) {
     let escaped_full_label = task
         .spawned_task
         .full_label
         .replace("\r\n", "\r")
         .replace('\n', "\r");
-    let task_label = |suffix: &str| format!("{TASK_DELIMITER}Task `{escaped_full_label}` {suffix}");
+    let task_label = |suffix: &str| {
+        format!(
+            "{TASK_DELIMITER}{} `{escaped_full_label}` {}",
+            locale.text("Task"),
+            locale.text(suffix)
+        )
+    };
     let (success, task_line) = match exit_status {
         Some(status) => {
             let code = status.code();
@@ -3490,9 +3501,14 @@ fn task_summary(task: &TaskState, exit_status: Option<ExitStatus>) -> (bool, Str
             let signal: Option<i32> = None;
 
             match (code, signal) {
-                (Some(0), _) => (true, "Process finished with exit code 0".to_owned()),
-                (Some(code), _) => (false, format!("Process finished with exit code {code}")),
-                (None, Some(signal)) => (false, format!("Process terminated by signal {signal}")),
+                (Some(code), _) => (
+                    code == 0,
+                    format!("{} {code}", locale.text("Process finished with exit code")),
+                ),
+                (None, Some(signal)) => (
+                    false,
+                    format!("{} {signal}", locale.text("Process terminated by signal")),
+                ),
                 (None, None) => (
                     false,
                     task_label(if task.cancelled {
