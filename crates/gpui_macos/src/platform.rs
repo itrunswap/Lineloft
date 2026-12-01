@@ -300,9 +300,12 @@ impl MacPlatform {
                 menu_item.setSubmenu(Some(&menu));
                 application_menu.addItem(&menu_item);
 
-                if menu_config.name == "Window" {
-                    let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-                    let _: () = msg_send![app, setWindowsMenu: &*menu];
+                match menu_config.name.as_ref() {
+                    "Window" => {
+                        NSApplication::sharedApplication(self.1).setWindowsMenu(Some(&menu))
+                    }
+                    "Help" => NSApplication::sharedApplication(self.1).setHelpMenu(Some(&menu)),
+                    _ => {}
                 }
             }
 
@@ -482,8 +485,8 @@ impl MacPlatform {
 
                     match menu_type {
                         SystemMenuType::Services => {
-                            let app: *mut AnyObject = msg_send![APP_CLASS, sharedApplication];
-                            let _: () = msg_send![app, setServicesMenu: &*submenu];
+                            NSApplication::sharedApplication(self.1)
+                                .setServicesMenu(Some(&submenu));
                         }
                     }
 
