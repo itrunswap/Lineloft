@@ -149,40 +149,7 @@ impl Workspace {
             .map(|environment| environment.root.clone())
             .or_else(|| spawn_in_terminal.cwd.clone())
             .unwrap_or_default();
-        if spawn_in_terminal.shell == task::Shell::System
-            && let Some(shell) = project
-                .remote_client()
-                .as_ref()
-                .and_then(|remote| remote.read(cx).shell())
-        {
-            spawn_in_terminal.shell = task::Shell::Program(shell);
-        }
-        if let Some(directory) = spawn_in_terminal.cwd.as_deref()
-            && self.project.read(cx).is_local()
-            && let Some(environment) = self
-                .project
-                .read(cx)
-                .resolved_project_environment(directory, cx)
-        {
-            if let Err(error) =
-                environment.apply_run(&mut spawn_in_terminal, &resolved_task.original_task().env)
-            {
-                self.show_toast(
-                    Toast::new(
-                        NotificationId::unique::<ResolvedTask>(),
-                        format!("Project environment: {error:#}"),
-                    ),
-                    cx,
-                );
-                if let Some(on_complete) = on_complete {
-                    cx.spawn_in(window, async move |_, cx| {
-                        on_complete(ScheduledTaskResult::SpawnFailed, cx)
-                    })
-                    .detach();
-                }
-                return;
-            }
-        }
+        let task_shell = project.task_shell(&spawn_in_terminal, cx);
         if !omit_history {
             if let Some(debugger_provider) = self.debugger_provider.as_ref() {
                 debugger_provider.task_scheduled(cx);
@@ -221,19 +188,26 @@ impl Workspace {
                     return;
                 }
 
-                let launch_context = TaskContext {
-                    cwd: spawn_in_terminal.cwd.clone(),
-                    project_env: spawn_in_terminal.env.clone(),
-                    task_variables: spawn_in_terminal
-                        .env
-                        .iter()
-                        .filter_map(|(name, value)| {
-                            name.parse().ok().map(|name| (name, value.clone()))
-                        })
-                        .collect(),
-                };
-                if is_local || !launch_template.before_launch.is_automatic() {
-                    match project::launch_preparation::prepare_run(
+                let prepared = async {
+                    spawn_in_terminal.shell = task_shell.await?;
+                    if is_local && let Some(environment) = &launch_environment {
+                        environment.apply_run(&mut spawn_in_terminal, &launch_template.env)?;
+                    }
+                    if !is_local && launch_template.before_launch.is_automatic() {
+                        return Ok(spawn_in_terminal);
+                    }
+                    let launch_context = TaskContext {
+                        cwd: spawn_in_terminal.cwd.clone(),
+                        project_env: spawn_in_terminal.env.clone(),
+                        task_variables: spawn_in_terminal
+                            .env
+                            .iter()
+                            .filter_map(|(name, value)| {
+                                name.parse().ok().map(|name| (name, value.clone()))
+                            })
+                            .collect(),
+                    };
+                    project::launch_preparation::prepare_run(
                         &launch_fs,
                         &launch_root,
                         launch_environment.as_ref(),
@@ -243,27 +217,28 @@ impl Workspace {
                         is_windows,
                     )
                     .await
-                    {
-                        Ok(prepared) => spawn_in_terminal = prepared,
-                        Err(error) => {
-                            workspace
-                                .update(cx, |workspace, cx| {
-                                    workspace.show_toast(
-                                        Toast::new(
-                                            NotificationId::unique::<ResolvedTask>(),
-                                            format!("Could not prepare launch: {error:#}"),
-                                        ),
-                                        cx,
-                                    )
-                                })
-                                .log_err();
-                            if let Some(on_complete) = on_complete {
-                                on_complete(ScheduledTaskResult::SpawnFailed, cx);
-                            }
-                            return;
-                        }
-                    }
                 }
+                .await;
+                let spawn_in_terminal = match prepared {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        workspace
+                            .update(cx, |workspace, cx| {
+                                workspace.show_toast(
+                                    Toast::new(
+                                        NotificationId::unique::<ResolvedTask>(),
+                                        format!("Could not prepare launch: {error:#}"),
+                                    ),
+                                    cx,
+                                )
+                            })
+                            .log_err();
+                        if let Some(on_complete) = on_complete {
+                            on_complete(ScheduledTaskResult::SpawnFailed, cx);
+                        }
+                        return;
+                    }
+                };
 
                 let spawn_task = workspace.update_in(cx, |workspace, window, cx| {
                     workspace
@@ -362,15 +337,30 @@ impl Workspace {
 
     pub fn spawn_in_terminal(
         self: &mut Workspace,
-        spawn_in_terminal: SpawnInTerminal,
+        mut spawn_in_terminal: SpawnInTerminal,
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) -> Task<Option<Result<ExitStatus>>> {
-        if let Some(terminal_provider) = self.terminal_provider.as_ref() {
-            terminal_provider.spawn(spawn_in_terminal, window, cx)
-        } else {
-            Task::ready(None)
+        if self.terminal_provider.is_none() {
+            return Task::ready(None);
         }
+        let shell = self.project.read(cx).task_shell(&spawn_in_terminal, cx);
+        cx.spawn_in(window, async move |workspace, cx| {
+            spawn_in_terminal.shell = match shell.await {
+                Ok(shell) => shell,
+                Err(error) => return Some(Err(error)),
+            };
+            workspace
+                .update_in(cx, |workspace, window, cx| {
+                    workspace
+                        .terminal_provider
+                        .as_ref()
+                        .map(|provider| provider.spawn(spawn_in_terminal, window, cx))
+                })
+                .ok()
+                .flatten()?
+                .await
+        })
     }
 
     pub fn run_create_worktree_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -499,6 +489,7 @@ mod tests {
         item: Entity<TestItem>,
         task: ResolvedTask,
         dirty_before_spawn: Arc<Mutex<Option<bool>>>,
+        spawned_task: Arc<Mutex<Option<SpawnInTerminal>>>,
     }
 
     #[gpui::test]
@@ -584,6 +575,49 @@ mod tests {
         assert_eq!(*task_result.lock(), Some(ScheduledTaskResult::Success));
     }
 
+    #[gpui::test]
+    async fn rerunning_a_task_uses_the_current_terminal_profile(cx: &mut TestAppContext) {
+        use gpui::UpdateGlobal as _;
+        use settings::SettingsStore;
+        let (fixture, cx) = create_fixture(cx, SaveStrategy::None).await;
+        let mut selected = fixture.task;
+        for program in ["cmd.exe", "pwsh.exe"] {
+            fixture.workspace.update_in(cx, |workspace, window, cx| {
+                SettingsStore::update_global(cx, |store, cx| {
+                    store.update_user_settings(cx, |settings| {
+                        settings.terminal.get_or_insert_default().project.shell =
+                            Some(settings::Shell::Program(program.into()));
+                    });
+                });
+                workspace.schedule_resolved_task(
+                    TaskSourceKind::UserInput,
+                    selected.clone(),
+                    false,
+                    window,
+                    cx,
+                );
+            });
+            cx.run_until_parked();
+            assert_eq!(
+                fixture.spawned_task.lock().take().unwrap().shell,
+                task::Shell::Program(program.into())
+            );
+            selected = fixture.workspace.read_with(cx, |workspace, cx| {
+                let project = workspace.project().read(cx);
+                project
+                    .task_store()
+                    .read(cx)
+                    .task_inventory()
+                    .unwrap()
+                    .read(cx)
+                    .last_scheduled_task(None)
+                    .unwrap()
+                    .1
+            });
+            assert_eq!(selected.resolved.shell, task::Shell::System);
+        }
+    }
+
     async fn create_fixture(
         cx: &mut TestAppContext,
         save_strategy: SaveStrategy,
@@ -614,9 +648,11 @@ mod tests {
             .resolve_task("test", &task::TaskContext::default())
             .unwrap();
         let dirty_before_spawn: Arc<Mutex<Option<bool>>> = Arc::default();
+        let spawned_task = Arc::default();
         let terminal_provider = Box::new(TestTerminalProvider {
             item: item.clone(),
             dirty_before_spawn: dirty_before_spawn.clone(),
+            spawned_task: Arc::clone(&spawned_task),
         });
         workspace.update(cx, |workspace, _| {
             workspace.terminal_provider = Some(terminal_provider);
@@ -626,6 +662,7 @@ mod tests {
             item,
             task,
             dirty_before_spawn,
+            spawned_task,
         };
         (fixture, cx)
     }
@@ -720,16 +757,18 @@ mod tests {
     struct TestTerminalProvider {
         item: Entity<TestItem>,
         dirty_before_spawn: Arc<Mutex<Option<bool>>>,
+        spawned_task: Arc<Mutex<Option<SpawnInTerminal>>>,
     }
 
     impl TerminalProvider for TestTerminalProvider {
         fn spawn(
             &self,
-            _task: task::SpawnInTerminal,
+            task: task::SpawnInTerminal,
             _window: &mut ui::Window,
             cx: &mut App,
         ) -> Task<Option<Result<ExitStatus>>> {
             *self.dirty_before_spawn.lock() = Some(cx.read_entity(&self.item, |e, _| e.is_dirty));
+            *self.spawned_task.lock() = Some(task);
             Task::ready(Some(Ok(ExitStatus::default())))
         }
     }

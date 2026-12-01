@@ -13579,7 +13579,7 @@ async fn test_folder_indicator_selection(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 async fn test_diagnostic_mark_decorates_the_row_glyph(cx: &mut gpui::TestAppContext) {
-    init_test(cx);
+    init_test_with_editor(cx);
 
     let fs = FakeFs::new(cx.executor());
     fs.insert_tree(
@@ -13592,19 +13592,15 @@ async fn test_diagnostic_mark_decorates_the_row_glyph(cx: &mut gpui::TestAppCont
 
     let project = Project::test(fs.clone(), [path!("/root").as_ref()], cx).await;
     let lsp_store = project.read_with(cx, |project, _| project.lsp_store());
-    let window = cx.add_window(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
-    let workspace = window
-        .read_with(cx, |mw, _| mw.workspace().clone())
-        .unwrap();
-    let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    let panel = workspace.update_in(cx, ProjectPanel::new);
-    cx.run_until_parked();
+    let (window, panel) = create_drag_test_panel(&project, cx);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    let file = PathBuf::from(path!("/root/dir/nested.rs"));
 
     lsp_store.update(cx, |lsp_store, cx| {
         lsp_store
             .update_diagnostic_entries(
                 LanguageServerId(0),
-                PathBuf::from(path!("/root/dir/nested.rs")),
+                file.clone(),
                 None,
                 None,
                 vec![DiagnosticEntry::new(
@@ -13688,6 +13684,149 @@ async fn test_diagnostic_mark_decorates_the_row_glyph(cx: &mut gpui::TestAppCont
         Some(DiagnosticMark::OnChevron(IconDecorationKind::Dot)),
         "`file_icons` must not disturb how a directory is marked"
     );
+
+    cx.update(|_, cx| {
+        cx.set_global(settings::ActiveWorkbenchUi {
+            mode: settings::WorkbenchUi::Fleet,
+            launch_override: false,
+        })
+    });
+    let expanded = visible_entry_diagnostic_marks(&panel, 0..50, cx);
+    assert_eq!(mark_for(&expanded, "root"), None);
+    assert_eq!(mark_for(&expanded, "dir"), None);
+    assert!(mark_for(&expanded, "nested.rs").is_some());
+    toggle_expand_dir(&panel, "root/dir", cx);
+    let collapsed = visible_entry_diagnostic_marks(&panel, 0..50, cx);
+    assert_eq!(
+        mark_for(&collapsed, "dir"),
+        Some(DiagnosticMark::OnChevron(IconDecorationKind::Dot))
+    );
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let viewport_with_error = panel.read_with(cx, |panel, _| panel.scroll_handle.viewport());
+    assert!(viewport_with_error.size.height > px(0.));
+
+    lsp_store.update(cx, |store, cx| {
+        store
+            .update_diagnostic_entries(LanguageServerId(0), file, None, None, Vec::new(), cx)
+            .unwrap();
+    });
+    cx.executor().advance_clock(Duration::from_millis(50));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let cleared = visible_entry_diagnostic_marks(&panel, 0..50, cx);
+    assert_eq!(mark_for(&cleared, "dir"), None);
+    assert_eq!(
+        panel.read_with(cx, |panel, _| panel.scroll_handle.viewport().top()),
+        viewport_with_error.top(),
+        "diagnostics must not add a row above the Files tree"
+    );
+}
+
+#[gpui::test]
+async fn fleet_files_keeps_git_status_inside_the_visible_list(cx: &mut TestAppContext) {
+    init_test_with_editor(cx);
+    cx.update(|cx| {
+        cx.set_global(settings::ActiveWorkbenchUi {
+            mode: settings::WorkbenchUi::Fleet,
+            launch_override: false,
+        });
+        cx.update_global::<SettingsStore, _>(|store, cx| {
+            store.update_user_settings(cx, |settings| {
+                let panel = settings.project_panel.get_or_insert_default();
+                panel.git_status = Some(false);
+                panel.git_status_indicator = Some(true);
+                panel.scrollbar.get_or_insert_default().horizontal_scroll = Some(true);
+            })
+        });
+    });
+    const FILE: &str = "VeryLongUntrackedFileNameForTestingTheRightEdgeOfTheFilesPanel.java";
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(path!("/root"), json!({ ".git": {}, (FILE): "" }))
+        .await;
+    fs.set_status_for_repo(
+        Path::new(path!("/root/.git")),
+        &[(FILE, git::status::FileStatus::Untracked)],
+    );
+    let project = Project::test(fs, [path!("/root").as_ref()], cx).await;
+    let (window, panel) = create_drag_test_panel(&project, cx);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    let dock = panel.read_with(cx, |panel, cx| {
+        panel
+            .workspace
+            .upgrade()
+            .unwrap()
+            .read(cx)
+            .left_dock()
+            .clone()
+    });
+    let gap = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let mark = cx
+            .debug_bounds(
+                "files-git-VeryLongUntrackedFileNameForTestingTheRightEdgeOfTheFilesPanel.java",
+            )
+            .expect("visible Git mark");
+        let viewport = panel.read_with(cx, |panel, _| panel.scroll_handle.viewport());
+        assert!(mark.left() >= viewport.left());
+        let gap = viewport.right() - mark.right();
+        assert!(
+            gap >= px(0.) && gap < GIT_COLUMN_WIDTH,
+            "marker outside rail: {gap:?}"
+        );
+        gap
+    };
+    let initial = gap(cx);
+    dock.update_in(cx, |dock, window, cx| {
+        dock.resize_panel_sizes(Some(px(185.)), None, window, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(gap(cx), initial);
+    panel.update(cx, |panel, cx| {
+        panel.scroll_handle.set_offset(point(-px(72.), px(0.)));
+        cx.notify();
+    });
+    assert_eq!(gap(cx), initial);
+    assert!(panel.read_with(cx, |panel, _| panel.scroll_handle.offset().x < px(0.)));
+}
+
+#[gpui::test]
+async fn files_disclosure_reverses_and_honors_reduced_motion(cx: &mut TestAppContext) {
+    init_test_with_editor(cx);
+    cx.update(|cx| {
+        cx.set_global(settings::ActiveWorkbenchUi {
+            mode: settings::WorkbenchUi::Fleet,
+            launch_override: false,
+        })
+    });
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(path!("/root"), json!({"dir":{"file.txt":""}}))
+        .await;
+    let project = Project::test(fs, [path!("/root").as_ref()], cx).await;
+    let (window, panel) = create_drag_test_panel(&project, cx);
+    let cx = &mut VisualTestContext::from_window(window, cx);
+    toggle_expand_dir(&panel, "root/dir", cx);
+    cx.executor().advance_clock(DISCLOSURE_DURATION / 2);
+    let halfway = panel.read_with(cx, |panel, cx| {
+        panel
+            .directory_transition
+            .as_ref()
+            .unwrap()
+            .openness(cx.background_executor().now())
+    });
+    assert!(halfway > 0. && halfway < 1.);
+    toggle_expand_dir(&panel, "root/dir", cx);
+    assert_eq!(
+        panel.read_with(cx, |panel, _| panel
+            .directory_transition
+            .as_ref()
+            .unwrap()
+            .from),
+        halfway
+    );
+    cx.update(|_, cx| cx.set_reduce_motion(true));
+    toggle_expand_dir(&panel, "root/dir", cx);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(panel.read_with(cx, |panel, _| panel.directory_transition.is_none()));
 }
 
 #[gpui::test]

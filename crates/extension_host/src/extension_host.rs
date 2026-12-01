@@ -2395,24 +2395,27 @@ async fn load_plugin_language(
             LanguageConfig::from_toml(&contents).map_err(anyhow::Error::from)
         }
     };
-    let context_provider = {
+    let task_definitions = {
         let fs = fs.clone();
         let tasks_path = language_path.join(TaskTemplates::FILE_NAME);
         async move {
             fs.load(&tasks_path).await.ok().and_then(|contents| {
-                serde_json_lenient::from_str(&contents)
-                    .log_err()
-                    .map(|definitions| {
-                        Arc::new(ContextProviderWithTasks::new(definitions)) as Arc<_>
-                    })
+                serde_json_lenient::from_str::<TaskTemplates>(&contents).log_err()
             })
         }
     };
-    let (config, queries, context_provider) = futures::try_join!(
+    let (config, queries, definitions) = futures::try_join!(
         config,
         async move { Ok(load_plugin_queries(fs, &language_path, query_files).await) },
-        async move { Ok(context_provider.await) }
+        async move { Ok(task_definitions.await) }
     )?;
+
+    let context_provider = definitions.map(|mut definitions| {
+        if config.name.as_ref().eq_ignore_ascii_case("java") {
+            project::java_launch::normalize_test_method_labels(&mut definitions.0);
+        }
+        Arc::new(ContextProviderWithTasks::new(definitions)) as Arc<_>
+    });
 
     Ok(LoadedLanguage {
         config,

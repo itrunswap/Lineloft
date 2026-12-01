@@ -785,10 +785,19 @@ impl Render for BreakpointList {
                             .p_4()
                             .child(Label::new("No breakpoints").color(Color::Muted))
                             .child(
-                                Label::new("Click the editor gutter to add a breakpoint")
+                                Label::new("Click next to a line number to add a breakpoint.")
                                     .size(LabelSize::Small)
                                     .color(Color::Muted),
-                            ),
+                            )
+                            .when(self.session.is_none(), |view| {
+                                view.child(
+                                    Label::new(
+                                        "Start debugging to see supported exception breakpoints.",
+                                    )
+                                    .size(LabelSize::Small)
+                                    .color(Color::Muted),
+                                )
+                            }),
                     )
                 } else {
                     this.child(self.render_list(cx))

@@ -17333,7 +17333,7 @@ mod tests {
                 )
                 .unwrap();
             workspace.left_dock.update(cx, |dock, cx| {
-                dock.split_tool_down(second.entity_id(), window, cx);
+                dock.split_tool_after(second.entity_id(), 0, window, cx);
                 let saved = dock.capture_tool_region(cx);
                 assert_eq!(saved.group_sizes.len(), 2);
                 assert_eq!(
@@ -17382,7 +17382,7 @@ mod tests {
                 );
                 assert!(second.read(cx).active);
                 assert!(!first.read(cx).active);
-                dock.split_tool_down(second.entity_id(), window, cx);
+                dock.split_tool_after(second.entity_id(), 0, window, cx);
                 assert!(first.read(cx).active);
                 assert!(second.read(cx).active);
                 dock.close_tool(second.entity_id(), window, cx);
@@ -17425,7 +17425,7 @@ mod tests {
                     .unwrap();
             }
             workspace.left_dock.update(cx, |dock, cx| {
-                dock.split_tool_down(dock.active_panel().unwrap().panel_id(), window, cx);
+                dock.split_tool_after(dock.active_panel().unwrap().panel_id(), 0, window, cx);
                 let mut saved = dock.capture_tool_region(cx);
                 saved.group_sizes = [(0, 1.5), (1, 0.5)].into();
                 dock.restore_tool_region(saved.clone(), cx);

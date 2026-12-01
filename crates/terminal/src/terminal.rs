@@ -1701,6 +1701,12 @@ pub struct TaskState {
     cancelled: bool,
 }
 
+impl TaskState {
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled
+    }
+}
+
 /// A status of the current terminal tab's task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskStatus {
@@ -3292,6 +3298,41 @@ impl Terminal {
 
     pub fn task(&self) -> Option<&TaskState> {
         self.task.as_ref()
+    }
+
+    pub fn update_task_tab(&mut self, tab: &task::TaskTab, cx: &mut Context<Self>) {
+        if let Some(state) = self.task.as_mut()
+            && &state.spawned_task.tab != tab
+        {
+            state.spawned_task.tab = tab.clone();
+            cx.emit(Event::TitleChanged);
+            cx.notify();
+        }
+    }
+
+    pub fn shell_program_for_display(&self) -> String {
+        #[cfg(windows)]
+        if let Some(program) = &self.shell_program {
+            return program.clone();
+        }
+        self.template.shell.program()
+    }
+
+    pub fn profile_title(&self) -> Option<&str> {
+        self.title_override
+            .as_deref()
+            .filter(|name| !name.trim().is_empty())
+    }
+
+    pub fn exit_code(&self) -> Option<i32> {
+        self.child_exited.and_then(|status| status.code())
+    }
+
+    pub fn has_running_command(&self) -> bool {
+        if let Some(task) = self.task() {
+            return task.status == TaskStatus::Running;
+        }
+        matches!(&self.terminal_type, TerminalType::Pty { resources: PtyResources::Active(_), info } if info.has_shell_child())
     }
 
     pub fn wait_for_completed_task(&self, cx: &App) -> Task<Option<ExitStatus>> {

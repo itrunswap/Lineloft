@@ -228,9 +228,21 @@ impl<T: PartialEq + Clone + Send + Sync + 'static> AnySettingField for SettingFi
             return None;
         }
         let this = *self;
-        if self
+        let font_is_explicit = self
             .json_path
-            .is_some_and(|path| path.starts_with("project_environment."))
+            .and_then(font_inheritance)
+            .and_then(|(_, pick)| {
+                let content =
+                    SettingsStore::global(cx).get_content_for_file(current_file.to_settings())?;
+                Some(pick(content).is_some())
+            });
+        if font_is_explicit == Some(false) {
+            return None;
+        }
+        if font_is_explicit == Some(true)
+            || self
+                .json_path
+                .is_some_and(|path| path.starts_with("project_environment."))
         {
             let current_file = current_file.clone();
             return Some(Box::new(move |window, cx| {
@@ -508,6 +520,7 @@ pub fn init(cx: &mut App) {
                     cx,
                 );
             })
+            .register_action(set_project_smart_mode)
             .register_action(|_, _: &OpenSettings, window, cx| {
                 let window_handle = window.window_handle().downcast::<MultiWorkspace>();
                 open_settings_editor(None, None, window_handle, cx);
@@ -1512,10 +1525,27 @@ impl SettingsPageItem {
     }
 }
 
+type FontOverridePicker = fn(&SettingsContent) -> Option<()>;
+
+/// The controls display effective values. Inspect the raw field to distinguish an
+/// explicit override from its parent, even when both contain the same value.
+fn font_inheritance(path: &str) -> Option<(&'static str, FontOverridePicker)> {
+    Some(match path {
+        "terminal.font_family" => ("Editor", |s| {
+            s.terminal.as_ref()?.font_family.as_ref().map(|_| ())
+        }),
+        "terminal.font_size" => ("Editor", |s| s.terminal.as_ref()?.font_size.map(|_| ())),
+        "terminal.run_font_family" => ("Terminal", |s| {
+            s.terminal.as_ref()?.run_font_family.as_ref().map(|_| ())
+        }),
+        "terminal.run_font_size" => ("Terminal", |s| {
+            s.terminal.as_ref()?.run_font_size.map(|_| ())
+        }),
+        _ => return None,
+    })
+}
+
 /// Shared layout for both JSON-backed and non-JSON-backed setting items.
-///
-/// Renders title + description on the left, control on the right, with
-/// optional reset button and copy-link icon.
 fn render_settings_item_layout(
     settings_window: &SettingsWindow,
     title: &'static str,
@@ -1567,6 +1597,16 @@ fn render_settings_item_layout(
                     }),
             );
     }
+    let inheritance = json_path
+        .and_then(font_inheritance)
+        .and_then(|(source, pick)| {
+            let (_, explicit) = SettingsStore::global(cx)
+                .get_value_from_file(settings_window.current_file.to_settings(), pick);
+            explicit
+                .is_none()
+                .then(|| format!("Inherited from {source}"))
+        });
+    let origin = inheritance.or_else(|| modified_in.map(|source| format!("Modified in {source}")));
     // Note: the row itself is intentionally not exposed as a labeled group.
     // Each control names and describes itself (via the setting title and
     // description), so adding a group with the same label here would make
@@ -1604,9 +1644,9 @@ fn render_settings_item_layout(
                                     }),
                             )
                         })
-                        .when_some(modified_in, |this, modified_in| {
+                        .when_some(origin, |this, origin| {
                             this.child(
-                                Label::new(format!("\u{2014}  Modified in {modified_in}"))
+                                Label::new(format!("\u{2014}  {origin}"))
                                     .color(Color::Muted)
                                     .size(LabelSize::Small),
                             )
@@ -2425,14 +2465,14 @@ impl SettingsWindow {
                         if !files.contains(current_file) {
                             page_filter[index] = false;
                         } else {
-                            any_found_since_last_header = true;
+                            any_found_since_last_header |= page_filter[index];
                         }
                     }
                     SettingsPageItem::ActionLink(ActionLink { files, .. }) => {
                         if !files.contains(current_file) {
                             page_filter[index] = false;
                         } else {
-                            any_found_since_last_header = true;
+                            any_found_since_last_header |= page_filter[index];
                         }
                     }
                 }
@@ -2477,21 +2517,37 @@ impl SettingsWindow {
             page.fill(false);
         }
 
-        for match_index in match_indices {
+        let query_lower = query.to_lowercase();
+        let query_words: Vec<&str> = query_lower.split_whitespace().collect();
+        let terminal_search = query_words.contains(&"terminal");
+        let mut indices: Vec<_> = match_indices.collect();
+        indices.sort_unstable_by_key(|&ix| {
+            let page_index = search_index.key_lut[ix].page_index;
+            (
+                terminal_search && self.pages[page_index].title != "Terminal",
+                ix,
+            )
+        });
+        let mut font_paths = HashSet::new();
+        for match_index in indices {
             let SearchKeyLUTEntry {
                 page_index,
                 header_index,
                 item_index,
-                ..
+                json_path,
             } = search_index.key_lut[match_index];
+            if let Some(path) = json_path
+                && (path.starts_with("terminal.font_") || path.starts_with("terminal.run_font_"))
+                && !font_paths.insert(path)
+            {
+                continue;
+            }
             let page = &mut self.filter_table[page_index];
             page[header_index] = true;
             page[item_index] = true;
         }
         self.has_query = true;
         self.filter_matches_to_file();
-        let query_lower = query.to_lowercase();
-        let query_words: Vec<&str> = query_lower.split_whitespace().collect();
         self.open_best_matching_nav_page(&query_words);
         self.reset_list_state();
         self.scroll_content_to_best_match(&query_words);
@@ -2898,7 +2954,13 @@ impl SettingsWindow {
                 (logical_index, index, matching_words)
             })
             .filter(|(_, _, count)| *count > 0)
-            .max_by_key(|(_, _, count)| *count)
+            .max_by_key(|(logical_index, index, count)| {
+                (
+                    *count,
+                    query_words == ["font"] && self.navbar_entries[*index].title == "Editor Font",
+                    std::cmp::Reverse(*logical_index),
+                )
+            })
             .map(|(logical_index, index, _)| (logical_index, index));
         if let Some((logical_index, navbar_entry_index)) = best_match.or(first_entry) {
             self.open_navbar_entry_page(navbar_entry_index);
@@ -2908,10 +2970,11 @@ impl SettingsWindow {
     }
 
     fn scroll_content_to_best_match(&self, query_words: &[&str]) {
+        let chosen_header = self.navbar_entries[self.navbar_entry].item_index;
         let position = self
             .visible_page_items()
             .enumerate()
-            .find(|(_, (_, item))| match item {
+            .filter(|(_, (_, item))| match item {
                 SettingsPageItem::SectionHeader(title) => {
                     let title_lower = title.to_lowercase();
                     query_words.iter().all(|query_word| {
@@ -2922,6 +2985,7 @@ impl SettingsWindow {
                 }
                 _ => false,
             })
+            .min_by_key(|(position, (index, _))| (Some(*index) != chosen_header, *position))
             .map(|(position, _)| position);
         if let Some(position) = position {
             self.list_state.scroll_to(gpui::ListOffset {
@@ -5473,13 +5537,56 @@ fn update_settings_file_inner(
     }
 }
 
+enum ProjectSettingsOrigin {
+    Settings(WeakEntity<SettingsWindow>),
+    Workspace(WeakEntity<Workspace>),
+}
+
 struct ProjectSettingsUpdateEntry {
     worktree_id: WorktreeId,
     rel_path: Arc<RelPath>,
-    settings_window: WeakEntity<SettingsWindow>,
+    origin: ProjectSettingsOrigin,
     project: WeakEntity<Project>,
     worktree: WeakEntity<Worktree>,
     update: Box<dyn FnOnce(&mut SettingsContent, &App)>,
+}
+
+fn set_project_smart_mode(
+    workspace: &mut Workspace,
+    action: &zed_actions::SetProjectSmartMode,
+    _: &mut Window,
+    cx: &mut Context<Workspace>,
+) {
+    let project = workspace.project();
+    let id = WorktreeId::from_usize(action.worktree_id);
+    let Some(worktree) = project.read(cx).worktree_for_id(id, cx) else {
+        return;
+    };
+    if project.read(cx).is_read_only(cx)
+        || !worktree.read(cx).is_visible()
+        || worktree.read(cx).is_single_file()
+    {
+        return;
+    }
+    let enabled = action.enabled;
+    let origin = ProjectSettingsOrigin::Workspace(cx.weak_entity());
+    ProjectSettingsUpdateQueue::enqueue(
+        cx,
+        ProjectSettingsUpdateEntry {
+            worktree_id: id,
+            rel_path: paths::local_settings_file_relative_path().into(),
+            origin,
+            project: project.downgrade(),
+            worktree: worktree.downgrade(),
+            update: Box::new(move |content, _| {
+                let environment = &mut content.project.project_environment;
+                environment.get_or_insert_default().smart_mode = enabled;
+                if enabled.is_none() && environment.as_ref() == Some(&Default::default()) {
+                    *environment = None;
+                }
+            }),
+        },
+    );
 }
 
 struct ProjectSettingsUpdateQueue {
@@ -5491,11 +5598,20 @@ impl Global for ProjectSettingsUpdateQueue {}
 
 impl ProjectSettingsUpdateQueue {
     fn new(cx: &mut App) -> Self {
-        let (tx, mut rx) = mpsc::unbounded();
-        let task = cx.spawn(async move |mut cx| {
+        let (tx, mut rx) = mpsc::unbounded::<ProjectSettingsUpdateEntry>();
+        let task = cx.spawn(async move |cx| {
             while let Some(entry) = rx.next().await {
-                if let Err(err) = Self::process_entry(entry, &mut cx).await {
+                let workspace = match &entry.origin {
+                    ProjectSettingsOrigin::Workspace(workspace) => Some(workspace.clone()),
+                    ProjectSettingsOrigin::Settings(_) => None,
+                };
+                if let Err(err) = Self::process_entry(entry, cx).await {
                     log::error!("Failed to update project settings: {err:?}");
+                    if let Some(workspace) = workspace {
+                        workspace
+                            .update(cx, |workspace, cx| workspace.show_error(err, cx))
+                            .ok();
+                    }
                 }
             }
         });
@@ -5514,11 +5630,15 @@ impl ProjectSettingsUpdateQueue {
         let ProjectSettingsUpdateEntry {
             worktree_id,
             rel_path,
-            settings_window,
+            origin,
             project,
             worktree,
             update,
         } = entry;
+        let settings_window = match origin {
+            ProjectSettingsOrigin::Settings(window) => window.upgrade(),
+            ProjectSettingsOrigin::Workspace(_) => None,
+        };
 
         let project_path = ProjectPath {
             worktree_id,
@@ -5539,14 +5659,14 @@ impl ProjectSettingsUpdateQueue {
 
         let buffer_store = project.read_with(cx, |project, _cx| project.buffer_store().clone())?;
 
-        let cached_buffer = settings_window
-            .read_with(cx, |settings_window, _| {
-                settings_window
+        let cached_buffer = settings_window.as_ref().and_then(|window| {
+            window.read_with(cx, |window, _| {
+                window
                     .project_setting_file_buffers
                     .get(&project_path)
                     .cloned()
             })
-            .unwrap_or_default();
+        });
 
         let buffer = if let Some(cached_buffer) = cached_buffer {
             let needs_reload = cached_buffer.read_with(cx, |buffer, _| buffer.has_conflict());
@@ -5563,24 +5683,24 @@ impl ProjectSettingsUpdateQueue {
                 .await
                 .context("Failed to open settings file")?;
 
-            let _ = settings_window.update(cx, |this, _cx| {
-                this.project_setting_file_buffers
-                    .insert(project_path, buffer.clone());
-            });
+            if let Some(window) = settings_window {
+                window.update(cx, |this, _| {
+                    this.project_setting_file_buffers
+                        .insert(project_path, buffer.clone());
+                });
+            }
 
             buffer
         };
 
         buffer.update(cx, |buffer, cx| {
             let current_text = buffer.text();
-            if let Some(new_text) = cx
+            let new_text = cx
                 .global::<SettingsStore>()
-                .new_text_for_update(current_text, |settings| update(settings, cx))
-                .log_err()
-            {
-                buffer.edit([(0..buffer.len(), new_text)], None, cx);
-            }
-        });
+                .new_text_for_update(current_text, |settings| update(settings, cx))?;
+            buffer.edit([(0..buffer.len(), new_text)], None, cx);
+            anyhow::Ok(())
+        })?;
 
         buffer_store
             .update(cx, |store, cx| store.save_buffer(buffer, cx))
@@ -5617,7 +5737,7 @@ fn update_project_setting_file(
     let entry = ProjectSettingsUpdateEntry {
         worktree_id,
         rel_path,
-        settings_window: settings_window.downgrade(),
+        origin: ProjectSettingsOrigin::Settings(settings_window.downgrade()),
         project: project.downgrade(),
         worktree: worktree.downgrade(),
         update: update(),
@@ -6812,6 +6932,73 @@ pub mod test {
                 assert_eq!(editor.text(cx), "unsaved-branch-name");
             });
         }
+    }
+
+    #[gpui::test]
+    fn font_search_prefers_editor_and_lists_mirrored_settings_once(cx: &mut gpui::TestAppContext) {
+        let window = cx.add_empty_window();
+        window.update(|window, cx| {
+            register_settings(cx);
+            let app_state = AppState::test(cx);
+            AppState::set_global(app_state, cx);
+            let mut view = parse("v Appearance*\n- Editor Font", window, cx);
+            view.pages = page_data::settings_data(cx)
+                .into_iter()
+                .filter(|page| matches!(page.title, "Appearance" | "Terminal"))
+                .collect();
+            view.build_filter_table();
+            view.build_navbar(cx);
+            view.build_search_index();
+            for (query, preferred) in [("font", "Appearance"), ("terminal font", "Terminal")] {
+                let matches: Vec<_> = view
+                    .search_index
+                    .as_ref()
+                    .unwrap()
+                    .documents
+                    .iter()
+                    .filter(|doc| {
+                        query
+                            .split_whitespace()
+                            .all(|word| doc.words.iter().any(|candidate| candidate == word))
+                    })
+                    .map(|doc| doc.id)
+                    .collect();
+                view.apply_match_indices(matches.into_iter(), query);
+                if query == "font" {
+                    assert_eq!(view.navbar_entries[view.navbar_entry].title, "Editor Font");
+                }
+                let paths: Vec<_> = view
+                    .search_index
+                    .as_ref()
+                    .unwrap()
+                    .key_lut
+                    .iter()
+                    .filter(|entry| {
+                        entry.json_path == Some("terminal.font_family")
+                            && view.filter_table[entry.page_index][entry.item_index]
+                    })
+                    .map(|entry| view.pages[entry.page_index].title)
+                    .collect();
+                assert_eq!(paths, [preferred]);
+            }
+        });
+    }
+
+    #[test]
+    fn inherited_font_settings_distinguish_equal_explicit_values() {
+        let mut content: SettingsContent = serde_json::from_value(serde_json::json!({
+            "buffer_font_family": "JetBrains Mono",
+            "terminal": { "font_family": "JetBrains Mono" }
+        }))
+        .unwrap();
+        let (parent, terminal) = font_inheritance("terminal.font_family").unwrap();
+        assert_eq!(parent, "Editor");
+        assert!(terminal(&content).is_some());
+        let (parent, console) = font_inheritance("terminal.run_font_family").unwrap();
+        assert_eq!(parent, "Terminal");
+        assert!(console(&content).is_none());
+        content.terminal.as_mut().unwrap().font_family = None;
+        assert!(terminal(&content).is_none());
     }
 
     #[gpui::test]
@@ -8658,7 +8845,7 @@ mod project_settings_update_tests {
         let entry = ProjectSettingsUpdateEntry {
             worktree_id: setup.worktree_id,
             rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
+            origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
             project: setup.project.downgrade(),
             worktree: setup.worktree,
             update: Box::new(|content, _cx| {
@@ -8686,13 +8873,72 @@ mod project_settings_update_tests {
     }
 
     #[gpui::test]
+    async fn project_smart_mode_writes_local_settings_and_restores_inheritance(
+        cx: &mut TestAppContext,
+    ) {
+        let setup = init_test(
+            cx,
+            Some(
+                "{
+  // user's editor setting
+  \"tab_size\": 3
+}",
+            ),
+        )
+        .await;
+        let window =
+            cx.add_window(|window, cx| MultiWorkspace::test_new(setup.project.clone(), window, cx));
+        let workspace = window
+            .read_with(cx, |mw, _| mw.workspace().clone())
+            .unwrap();
+        for enabled in [Some(false), Some(true), None] {
+            window
+                .update(cx, |_, window, cx| {
+                    workspace.update(cx, |workspace, cx| {
+                        set_project_smart_mode(
+                            workspace,
+                            &zed_actions::SetProjectSmartMode {
+                                worktree_id: setup.worktree_id.to_usize(),
+                                enabled,
+                            },
+                            window,
+                            cx,
+                        );
+                    })
+                })
+                .unwrap();
+            cx.run_until_parked();
+            let store = setup
+                .project
+                .read_with(cx, |project, _| project.buffer_store().clone());
+            let buffer = store
+                .update(cx, |store, cx| {
+                    store.open_buffer(setup.project_path.clone(), cx)
+                })
+                .await
+                .unwrap();
+            let text = buffer.read_with(cx, |buffer, _| buffer.text());
+            assert!(text.contains("// user's editor setting") && text.contains("\"tab_size\": 3"));
+            match enabled {
+                Some(value) => {
+                    assert!(text.contains(&format!("\"smart_mode\": {value}")), "{text}")
+                }
+                None => assert!(
+                    !text.contains("smart_mode") && !text.contains("project_environment"),
+                    "{text}"
+                ),
+            }
+        }
+    }
+
+    #[gpui::test]
     async fn test_updates_existing_settings_file(cx: &mut TestAppContext) {
         let setup = init_test(cx, Some(r#"{ "tab_size": 2 }"#)).await;
 
         let entry = ProjectSettingsUpdateEntry {
             worktree_id: setup.worktree_id,
             rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
+            origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
             project: setup.project.downgrade(),
             worktree: setup.worktree,
             update: Box::new(|content, _cx| {
@@ -8730,7 +8976,7 @@ mod project_settings_update_tests {
             let entry = ProjectSettingsUpdateEntry {
                 worktree_id: setup.worktree_id,
                 rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
+                origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
                 project: setup.project.downgrade(),
                 worktree: setup.worktree.clone(),
                 update: Box::new(move |content, _cx| {
@@ -8774,7 +9020,7 @@ mod project_settings_update_tests {
             let entry = ProjectSettingsUpdateEntry {
                 worktree_id: setup.worktree_id,
                 rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
+                origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
                 project: setup.project.downgrade(),
                 worktree: setup.worktree.clone(),
                 update: Box::new(move |content, _cx| {
@@ -8790,7 +9036,7 @@ mod project_settings_update_tests {
             let entry = ProjectSettingsUpdateEntry {
                 worktree_id: setup.worktree_id,
                 rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
+                origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
                 project: WeakEntity::new_invalid(),
                 worktree: setup.worktree.clone(),
                 update: Box::new(|content, _cx| {
@@ -8806,7 +9052,7 @@ mod project_settings_update_tests {
             let entry = ProjectSettingsUpdateEntry {
                 worktree_id: setup.worktree_id,
                 rel_path: setup.rel_path.clone(),
-                settings_window: WeakEntity::new_invalid(),
+                origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
                 project: setup.project.downgrade(),
                 worktree: setup.worktree.clone(),
                 update: Box::new(move |content, _cx| {
@@ -8849,7 +9095,7 @@ mod project_settings_update_tests {
         let entry = ProjectSettingsUpdateEntry {
             worktree_id: setup.worktree_id,
             rel_path: setup.rel_path.clone(),
-            settings_window: WeakEntity::new_invalid(),
+            origin: ProjectSettingsOrigin::Settings(WeakEntity::new_invalid()),
             project: setup.project.downgrade(),
             worktree: WeakEntity::new_invalid(),
             update: Box::new(|content, _cx| {
@@ -8921,7 +9167,7 @@ mod project_settings_update_tests {
         let entry = ProjectSettingsUpdateEntry {
             worktree_id: setup.worktree_id,
             rel_path: setup.rel_path.clone(),
-            settings_window: settings_window.downgrade(),
+            origin: ProjectSettingsOrigin::Settings(settings_window.downgrade()),
             project: setup.project.downgrade(),
             worktree: setup.worktree.clone(),
             update: Box::new(|content, _cx| {

@@ -7552,7 +7552,7 @@ fn terminal_page() -> SettingsPage {
             SettingsPageItem::SettingItem(SettingItem {
                 files: USER | PROJECT,
                 title: "Default Terminal Profile",
-                description: "Select an installed shell, or add a program with arguments. Applies to new terminals; existing sessions keep their shell.",
+                description: "Choose the shell for new terminals and Run tasks. A task can specify its own shell. Projects inherit the global profile until you choose one here.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("terminal.shell"),

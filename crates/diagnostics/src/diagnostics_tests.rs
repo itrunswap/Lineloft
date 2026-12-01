@@ -2433,6 +2433,87 @@ async fn test_buffer_diagnostics_multiple_servers(cx: &mut TestAppContext) {
     })
 }
 
+#[gpui::test]
+async fn fleet_files_scoped_diagnostics_follow_only_the_selected_path(cx: &mut TestAppContext) {
+    init_test(cx);
+    let fs = FakeFs::new(cx.executor());
+    fs.insert_tree(
+        path!("/test"),
+        serde_json::json!({"app":{"first.rs":"fn a() {}"}, "app-extra":{"other.rs":"fn b() {}"}}),
+    )
+    .await;
+    let project = Project::test(fs, [path!("/test").as_ref()], cx).await;
+    let store = project.read_with(cx, |project, _| project.lsp_store());
+    let window = cx.add_window(|window, cx| MultiWorkspace::test_new(project.clone(), window, cx));
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let workspace = window
+        .read_with(cx, |mw, _| mw.workspace().clone())
+        .unwrap();
+    let scope = project.read_with(cx, |project, cx| {
+        project.find_project_path(path!("/test/app"), cx).unwrap()
+    });
+    let report = |name: &str, errors: usize, cx: &mut VisualTestContext| {
+        let uri = lsp::Uri::from_file_path(Path::new(path!("/test")).join(name)).unwrap();
+        store.update(cx, |store, cx| {
+            store
+                .update_diagnostics(
+                    LanguageServerId(0),
+                    lsp::PublishDiagnosticsParams {
+                        uri,
+                        version: None,
+                        diagnostics: (0..errors)
+                            .map(|i| lsp::Diagnostic {
+                                message: format!("problem {i}").into(),
+                                severity: Some(lsp::DiagnosticSeverity::ERROR),
+                                range: lsp::Range::new(
+                                    lsp::Position::new(0, i as u32),
+                                    lsp::Position::new(0, i as u32 + 1),
+                                ),
+                                ..Default::default()
+                            })
+                            .collect(),
+                    },
+                    None,
+                    DiagnosticSourceKind::Pushed,
+                    &[],
+                    cx,
+                )
+                .unwrap()
+        });
+    };
+    report("app/first.rs", 1, cx);
+    report("app-extra/other.rs", 2, cx);
+    workspace.update_in(cx, |workspace, window, cx| {
+        let entry = workspace
+            .project()
+            .read(cx)
+            .entry_for_path(&scope, cx)
+            .unwrap()
+            .id;
+        window.dispatch_action(
+            Box::new(zed_actions::ShowEntryDiagnostics {
+                entry_id: entry.to_proto(),
+            }),
+            cx,
+        );
+    });
+    cx.run_until_parked();
+    let editor = workspace.read_with(cx, |ws, cx| {
+        ws.item_of_type::<ProjectDiagnosticsEditor>(cx)
+            .expect("opened scoped diagnostics")
+    });
+    assert_eq!(
+        editor.read_with(cx, |view, _| view.scope.clone()),
+        Some(scope)
+    );
+    assert_eq!(editor.read_with(cx, |view, _| view.summary.error_count), 1);
+    report("app-extra/other.rs", 0, cx);
+    report("app/first.rs", 2, cx);
+    cx.executor().advance_clock(DIAGNOSTICS_UPDATE_DEBOUNCE * 2);
+    cx.run_until_parked();
+    assert_eq!(editor.read_with(cx, |view, _| view.summary.error_count), 2);
+}
+
 fn init_test(cx: &mut TestAppContext) {
     cx.update(|cx| {
         zlog::init_test();

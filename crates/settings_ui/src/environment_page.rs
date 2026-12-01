@@ -196,6 +196,7 @@ pub(crate) fn settings_page() -> SettingsPage {
             SettingsPageItem::SectionHeader("Java Runtime"),
             path_field!(java_home, "Project JDK", "JDK home directory for project analysis, builds and application launches. The Java language service uses its own managed runtime."),
             SettingsPageItem::SectionHeader("Maven"),
+            toggle!(maven_auto_sync, "Sync Maven Projects on Change", "Update the Java project model after a pom.xml changes. You can also sync a Maven project from the Smart Mode menu."),
             path_field!(maven_path, "Maven Home or Executable", "Maven installation directory or mvn executable. A preferred project wrapper takes precedence for discovered tasks."),
             path_field!(maven_settings, "Maven User Settings", "settings.xml used by Java project import and Maven run targets. An explicit task --settings/-s argument takes precedence."),
             SettingsPageItem::SectionHeader("Gradle"),

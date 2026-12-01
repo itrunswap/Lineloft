@@ -27,6 +27,12 @@ under either old name remain supported; overrides under the new name take
 precedence. A user theme explicitly registered under an old name takes priority
 over the compatibility alias.
 
+In the Fleet layout, the theme picker lists the current theme first. **Follow
+System** uses your configured light and dark pair. If you start from a static
+theme, it keeps that theme for its appearance and uses the default for the other.
+Click **Follow System** again to keep the current appearance and retain both choices.
+The Terminal and Run console font controls show which font they inherit.
+
 In **Settings → Appearance → Interface Font**, **Font Size** controls primary
 Fleet text in logical pixels (default **13**, before display scaling and UI zoom).
 Secondary captions use a smaller size. Fleet's **Advanced Spacing → Spacing Scale**

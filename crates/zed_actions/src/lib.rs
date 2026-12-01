@@ -167,6 +167,22 @@ pub struct OpenSettingsPage {
     pub target: Option<OpenSettingsAtTarget>,
 }
 
+/// Shows diagnostics for a Files entry in the current workspace.
+#[derive(PartialEq, Clone, Debug, Action)]
+#[action(namespace = diagnostics, no_json)]
+pub struct ShowEntryDiagnostics {
+    pub entry_id: u64,
+}
+
+/// Sets the Smart Mode policy at a workspace root. An absent value restores inheritance.
+#[derive(PartialEq, Clone, Debug, Deserialize, JsonSchema, Action)]
+#[action(namespace = workspace)]
+#[serde(deny_unknown_fields)]
+pub struct SetProjectSmartMode {
+    pub worktree_id: usize,
+    pub enabled: Option<bool>,
+}
+
 /// `OpenSettingsAt` path of the agent skills page in the settings UI.
 pub const AGENT_SKILLS_SETTINGS_PATH: &str = "agent.skills";
 

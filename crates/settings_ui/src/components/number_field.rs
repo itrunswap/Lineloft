@@ -644,7 +644,6 @@ impl<T: NumberFieldType> RenderOnce for NumberField<T> {
                                             let mut editor = Editor::single_line(window, cx);
 
                                             editor.set_text_style_refinement(TextStyleRefinement {
-                                                color: Some(cx.theme().colors().text),
                                                 text_align: Some(TextAlign::Center),
                                                 ..Default::default()
                                             });

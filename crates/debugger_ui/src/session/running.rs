@@ -1473,6 +1473,15 @@ impl RunningState {
             literal_args: false,
             id: task::TaskId("debug".to_string()),
             full_label: title.clone(),
+            tab: task::TaskTab {
+                kind: task::TaskTab::suggest(
+                    command.as_deref().unwrap_or_default(),
+                    &args,
+                    cwd.as_deref(),
+                )
+                .kind,
+                ..Default::default()
+            },
             label: title.clone(),
             command,
             args,

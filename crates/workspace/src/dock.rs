@@ -1,7 +1,10 @@
 use crate::focus_follows_mouse::FocusFollowsMouse as _;
 use crate::persistence::model::DockData;
 use crate::status_bar::HideStatusItem;
-use crate::{DraggedDock, Event, ModalLayer, Pane, WorkspaceSettings};
+use crate::{
+    DraggedDock, Event, ModalLayer, Pane, WorkspaceSettings,
+    item::{DockTab, ItemHandle, TabTooltipContent},
+};
 use crate::{Workspace, status_bar::StatusItemView};
 use anyhow::Context as _;
 use client::proto;
@@ -17,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use settings::{Settings, SettingsStore, TerminalDockPosition};
 use std::sync::Arc;
 use ui::{
-    ButtonLike, ContextMenu, CountBadge, Divider, DividerColor, IconButton, Tooltip, prelude::*,
-    right_click_menu,
+    ButtonLike, ContextMenu, ContextMenuEntry, CountBadge, Divider, DividerColor, IconButton,
+    Tooltip, prelude::*, right_click_menu,
 };
 use util::ResultExt as _;
 
@@ -99,6 +102,10 @@ pub trait Panel: Focusable + EventEmitter<PanelEvent> + Render + Sized {
     fn tool_panes(&self) -> Vec<Entity<Pane>> {
         Vec::new()
     }
+    /// Creates an empty panel to receive an existing item from a tool tab strip.
+    fn new_tool_sibling(_: &Workspace, _: &mut Window, _: &mut App) -> Option<Entity<Self>> {
+        None
+    }
     fn remote_id() -> Option<proto::PanelId> {
         None
     }
@@ -135,6 +142,13 @@ pub trait PanelHandle: Send + Sync {
     fn remote_id(&self) -> Option<proto::PanelId>;
     fn pane(&self, cx: &App) -> Option<Entity<Pane>>;
     fn tool_panes(&self, cx: &App) -> Vec<Entity<Pane>>;
+    fn add_empty_tool_sibling(
+        &self,
+        workspace: &mut Workspace,
+        position: DockPosition,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> anyhow::Result<(EntityId, Entity<Pane>)>;
     fn default_size(&self, window: &Window, cx: &App) -> Pixels;
     fn min_size(&self, window: &Window, cx: &App) -> Option<Pixels>;
     fn initial_size_state(&self, window: &Window, cx: &App) -> PanelSizeState;
@@ -177,6 +191,24 @@ where
 {
     fn tool_panes(&self, cx: &App) -> Vec<Entity<Pane>> {
         self.read(cx).tool_panes()
+    }
+    fn add_empty_tool_sibling(
+        &self,
+        workspace: &mut Workspace,
+        position: DockPosition,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) -> anyhow::Result<(EntityId, Entity<Pane>)> {
+        let panel = T::new_tool_sibling(workspace, window, cx)
+            .context("This tool cannot move individual tabs")?;
+        let pane = panel
+            .read(cx)
+            .pane()
+            .context("The new tool has no pane for the tab")?;
+        let id = panel.entity_id();
+        let instance = format!("{}:{}", T::panel_key(), uuid::Uuid::new_v4());
+        workspace.add_tool_panel(panel, instance, position, false, window, cx)?;
+        Ok((id, pane))
     }
     fn panel_id(&self) -> EntityId {
         Entity::entity_id(self)
@@ -431,6 +463,84 @@ struct PanelEntry {
     fleet_selected: bool,
     fleet_primary: bool,
     _subscriptions: [Subscription; 4],
+}
+
+struct ToolTab {
+    panel: Arc<dyn PanelHandle>,
+    panel_index: usize,
+    item: Option<(Entity<Pane>, Box<dyn ItemHandle>)>,
+    pinned: bool,
+}
+
+impl ToolTab {
+    fn id(&self) -> EntityId {
+        self.item
+            .as_ref()
+            .map_or_else(|| self.panel.panel_id(), |(_, item)| item.item_id())
+    }
+
+    fn running_process(&self, cx: &App) -> Option<(EntityId, String)> {
+        self.item.as_ref()?.1.running_process(cx)
+    }
+}
+
+fn qualify_dock_titles<'a>(tabs: impl Iterator<Item = &'a mut DockTab>) {
+    let tabs: Vec<_> = tabs.collect();
+    let keys = tabs
+        .iter()
+        .map(|tab| (tab.title.clone(), tab.directory.clone()))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let label_at = |(title, directory): &(SharedString, Option<SharedString>), depth: usize| {
+        let Some(directory) = directory.as_ref().filter(|_| depth > 0) else {
+            return title.clone();
+        };
+        let start = directory
+            .rmatch_indices('/')
+            .nth(depth - 1)
+            .map_or(0, |(offset, _)| offset + 1);
+        format!("{} · {title}", &directory[start..]).into()
+    };
+    let depths = util::disambiguate::compute_disambiguation_details(&keys, label_at);
+    let titles = keys
+        .into_iter()
+        .zip(depths)
+        .map(|(key, depth)| {
+            let label = label_at(&key, depth);
+            (key, label)
+        })
+        .collect::<std::collections::HashMap<_, _>>();
+    for tab in tabs {
+        if let Some(title) = titles.get(&(tab.title.clone(), tab.directory.clone())) {
+            tab.title = if tab.instance > 1 {
+                format!("{title} #{}", tab.instance).into()
+            } else {
+                title.clone()
+            };
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CloseToolTabs {
+    One,
+    Others,
+    Left,
+    Right,
+    All,
+}
+
+impl CloseToolTabs {
+    fn includes(self, index: usize, anchor: usize, pinned: bool) -> bool {
+        match self {
+            Self::One => index == anchor,
+            Self::Others => !pinned && index != anchor,
+            Self::Left => !pinned && index < anchor,
+            Self::Right => !pinned && index > anchor,
+            Self::All => !pinned,
+        }
+    }
 }
 
 pub struct PanelButtons {
@@ -1616,22 +1726,30 @@ impl Dock {
             return;
         };
         let was_active = self.active_panel_index == Some(index);
-        if let Some(entry) = self.panel_entries.get_mut(index) {
-            entry.fleet_attached = false;
-            entry.fleet_selected = false;
-            entry.panel.set_active(false, window, cx);
-            entry.panel.set_zoomed(false, window, cx);
+        let entry = &mut self.panel_entries[index];
+        let group = entry.fleet_group;
+        entry.fleet_attached = false;
+        entry.fleet_selected = false;
+        entry.panel.set_active(false, window, cx);
+        entry.panel.set_zoomed(false, window, cx);
+        if was_active {
+            self.active_panel_index = None;
         }
+        let next = was_active
+            .then(|| {
+                self.panel_entries[index + 1..]
+                    .iter()
+                    .chain(self.panel_entries[..index].iter().rev())
+                    .filter(|entry| entry.fleet_attached && entry.panel.enabled(cx))
+                    .min_by_key(|entry| entry.fleet_group != group)
+                    .map(|entry| entry.panel.panel_id())
+            })
+            .flatten();
         if !crate::workbench_layout::is_primary_panel(panel_id, cx) {
             self.remove_panel_by_id(panel_id, window, cx);
         }
         if was_active {
-            self.active_panel_index = None;
-            let next = self
-                .panel_entries
-                .iter()
-                .position(|entry| entry.fleet_attached && entry.panel.enabled(cx));
-            if let Some(index) = next {
+            if let Some(index) = next.and_then(|id| self.panel_index_for_id(id)) {
                 self.activate_panel(index, window, cx);
                 self.set_open(true, window, cx);
                 if let Some(panel) = self.active_panel() {
@@ -1774,33 +1892,200 @@ impl Dock {
         }
     }
 
-    pub(crate) fn split_tool_down(
+    fn tool_tabs(&self, group: u32, cx: &App) -> Vec<ToolTab> {
+        let mut tabs = Vec::new();
+        for (panel_index, entry) in self.panel_entries.iter().enumerate().filter(|(_, entry)| {
+            entry.fleet_attached && entry.fleet_group == group && entry.panel.enabled(cx)
+        }) {
+            let start = tabs.len();
+            for pane in entry.panel.tool_panes(cx) {
+                tabs.extend(
+                    pane.read(cx)
+                        .items()
+                        .enumerate()
+                        .map(|(index, item)| ToolTab {
+                            panel: entry.panel.clone(),
+                            panel_index,
+                            item: Some((pane.clone(), item.boxed_clone())),
+                            pinned: pane.read(cx).is_tab_pinned(index),
+                        }),
+                );
+            }
+            if tabs.len() == start {
+                tabs.push(ToolTab {
+                    panel: entry.panel.clone(),
+                    panel_index,
+                    item: None,
+                    pinned: entry.fleet_pinned,
+                });
+            }
+        }
+        tabs
+    }
+
+    fn close_tool_tabs(
+        &mut self,
+        group: u32,
+        anchor: EntityId,
+        scope: CloseToolTabs,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let tabs = self.tool_tabs(group, cx);
+        let Some(anchor_index) = tabs.iter().position(|tab| tab.id() == anchor) else {
+            return;
+        };
+        let mut targets = std::collections::HashMap::new();
+        let mut processes = Vec::new();
+        for (index, tab) in tabs.iter().enumerate() {
+            if scope.includes(index, anchor_index, tab.pinned) {
+                let process = tab.running_process(cx).map(|(id, title)| {
+                    processes.push(title);
+                    id
+                });
+                targets.insert(tab.id(), process);
+            }
+        }
+        let close = move |dock: &mut Dock, window: &mut Window, cx: &mut Context<Dock>| {
+            for tab in dock.tool_tabs(group, cx) {
+                let Some(confirmed_process) = targets.get(&tab.id()) else {
+                    continue;
+                };
+                if (tab.pinned && scope != CloseToolTabs::One)
+                    || tab
+                        .running_process(cx)
+                        .is_some_and(|(id, _)| Some(id) != *confirmed_process)
+                {
+                    continue;
+                }
+                if let Some((pane, item)) = tab.item {
+                    pane.update(cx, |pane, cx| {
+                        pane.close_item_by_id(item.item_id(), crate::SaveIntent::Close, window, cx)
+                    })
+                    .detach_and_log_err(cx);
+                } else {
+                    dock.close_tool(tab.panel.panel_id(), window, cx);
+                }
+            }
+        };
+        if processes.is_empty() {
+            close(self, window, cx);
+        } else {
+            let answer = window.prompt(
+                gpui::PromptLevel::Warning,
+                "Close tabs with running processes?",
+                Some(&processes.join("\n")),
+                &["Close Tabs", "Cancel"],
+                cx,
+            );
+            cx.spawn_in(window, async move |dock, cx| {
+                if matches!(answer.await, Ok(0)) {
+                    dock.update_in(cx, close).log_err();
+                }
+            })
+            .detach();
+        }
+    }
+
+    fn place_tool_tab(
+        dock: &Entity<Dock>,
+        group: u32,
+        id: EntityId,
+        target: Option<DockPosition>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let region = dock.read(cx);
+        let position = region.position;
+        let Some(workspace) = region.workspace.upgrade() else {
+            return;
+        };
+        let tabs = region.tool_tabs(group, cx);
+        let Some(tab) = tabs.iter().find(|tab| tab.id() == id) else {
+            return;
+        };
+        if target.map_or(tabs.len() < 2, |new_position| {
+            new_position == position || !tab.panel.position_is_valid(new_position, cx)
+        }) {
+            return;
+        }
+        let mut panel_id = tab.panel.panel_id();
+        if let Some((source, item)) = &tab.item
+            && tabs
+                .iter()
+                .filter(|tab| tab.panel.panel_id() == panel_id)
+                .count()
+                > 1
+        {
+            let sibling = workspace.update(cx, |workspace, cx| {
+                tab.panel
+                    .add_empty_tool_sibling(workspace, target.unwrap_or(position), window, cx)
+            });
+            let (new_panel_id, destination) = match sibling {
+                Ok(sibling) => sibling,
+                Err(error) => {
+                    workspace.update(cx, |workspace, cx| workspace.show_error(error, cx));
+                    return;
+                }
+            };
+            crate::move_item(source, &destination, item.item_id(), 0, true, window, cx);
+            if tab.pinned {
+                destination.update(cx, |pane, cx| {
+                    if let Some(index) = pane.index_for_item(item.as_ref()) {
+                        pane.pin_tab_at(index, window, cx);
+                    }
+                });
+            }
+            panel_id = new_panel_id;
+        }
+        if let Some(target) = target {
+            workspace.update(cx, |workspace, cx| {
+                workspace.activate_tool(panel_id, Some(target), window, cx)
+            });
+        } else {
+            dock.update(cx, |dock, cx| {
+                dock.split_tool_after(panel_id, group, window, cx)
+            });
+        }
+    }
+
+    pub(crate) fn split_tool_after(
         &mut self,
         panel_id: EntityId,
+        group: u32,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.panel_index_for_id(panel_id) else {
             return;
         };
-        let group = self.panel_entries[index].fleet_group;
-        if self
-            .panel_entries
-            .iter()
-            .filter(|entry| entry.fleet_attached && entry.fleet_group == group)
-            .count()
-            < 2
-        {
+        let Ok(source) = self.fleet_group_ids.binary_search(&group) else {
             return;
+        };
+        let new_group = source as u32 + 1;
+        // Keep the new group adjacent to its source and keep the old sizes with their groups.
+        let new_id = |i: usize| i as u32 + u32::from(i > source);
+        for entry in &mut self.panel_entries {
+            entry.fleet_group = self
+                .fleet_group_ids
+                .binary_search(&entry.fleet_group)
+                .map_or(0, new_id);
         }
-        let new_group = self
-            .fleet_group_ids
-            .last()
-            .copied()
-            .unwrap_or(0)
-            .saturating_add(1);
+        for (i, id) in self.fleet_group_ids.iter_mut().enumerate() {
+            *id = new_id(i);
+        }
         self.panel_entries[index].fleet_group = new_group;
+        self.fleet_group_ids.insert(new_group as usize, new_group);
+        let mut flexes = self.fleet_group_flexes.lock();
+        let half = flexes[source] * 0.5;
+        flexes[source] = half;
+        flexes.insert(new_group as usize, half);
+        drop(flexes);
         self.activate_panel(index, window, cx);
+        self.panel_entries[index]
+            .panel
+            .activation_focus_handle(cx)
+            .focus(window, cx);
         self.persist_tool_layout(window, cx);
     }
 
@@ -1965,7 +2250,7 @@ impl Dock {
                 } else {
                     this.child(
                         crate::pane_group::element::pane_axis(
-                            Axis::Vertical,
+                            self.position.axis().invert(),
                             self.fleet_group_ids.len(),
                             self.fleet_group_flexes.clone(),
                             self.fleet_group_bounds.clone(),
@@ -1982,98 +2267,299 @@ impl Dock {
             .when(self.resizable(cx), |this| this.child(deferred(resize)))
             .into_any_element()
     }
-    fn render_tool_pane_tabs(
+    fn tool_tab_menu(
+        dock: &Entity<Dock>,
+        group: u32,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<ContextMenu>> {
+        let region = dock.read(cx);
+        let position = region.position;
+        let tabs = region.tool_tabs(group, cx);
+        let anchor = tabs.iter().position(|tab| tab.id() == id)?;
+        let tab = &tabs[anchor];
+        Some(ContextMenu::build(window, cx, |mut menu, _, cx| {
+            for (label, scope) in [
+                ("Close", CloseToolTabs::One),
+                ("Close Others", CloseToolTabs::Others),
+                ("Close Left", CloseToolTabs::Left),
+                ("Close Right", CloseToolTabs::Right),
+                ("Close All", CloseToolTabs::All),
+            ] {
+                let enabled = tabs
+                    .iter()
+                    .enumerate()
+                    .any(|(i, tab)| scope.includes(i, anchor, tab.pinned));
+                let dock = dock.clone();
+                menu = menu.item(ContextMenuEntry::new(label).disabled(!enabled).handler(
+                    move |window, cx| {
+                        dock.update(cx, |dock, cx| {
+                            dock.close_tool_tabs(group, id, scope, window, cx)
+                        });
+                    },
+                ));
+            }
+            let split = dock.clone();
+            let pin = dock.clone();
+            menu = menu
+                .separator()
+                .item(
+                    ContextMenuEntry::new(match position {
+                        DockPosition::Left | DockPosition::Right => "Split Down",
+                        DockPosition::Bottom => "Split Right",
+                    })
+                    .disabled(tabs.len() < 2)
+                    .handler(move |window, cx| {
+                        Self::place_tool_tab(&split, group, id, None, window, cx);
+                    }),
+                )
+                .entry(
+                    if tab.pinned { "Unpin" } else { "Pin" },
+                    None,
+                    move |window, cx| {
+                        pin.update(cx, |dock, cx| {
+                            let Some(tab) = dock
+                                .tool_tabs(group, cx)
+                                .into_iter()
+                                .find(|tab| tab.id() == id)
+                            else {
+                                return;
+                            };
+                            if let Some((pane, item)) = tab.item {
+                                pane.update(cx, |pane, cx| {
+                                    if let Some(index) = pane.index_for_item(item.as_ref()) {
+                                        if tab.pinned {
+                                            pane.unpin_tab_at(index, window, cx);
+                                        } else {
+                                            pane.pin_tab_at(index, window, cx);
+                                        }
+                                    }
+                                });
+                            } else {
+                                dock.set_tool_pinned(id, !tab.pinned, window, cx);
+                            }
+                        });
+                    },
+                );
+            if let Some((pane, item)) = &tab.item
+                && let Some(rename) = item.dock_tab(cx).and_then(|tab| tab.rename)
+            {
+                let dock = dock.clone();
+                let pane = pane.clone();
+                let panel_id = tab.panel.panel_id();
+                menu = menu.entry("Rename…", None, move |window, cx| {
+                    dock.update(cx, |dock, cx| {
+                        if let Some(index) = dock.panel_index_for_id(panel_id) {
+                            dock.activate_panel(index, window, cx);
+                        }
+                    });
+                    pane.update(cx, |pane, cx| {
+                        let index = pane.items().position(|item| item.item_id() == id);
+                        if let Some(index) = index {
+                            pane.activate_item(index, true, true, window, cx);
+                        }
+                    });
+                    rename(window, cx);
+                });
+            }
+            for target in [
+                DockPosition::Left,
+                DockPosition::Bottom,
+                DockPosition::Right,
+            ] {
+                if target != position && tab.panel.position_is_valid(target, cx) {
+                    let dock = dock.clone();
+                    menu = menu.entry(
+                        format!("Move to {} Panel", target.label()),
+                        None,
+                        move |window, cx| {
+                            Self::place_tool_tab(&dock, group, id, Some(target), window, cx);
+                        },
+                    );
+                }
+            }
+            menu
+        }))
+    }
+
+    fn render_tool_tab(
         &self,
-        panel_index: usize,
-        panes: Vec<Entity<Pane>>,
+        group: u32,
+        slot: usize,
+        tab: ToolTab,
+        presentation: Option<DockTab>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let entry = &self.panel_entries[panel_index];
-        let panel = entry.panel.clone();
-        let selected_panel = entry.fleet_selected;
-        let active_pane = panel.pane(cx);
-        let tabs = panes
-            .into_iter()
-            .flat_map(|pane| {
-                let tabs = pane
+        use crate::workbench_layout::WorkbenchTokens;
+        use crate::workbench_tools::{DraggedTool, tool_label};
+
+        let id = tab.id();
+        let panel_id = tab.panel.panel_id();
+        let position = self.position;
+        let index = tab.panel_index;
+        let entry = &self.panel_entries[index];
+        let is_session = tab.item.is_some();
+        let mut inline_editor = None;
+        let mut session_icon = None;
+        let (label, selected, focused) = if let Some((pane, item)) = &tab.item {
+            let selected = entry.fleet_selected
+                && tab.panel.pane(cx).as_ref() == Some(pane)
+                && pane
                     .read(cx)
-                    .items()
-                    .enumerate()
-                    .map(|(index, item)| {
-                        (
-                            pane.clone(),
-                            index,
-                            item.item_id(),
-                            item.tab_content_text(0, cx),
-                            pane.read(cx).is_tab_pinned(index),
-                            selected_panel
-                                && active_pane.as_ref() == Some(&pane)
-                                && pane.read(cx).active_item_index() == index,
-                        )
+                    .active_item()
+                    .is_some_and(|active| active.item_id() == id);
+            (
+                presentation.map_or_else(
+                    || item.tab_content_text(0, cx),
+                    |tab| {
+                        session_icon = Some(tab.icon);
+                        inline_editor = tab.editor;
+                        tab.title
+                    },
+                ),
+                selected,
+                pane.read(cx).has_focus(window, cx),
+            )
+        } else {
+            (
+                tool_label(tab.panel.persistent_name()).into(),
+                entry.fleet_selected,
+                tab.panel
+                    .activation_focus_handle(cx)
+                    .contains_focused(window, cx),
+            )
+        };
+        let (background, border, foreground) =
+            ui::WorkbenchStyle::tab_colors(selected, focused && window.is_window_active(), cx);
+        let pane_item = tab.item;
+        let tooltip_item = pane_item.as_ref().map(|(_, item)| item.boxed_clone());
+        let button = ButtonLike::new(("fleet-tool-tab", id))
+            .style(ButtonStyle::Transparent)
+            .height((ui::WorkbenchStyle::row_height(cx) - px(2.)).into())
+            .tab_index(0_isize)
+            .child(
+                h_flex()
+                    .gap_1()
+                    .px(px(2.))
+                    .when(is_session, |row| {
+                        row.max_w(px(220.))
+                            .overflow_hidden()
+                            .child(session_icon.unwrap_or_else(|| {
+                                Icon::new(IconName::TerminalAlt)
+                                    .size(IconSize::XSmall)
+                                    .into_any_element()
+                            }))
                     })
-                    .collect::<Vec<_>>();
-                tabs
+                    .child(
+                        Label::new(label.clone())
+                            .color(Color::Custom(foreground))
+                            .size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
+                            .single_line()
+                            .when(is_session, |label| label.truncate()),
+                    ),
+            )
+            .when_some(tooltip_item, |button, item| {
+                button.tooltip(move |window, cx| match item.tab_tooltip_content(cx) {
+                    Some(TabTooltipContent::Custom(build)) => build(window, cx),
+                    Some(TabTooltipContent::Text(text)) => Tooltip::text(text)(window, cx),
+                    None => Tooltip::text(item.tab_content_text(1, cx))(window, cx),
+                })
             })
-            .collect::<Vec<_>>();
-        h_flex().gap(px(4.)).children(tabs.into_iter().map(|(pane, index, id, title, pinned, selected)| {
-            let focused = pane.read(cx).has_focus(window, cx) && window.is_window_active();
-            let (background, border, foreground) = ui::WorkbenchStyle::tab_colors(selected, focused, cx);
-            let close_pane = pane.clone();
-            let pin_pane = pane.clone();
-            let menu_panel = panel.clone();
-            let position = self.position;
-            let tab = h_flex().id(("fleet-terminal-tab", id))
-                .h(ui::WorkbenchStyle::row_height(cx)).flex_none().rounded(px(4.)).border_1()
-                .border_color(border).bg(background)
-                .when(!selected, |this| this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover)))
-                .child(ButtonLike::new(("fleet-terminal-activate", id))
-                    .style(ButtonStyle::Transparent).height((ui::WorkbenchStyle::row_height(cx) - px(2.)).into()).tab_index(0_isize)
-                    .child(h_flex().gap_1().max_w(px(220.)).overflow_hidden()
-                        .child(Icon::new(IconName::TerminalAlt).size(IconSize::XSmall))
-                        .child(Label::new(title.clone()).color(Color::Custom(foreground)).size(LabelSize::Custom(crate::workbench_layout::WorkbenchTokens::label_size(cx))).single_line()))
-                    .tooltip(Tooltip::text(title))
-                    .on_click(cx.listener(move |dock, _, window, cx| {
-                        dock.activate_panel(panel_index, window, cx);
-                        pane.update(cx, |pane, cx| pane.activate_item(index, true, true, window, cx));
-                    })))
-                .when(!pinned, |this| {
-                    let close_pane = close_pane.clone();
-                    this.child(IconButton::new(("fleet-terminal-close", id), IconName::Close)
-                        .width(ui::WorkbenchStyle::scaled(px(20.), cx)).height(ui::WorkbenchStyle::scaled(px(20.), cx)).icon_size(IconSize::XSmall)
-                        .tooltip(Tooltip::text("Close Tool"))
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            close_pane.update(cx, |pane, cx| pane.close_item_by_id(id, crate::SaveIntent::Close, window, cx))
-                                .detach_and_log_err(cx);
-                        }))
-                });
-            right_click_menu(("fleet-terminal-context", id)).menu(move |window, cx| {
-                ContextMenu::build(window, cx, |mut menu, _, cx| {
-                    let close_pane = close_pane.clone();
-                    let pin_pane = pin_pane.clone();
-                    menu = menu.entry("Close", None, move |window, cx| {
-                        close_pane.update(cx, |pane, cx| pane.close_item_by_id(id, crate::SaveIntent::Close, window, cx)).detach_and_log_err(cx);
-                    }).entry(if pinned { "Unpin" } else { "Pin" }, None, move |window, cx| {
-                        pin_pane.update(cx, |pane, cx| {
-                            let index = pane.items().position(|item| item.item_id() == id);
-                            if let Some(index) = index {
-                                if pinned { pane.unpin_tab_at(index, window, cx); }
-                                else { pane.pin_tab_at(index, window, cx); }
-                            }
-                        });
-                    }).separator();
-                    for target in [DockPosition::Left, DockPosition::Bottom, DockPosition::Right] {
-                        if target != position && menu_panel.position_is_valid(target, cx) {
-                            let panel = menu_panel.clone();
-                            menu = menu.entry(format!("Move to {} Panel", target.label()), None,
-                                move |window, cx| panel.set_position(target, window, cx));
+            .on_click(cx.listener(move |dock, _, window, cx| {
+                let Some(index) = dock.panel_index_for_id(panel_id) else {
+                    return;
+                };
+                dock.activate_panel(index, window, cx);
+                if let Some((pane, item)) = &pane_item {
+                    pane.update(cx, |pane, cx| {
+                        if let Some(ix) = pane.index_for_item(item.as_ref()) {
+                            pane.activate_item(ix, true, true, window, cx);
                         }
+                    });
+                } else {
+                    dock.panel_entries[index]
+                        .panel
+                        .activation_focus_handle(cx)
+                        .focus(window, cx);
+                }
+                dock.persist_tool_layout(window, cx);
+            }));
+        let surface = h_flex()
+            .id(("fleet-tool-tab-surface", id))
+            .debug_selector(move || {
+                if is_session {
+                    format!("fleet-tool-item-{}-{group}-{slot}", position.label()).into()
+                } else {
+                    format!("fleet-tool-tab-{}-{index}", position.label()).into()
+                }
+            })
+            .h(ui::WorkbenchStyle::row_height(cx))
+            .flex_none()
+            .rounded(px(4.))
+            .border_1()
+            .border_color(border)
+            .bg(background)
+            .when(!selected, |this| {
+                this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover))
+            })
+            .child(match inline_editor {
+                Some(editor) => div()
+                    .w(px(150.))
+                    .overflow_hidden()
+                    .child(editor)
+                    .into_any_element(),
+                None => button.into_any_element(),
+            })
+            .when(!tab.pinned, |this| {
+                this.child(
+                    div()
+                        .debug_selector(move || {
+                            if is_session {
+                                format!("fleet-tool-item-close-{}-{group}-{slot}", position.label())
+                                    .into()
+                            } else {
+                                format!("fleet-tool-close-{}-{index}", position.label()).into()
+                            }
+                        })
+                        .child(
+                            IconButton::new(("fleet-tool-close", id), IconName::Close)
+                                .width(ui::WorkbenchStyle::scaled(px(20.), cx))
+                                .height(ui::WorkbenchStyle::scaled(px(20.), cx))
+                                .icon_size(IconSize::XSmall)
+                                .tooltip(Tooltip::text("Close Tool"))
+                                .on_click(cx.listener(move |dock, _, window, cx| {
+                                    cx.stop_propagation();
+                                    dock.close_tool_tabs(group, id, CloseToolTabs::One, window, cx);
+                                })),
+                        ),
+                )
+            });
+        let tab = div()
+            .id(("fleet-tool-tab-drag", id))
+            .flex_none()
+            .when(!is_session, |this| {
+                this.on_drop(cx.listener(move |dock, dragged: &DraggedTool, window, cx| {
+                    let source = dragged.panel.panel_id();
+                    if dock.panel_index_for_id(source).is_some() {
+                        dock.move_tool_before(source, panel_id, window, cx);
+                        cx.stop_propagation();
                     }
-                    menu
-                }).into()
-            }).trigger(move |_, _, _| tab)
-        })).into_any_element()
+                }))
+                .on_drag(DraggedTool { panel: tab.panel }, |drag, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.new(|_| drag.clone())
+                })
+            })
+            .child(surface);
+        let dock = cx.weak_entity();
+        right_click_menu(("fleet-tool-context", id))
+            .maybe_menu(move |window, cx| {
+                Self::tool_tab_menu(&dock.upgrade()?, group, id, window, cx)
+            })
+            .trigger(move |_, _, _| tab)
+            .into_any_element()
     }
 
     fn render_fleet_group(
@@ -2083,8 +2569,8 @@ impl Dock {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         use crate::workbench_layout::WorkbenchTokens;
-        use crate::workbench_tools::{DraggedTool, ToolSelector, tool_label};
-        use ui::{PopoverMenu, right_click_menu};
+        use crate::workbench_tools::ToolSelector;
+        use ui::PopoverMenu;
         let position = self.position;
         let workspace = self.workspace.clone();
         let dock = cx.weak_entity();
@@ -2104,103 +2590,75 @@ impl Dock {
             }
             Some(cx.new(|cx| ToolSelector::new(workspace.clone(), Some(position), window, cx)))
         };
-        v_flex().id(("fleet-tool-group", group as usize))
+        v_flex()
+            .id(("fleet-tool-group", group as usize))
             .debug_selector(move || format!("fleet-tool-group-{}-{group}", position.label()).into())
-            .size_full().min_h_0().overflow_hidden()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .overflow_hidden()
             .when_some(active, |this, panel| {
                 this.child(
-                    h_flex().h(ui::WorkbenchStyle::scaled(px(40.), cx)).flex_none().gap(px(4.)).px(px(6.))
-                        .child(h_flex().id("fleet-tool-tabs").min_w_0().gap(px(4.)).overflow_x_scroll().children(
-                            self.panel_entries.iter().enumerate().filter(|(_, entry)| entry.fleet_attached && entry.fleet_group == group && entry.panel.enabled(cx)).collect::<Vec<_>>().into_iter().map(|(index, entry)| {
-                                let panel = entry.panel.clone();
-                                let panes = panel.tool_panes(cx);
-                                if panes.iter().any(|pane| pane.read(cx).items_len() > 0) {
-                                    return self.render_tool_pane_tabs(index, panes, window, cx);
-                                }
-                                let panel_id = panel.panel_id();
-                                let label = tool_label(panel.persistent_name());
-                                let selected = entry.fleet_selected;
-                                let focused = panel.activation_focus_handle(cx).contains_focused(window, cx) && window.is_window_active();
-                                let (background, border, foreground) = ui::WorkbenchStyle::tab_colors(selected, focused, cx);
-                                let pinned = entry.fleet_pinned;
-                                let can_split = self.panel_entries.iter().filter(|entry| entry.fleet_attached && entry.fleet_group == group).count() > 1;
-                                let menu_dock = cx.weak_entity();
-                                let menu_panel = panel.clone();
-                                let tab = div().id(("fleet-tool-tab-drag", panel_id))
-                                        .flex_none()
-                                        .on_drop(cx.listener(move |dock, dragged: &DraggedTool, window, cx| {
-                                            let source = dragged.panel.panel_id();
-                                            if dock.panel_index_for_id(source).is_some() {
-                                                dock.move_tool_before(source, panel_id, window, cx);
-                                                cx.stop_propagation();
-                                            }
-                                        }))
-                                        .on_drag(DraggedTool { panel }, |drag, _, _, cx| {
-                                            cx.stop_propagation();
-                                            cx.new(|_| drag.clone())
+                    h_flex()
+                        .h(ui::WorkbenchStyle::scaled(px(40.), cx))
+                        .flex_none()
+                        .gap(px(4.))
+                        .px(px(6.))
+                        .child(
+                            h_flex()
+                                .id("fleet-tool-tabs")
+                                .min_w_0()
+                                .gap(px(4.))
+                                .overflow_x_scroll()
+                                .children({
+                                    let mut tabs = self
+                                        .tool_tabs(group, cx)
+                                        .into_iter()
+                                        .map(|tab| {
+                                            let presentation = tab
+                                                .item
+                                                .as_ref()
+                                                .and_then(|(_, item)| item.dock_tab(cx));
+                                            (tab, presentation)
                                         })
-                                        .child(h_flex().id(("fleet-tool-tab-surface", panel_id))
-                                            .debug_selector(move || format!("fleet-tool-tab-{}-{index}", position.label()).into())
-                                            .h(ui::WorkbenchStyle::row_height(cx)).flex_none().rounded(px(4.))
-                                            .border_1().border_color(border).bg(background)
-                                            .when(!selected, |this| this.hover(|this| this.bg(cx.theme().colors().ghost_element_hover)))
-                                            .child(ButtonLike::new(("fleet-tool-tab", panel_id))
-                                                .style(ButtonStyle::Transparent).height((ui::WorkbenchStyle::row_height(cx) - px(2.)).into()).tab_index(0_isize)
-                                                .child(div().px(px(2.)).child(Label::new(label).color(Color::Custom(foreground)).size(LabelSize::Custom(WorkbenchTokens::label_size(cx))).single_line()))
-                                                .on_click(cx.listener(move |dock, _, window, cx| {
-                                                    dock.activate_panel(index, window, cx);
-                                                    if let Some(panel) = dock.active_panel() {
-                                                        panel.activation_focus_handle(cx).focus(window, cx);
-                                                    }
-                                                    let workspace = dock.workspace.clone();
-                                                    window.defer(cx, move |window, cx| {
-                                                        workspace.update(cx, |workspace, cx| workspace.serialize_workspace(window, cx)).log_err();
-                                                    });
-                                                })))
-                                            .when(!pinned, |this| this.child(div().debug_selector(move || format!("fleet-tool-close-{}-{index}", position.label()).into()).child(IconButton::new(("fleet-tool-close", panel_id), IconName::Close)
-                                                .width(ui::WorkbenchStyle::scaled(px(20.), cx)).height(ui::WorkbenchStyle::scaled(px(20.), cx))
-                                                .icon_size(IconSize::XSmall).tooltip(Tooltip::text("Close Tool"))
-                                                .on_click(cx.listener(move |dock, _, window, cx| {
-                                                    cx.stop_propagation();
-                                                    dock.close_tool(panel_id, window, cx);
-                                                }))))));
-                                right_click_menu(("fleet-tool-context", panel_id))
-                                    .menu(move |window, cx| {
-                                        ContextMenu::build(window, cx, |mut menu, _, cx| {
-                                            let close_dock = menu_dock.clone();
-                                            let pin_dock = menu_dock.clone();
-                                            let split_dock = menu_dock.clone();
-                                            let close_others_dock = menu_dock.clone();
-                                            menu = menu.entry("Close", None, move |window, cx| {
-                                                close_dock.update(cx, |dock, cx| dock.close_tool(panel_id, window, cx)).log_err();
-                                            }).separator()
-                                            .when(can_split, |menu| menu.entry("Split Down", None, move |window, cx| {
-                                                split_dock.update(cx, |dock, cx| dock.split_tool_down(panel_id, window, cx)).log_err();
-                                            }))
-                                            .entry("Close Other Unpinned Tools", None, move |window, cx| {
-                                                close_others_dock.update(cx, |dock, cx| {
-                                                    let ids = dock.panel_entries.iter().filter(|entry| entry.fleet_attached && entry.fleet_group == group && !entry.fleet_pinned && entry.panel.panel_id() != panel_id).map(|entry| entry.panel.panel_id()).collect::<Vec<_>>();
-                                                    for id in ids { dock.close_tool(id, window, cx); }
-                                                }).log_err();
-                                            })
-                                            .entry(if pinned { "Unpin" } else { "Pin" }, None, move |window, cx| {
-                                                pin_dock.update(cx, |dock, cx| dock.set_tool_pinned(panel_id, !pinned, window, cx)).log_err();
-                                            }).separator();
-                                            for target in [DockPosition::Left, DockPosition::Bottom, DockPosition::Right] {
-                                                if menu_panel.position_is_valid(target, cx) && target != position {
-                                                    let panel = menu_panel.clone();
-                                                    menu = menu.entry(format!("Move to {} Panel", target.label()), None, move |window, cx| panel.set_position(target, window, cx));
-                                                }
-                                            }
-                                            menu
-                                        }).into()
-                                    })
-                                    .trigger(move |_, _, _| tab).into_any_element()
-                            })
-                        ))
-                        .child(PopoverMenu::new(("add-fleet-tool", group as usize)).menu(menu.clone())
-                            .trigger(IconButton::new("add-tool", IconName::Plus).width(ui::WorkbenchStyle::row_height(cx)).height(ui::WorkbenchStyle::row_height(cx)).icon_size(IconSize::Small).tooltip(Tooltip::text("Open Tool"))))
-                ).child(div().flex_1().min_h_0().min_w_0().overflow_hidden().child(panel.to_any()))
+                                        .collect::<Vec<_>>();
+                                    qualify_dock_titles(
+                                        tabs.iter_mut().filter_map(|(_, tab)| tab.as_mut()),
+                                    );
+                                    tabs.into_iter().enumerate().map(
+                                        |(slot, (tab, presentation))| {
+                                            self.render_tool_tab(
+                                                group,
+                                                slot,
+                                                tab,
+                                                presentation,
+                                                window,
+                                                cx,
+                                            )
+                                        },
+                                    )
+                                }),
+                        )
+                        .child(
+                            PopoverMenu::new(("add-fleet-tool", group as usize))
+                                .menu(menu.clone())
+                                .trigger(
+                                    IconButton::new("add-tool", IconName::Plus)
+                                        .width(ui::WorkbenchStyle::row_height(cx))
+                                        .height(ui::WorkbenchStyle::row_height(cx))
+                                        .icon_size(IconSize::Small)
+                                        .tooltip(Tooltip::text("Open Tool")),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .child(panel.to_any()),
+                )
             })
             .when(active_index.is_none(), |this| {
                 let icon = match position {
@@ -2208,17 +2666,66 @@ impl Dock {
                     DockPosition::Bottom => IconName::PanelBottom,
                     DockPosition::Right => IconName::PanelRight,
                 };
-                this.child(v_flex().size_full().justify_center().items_center().p_6()
-                    .child(v_flex().max_w(px(if position == DockPosition::Bottom { 360. } else { 252. })).w_full().gap_2()
-                        .child(Icon::new(icon).size(IconSize::Custom(rems_from_px(24_f32))))
-                        .child(Label::new(format!("{} Panel", position.label())).weight(FontWeight::SEMIBOLD))
-                        .child(Label::new("Open new tool or drag-n-drop tool from other panels").size(LabelSize::Small).color(Color::Muted))
-                        .child(h_flex().debug_selector(move || format!("open-tool-{}", position.label()).into()).child(PopoverMenu::new("open-fleet-tool").menu(menu)
-                            .trigger(ButtonLike::new("open-tool").height(ui::WorkbenchStyle::scaled(px(24.), cx).into()).tab_index(0_isize)
-                                .style(ButtonStyle::Outlined)
-                                .child(h_flex().gap(px(4.)).px(px(2.))
-                                    .child(Label::new("Open Tool").size(LabelSize::Custom(WorkbenchTokens::label_size(cx))))
-                                    .child(Icon::new(IconName::ChevronDown).size(IconSize::XSmall))))))))
+                this.child(
+                    v_flex()
+                        .size_full()
+                        .justify_center()
+                        .items_center()
+                        .p_6()
+                        .child(
+                            v_flex()
+                                .max_w(px(if position == DockPosition::Bottom {
+                                    360.
+                                } else {
+                                    252.
+                                }))
+                                .w_full()
+                                .gap_2()
+                                .child(Icon::new(icon).size(IconSize::Custom(rems_from_px(24_f32))))
+                                .child(
+                                    Label::new(format!("{} Panel", position.label()))
+                                        .weight(FontWeight::SEMIBOLD),
+                                )
+                                .child(
+                                    Label::new(
+                                        "Open new tool or drag-n-drop tool from other panels",
+                                    )
+                                    .size(LabelSize::Small)
+                                    .color(Color::Muted),
+                                )
+                                .child(
+                                    h_flex()
+                                        .debug_selector(move || {
+                                            format!("open-tool-{}", position.label()).into()
+                                        })
+                                        .child(
+                                            PopoverMenu::new("open-fleet-tool").menu(menu).trigger(
+                                                ButtonLike::new("open-tool")
+                                                    .height(
+                                                        ui::WorkbenchStyle::scaled(px(24.), cx)
+                                                            .into(),
+                                                    )
+                                                    .tab_index(0_isize)
+                                                    .style(ButtonStyle::Outlined)
+                                                    .child(
+                                                        h_flex()
+                                                            .gap(px(4.))
+                                                            .px(px(2.))
+                                                            .child(Label::new("Open Tool").size(
+                                                                LabelSize::Custom(
+                                                                    WorkbenchTokens::label_size(cx),
+                                                                ),
+                                                            ))
+                                                            .child(
+                                                                Icon::new(IconName::ChevronDown)
+                                                                    .size(IconSize::XSmall),
+                                                            ),
+                                                    ),
+                                            ),
+                                        ),
+                                ),
+                        ),
+                )
             })
             .into_any_element()
     }
@@ -2568,6 +3075,36 @@ impl StatusItemView for PanelButtons {
 #[cfg(any(test, feature = "test-support"))]
 pub mod test {
     use super::*;
+
+    #[test]
+    fn test_fleet_session_titles_only_qualify_conflicting_modules() {
+        let session = |title: &'static str, directory: &'static str, instance| DockTab {
+            title: title.into(),
+            directory: Some(directory.into()),
+            instance,
+            icon: div().into_any_element(),
+            rename: None,
+            editor: None,
+        };
+        let mut tabs = [
+            session("pnpm dev", "/repo/admin/web", 1),
+            session("pnpm dev", "/repo/shop/web", 1),
+            session("pnpm dev", "/repo/admin/web", 2),
+            session("pnpm dev", "/repo/copilot", 1),
+            session("FinanceApplication", "/repo/finance-server", 1),
+        ];
+        qualify_dock_titles(tabs.iter_mut());
+        assert_eq!(
+            tabs.each_ref().map(|tab| tab.title.as_ref()),
+            [
+                "admin/web · pnpm dev",
+                "shop/web · pnpm dev",
+                "admin/web · pnpm dev #2",
+                "copilot · pnpm dev",
+                "FinanceApplication",
+            ]
+        );
+    }
     use gpui::{App, Context, Window, actions, div};
 
     pub struct TestPanel {

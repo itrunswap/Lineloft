@@ -56,6 +56,20 @@ pub enum TaskSettingsLocation<'a> {
     Worktree(SettingsLocation<'a>),
 }
 
+impl<'a> TaskSettingsLocation<'a> {
+    pub fn for_file(path: &'a Path, project_path: Option<&'a crate::ProjectPath>) -> Self {
+        if let Some(project_path) = project_path
+            && let Some(directory) = project_path.path.parent()
+        {
+            return Self::Worktree(SettingsLocation {
+                worktree_id: project_path.worktree_id,
+                path: directory,
+            });
+        }
+        Self::Global(path)
+    }
+}
+
 impl TaskStore {
     pub fn init(client: Option<&AnyProtoClient>) {
         if let Some(client) = client {

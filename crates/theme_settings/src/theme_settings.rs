@@ -499,6 +499,42 @@ mod workbench_theme_tests {
             assert_ne!(colors.tab_focused_border, colors.tab_active_border);
             assert!(colors.editor_inactive_selection_background.a > 0.);
             assert_ne!(theme.styles.player.0[0].selection, colors.editor_background);
+            let ratio = |a: gpui::Hsla, b: gpui::Hsla| {
+                use palette::{Srgb, color_difference::Wcag21RelativeContrast as _};
+                let rgb = |color: gpui::Hsla| {
+                    let c = gpui::Rgba::from(color);
+                    Srgb::new(c.r, c.g, c.b)
+                };
+                rgb(a).relative_contrast(rgb(b))
+            };
+            assert!(
+                ratio(
+                    colors.terminal_ansi_bright_black,
+                    colors.terminal_background
+                ) >= 4.5,
+                "ANSI 90 in {}",
+                theme.name
+            );
+            for (capture, _) in raw["style"]["syntax"].as_object().unwrap() {
+                let Some(foreground) = theme
+                    .syntax()
+                    .style_for_name(capture)
+                    .and_then(|style| style.color)
+                else {
+                    continue;
+                };
+                for background in [
+                    colors.editor_background,
+                    theme.styles.player.0[0].selection,
+                    colors.editor_inactive_selection_background,
+                ] {
+                    assert!(
+                        ratio(foreground, background) >= 4.5,
+                        "{} {capture}",
+                        theme.name
+                    );
+                }
+            }
         }
     }
 

@@ -6,8 +6,12 @@ use std::{
 use anyhow::{Context as _, Result, ensure};
 use fs::Fs;
 use futures::StreamExt as _;
+use language::BufferSnapshot;
 use regex::Regex;
-use task::{JavaLaunch, SaveStrategy, Shell, SpawnInTerminal, TaskContext, TaskTemplate};
+use task::{
+    JavaLaunch, ResolvedTask, SaveStrategy, Shell, SpawnInTerminal, TaskContext, TaskTemplate,
+    VariableName,
+};
 
 use crate::{TaskSourceKind, development_environment::ResolvedProjectEnvironment};
 
@@ -18,6 +22,158 @@ pub struct MainClass {
     pub spring_boot: bool,
 }
 
+/// Older releases of the Java extension use an optional outer class between
+/// two dots. Give each runnable tag a label matching its captured class names.
+pub fn normalize_test_method_labels(templates: &mut Vec<TaskTemplate>) {
+    const LEGACY: &str = "$ZED_CUSTOM_java_class_name.${ZED_CUSTOM_java_outer_class_name:}.$ZED_CUSTOM_java_method_name";
+    const METHOD: &str = "java-test-method";
+    const NESTED_METHOD: &str = "java-test-method-nested";
+    let Some(template) = templates.iter_mut().find(|template| {
+        template.label == LEGACY
+            && template.tags.len() == 2
+            && template.tags.iter().any(|tag| tag == METHOD)
+            && template.tags.iter().any(|tag| tag == NESTED_METHOD)
+    }) else {
+        return;
+    };
+    let mut nested = template.clone();
+    template.label = "$ZED_CUSTOM_java_class_name.$ZED_CUSTOM_java_method_name".into();
+    template.tags.retain(|tag| tag == METHOD);
+    nested.label =
+        "$ZED_CUSTOM_java_outer_class_name.$ZED_CUSTOM_java_class_name.$ZED_CUSTOM_java_method_name"
+            .into();
+    nested.tags.retain(|tag| tag == NESTED_METHOD);
+    templates.push(nested);
+}
+
+/// Identifies Java extension tasks that require a matching source declaration.
+pub fn is_file_runnable(source: &TaskSourceKind, template: &TaskTemplate) -> bool {
+    matches!(source, TaskSourceKind::Language { name } if name.eq_ignore_ascii_case("Java"))
+        && template.tags.iter().any(|tag| {
+            matches!(
+                tag.as_str(),
+                "java-main"
+                    | "java-test-method"
+                    | "java-test-method-nested"
+                    | "java-test-class"
+                    | "java-test-class-nested"
+            )
+        })
+}
+
+/// Drop obsolete entries for the active file and keep one recent entry per Java target.
+/// Generic task IDs also include cursor coordinates, which change when a user revisits a method.
+pub(crate) fn reconcile_file_history(
+    active_file: &str,
+    recent: &mut Vec<(TaskSourceKind, ResolvedTask)>,
+    current: &mut Vec<(TaskSourceKind, ResolvedTask)>,
+) {
+    fn key((source, task): &(TaskSourceKind, ResolvedTask)) -> Option<(String, String, String)> {
+        if !is_file_runnable(source, task.original_task()) {
+            return None;
+        }
+        let env = &task.resolved.env;
+        Some((
+            env.get("ZED_FILE")?.clone(),
+            task.resolved_label.clone(),
+            env.get("ZED_CUSTOM_java_outer_class_name")
+                .cloned()
+                .unwrap_or_default(),
+        ))
+    }
+
+    let valid: collections::HashSet<_> = current.iter().filter_map(key).collect();
+    let mut shown = collections::HashSet::default();
+    recent.retain(|entry| {
+        key(entry).is_none_or(|target| {
+            (target.0 != active_file || valid.contains(&target)) && shown.insert(target)
+        })
+    });
+    current.retain(|entry| key(entry).is_none_or(|target| !shown.contains(&target)));
+}
+
+/// Use the same runnable query as the gutter. A class name alone is insufficient
+/// evidence that a class can be launched or contains tests.
+pub(crate) fn file_runnables(
+    snapshot: &BufferSnapshot,
+    caret: usize,
+    templates: &[(TaskSourceKind, TaskTemplate)],
+    context: &TaskContext,
+) -> Vec<(TaskSourceKind, ResolvedTask)> {
+    let mut targets = Vec::new();
+    let mut base = context.clone();
+    base.task_variables = base
+        .task_variables
+        .into_iter()
+        .filter(|(key, _)| !matches!(key, VariableName::Custom(name) if name.starts_with("java_")))
+        .collect();
+    for range in snapshot.runnable_ranges(0..snapshot.len()) {
+        let mut context = base.clone();
+        for (key, value) in &range.extra_captures {
+            if key.starts_with("java_") {
+                context
+                    .task_variables
+                    .insert(VariableName::Custom(key.clone().into()), value.clone());
+            }
+        }
+        let class = VariableName::Custom("java_class_name".into());
+        if context.task_variables.get(&class).is_none()
+            && let Some(stem) = context
+                .task_variables
+                .get(&VariableName::Stem)
+                .map(str::to_owned)
+        {
+            context.task_variables.insert(class, stem);
+        }
+        let mut declaration = range.run_range.clone();
+        if let Some(layer) = snapshot.syntax_layer_at(range.run_range.start) {
+            let mut node = layer
+                .node()
+                .descendant_for_byte_range(range.run_range.start, range.run_range.end);
+            while let Some(current) = node {
+                if matches!(
+                    current.kind(),
+                    "method_declaration" | "constructor_declaration" | "class_declaration"
+                ) {
+                    declaration = current.byte_range();
+                    break;
+                }
+                node = current.parent();
+            }
+        }
+        let scope = if declaration.contains(&caret) {
+            declaration.len()
+        } else {
+            usize::MAX
+        };
+        let context = context.into();
+        for (kind, template) in templates {
+            if !range.runnable.tags.iter().any(|tag| {
+                template
+                    .tags
+                    .iter()
+                    .any(|candidate| candidate == tag.0.as_ref())
+            }) {
+                continue;
+            }
+            if let Some(task) = template.resolve_in_context(&kind.to_id_base(), &context) {
+                targets.push((
+                    (scope, range.run_range.start.abs_diff(caret)),
+                    kind.clone(),
+                    task,
+                ));
+            }
+        }
+    }
+    targets.sort_by_key(|(rank, _, _)| *rank);
+    let mut seen = collections::HashSet::default();
+    targets
+        .into_iter()
+        .filter(|(_, _, task)| seen.insert(task.id.clone()))
+        .map(|(_, kind, task)| (kind, task))
+        .collect()
+}
+
 // Only replace the Java extension's shell-based main runnable. User tasks, including
 // user-defined java-main overrides, must retain their own command and shell semantics.
 pub fn native_template(source: &TaskSourceKind, mut template: TaskTemplate) -> TaskTemplate {
@@ -26,6 +182,7 @@ pub fn native_template(source: &TaskSourceKind, mut template: TaskTemplate) -> T
         && template.java.is_none()
     {
         template.command = "java".into();
+        template.tab_title.get_or_insert_with(|| "$ZED_STEM".into());
         template.args.clear();
         template.shell = Shell::System;
         template.literal_args = true;
@@ -287,6 +444,13 @@ pub async fn configure_run(
             "Enter a fully qualified Java main class, such as com.example.Application."
         );
     }
+    run.tab.module = Some(module.clone());
+    if template.tab_title.as_deref() == Some("$ZED_STEM")
+        && template.tags.iter().any(|tag| tag == "java-main")
+        && let Some(name) = main.as_deref().and_then(|class| class.rsplit('.').next())
+    {
+        run.tab.title = Some(name.to_owned());
+    }
     if fs.is_file(&module.join("pom.xml")).await {
         if spring_boot {
             ensure!(
@@ -505,6 +669,124 @@ mod tests {
     }
 
     #[gpui::test]
+    #[ignore = "Requires NOVCODE_JAVA_EXTENSION_DIR pointing to the installed Java extension"]
+    fn run_picker_uses_installed_java_gutter_queries(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        let extension = PathBuf::from(std::env::var_os("NOVCODE_JAVA_EXTENSION_DIR").unwrap());
+        let assets = extension.join("languages/java");
+        let wasm = std::fs::read(extension.join("grammars/java.wasm")).unwrap();
+        let grammar = language::with_parser(|parser| {
+            let mut store = parser.take_wasm_store().unwrap();
+            let grammar = store.load_language("java", &wasm);
+            parser.set_wasm_store(store).unwrap();
+            grammar.unwrap()
+        });
+        let query = std::fs::read_to_string(assets.join("runnables.scm")).unwrap();
+        let language = Arc::new(
+            language::Language::new(
+                language::LanguageConfig {
+                    name: "Java".into(),
+                    ..Default::default()
+                },
+                Some(grammar),
+            )
+            .with_runnable_query(&query)
+            .unwrap(),
+        );
+        let source = TaskSourceKind::Language {
+            name: "Java".into(),
+        };
+        let mut templates: Vec<TaskTemplate> =
+            serde_json::from_slice(&std::fs::read(assets.join("tasks.json")).unwrap()).unwrap();
+        normalize_test_method_labels(&mut templates);
+        let templates: Vec<_> = templates
+            .into_iter()
+            .filter(|t| is_file_runnable(&source, t))
+            .map(|t| (source.clone(), native_template(&source, t)))
+            .collect();
+        let mut check = |code: &str, cursor: &str, class: &str| {
+            let buffer = cx.new(|cx| {
+                language::Buffer::local(code.to_owned(), cx).with_language(language.clone(), cx)
+            });
+            cx.executor().run_until_parked();
+            let context = TaskContext {
+                task_variables: TaskVariables::from_iter([
+                    (VariableName::WorktreeRoot, "/sample".into()),
+                    (VariableName::File, format!("/sample/{class}.java")),
+                    (VariableName::Stem, class.to_owned()),
+                    (VariableName::Column, code.find(cursor).unwrap().to_string()),
+                ]),
+                ..Default::default()
+            };
+            buffer.update(cx, |buffer, _| {
+                file_runnables(
+                    &buffer.snapshot(),
+                    code.find(cursor).unwrap(),
+                    &templates,
+                    &context,
+                )
+            })
+        };
+        let main =
+            "package demo; class Main { public static void main(String[] args) { greet(); } }";
+        let tasks = check(main, "greet", "Main");
+        assert_eq!(
+            tasks
+                .iter()
+                .map(|(_, t)| t.resolved_label.as_str())
+                .collect::<Vec<_>>(),
+            ["Run Main"]
+        );
+        assert!(
+            check(
+                "class MainTest { /* @Test */ void read() {} }",
+                "read",
+                "MainTest"
+            )
+            .is_empty()
+        );
+        let mixed = "class Mixed { public static void main(String[] args) { greet(); } @Test void testLogin() { assertTrue(true); } }";
+        let tasks = check(mixed, "assertTrue", "Mixed");
+        assert_eq!(tasks[0].1.resolved_label, "Mixed.testLogin");
+        let nested =
+            "class Outer { @Nested class Inner { @Test void verify() { assertTrue(true); } } }";
+        assert_eq!(
+            check(nested, "assertTrue", "Outer")[0].1.resolved_label,
+            "Outer.Inner.verify"
+        );
+        assert!(
+            tasks[0]
+                .1
+                .original_task()
+                .tags
+                .iter()
+                .any(|t| t == "java-test-method")
+        );
+        assert!(
+            tasks
+                .iter()
+                .any(|(_, task)| task.resolved_label == "Test class Mixed")
+        );
+        assert_eq!(
+            check(mixed, "greet", "Mixed")[0].1.resolved_label,
+            "Run Mixed"
+        );
+        let mut recent = tasks;
+        recent.extend(check(mixed, "greet", "Mixed"));
+        recent.extend(check(main, "greet", "Main"));
+        let mut current = check(&main.replace("class Main", "class Mixed"), "main", "Mixed");
+        reconcile_file_history("/sample/Mixed.java", &mut recent, &mut current);
+        assert_eq!(
+            recent
+                .iter()
+                .map(|(_, t)| t.resolved_label.as_str())
+                .collect::<Vec<_>>(),
+            ["Run Mixed", "Run Main"]
+        );
+        assert!(current.is_empty());
+    }
+
+    #[gpui::test]
     async fn module_and_entry_point_are_independent_from_working_directory(
         cx: &mut gpui::TestAppContext,
     ) {
@@ -612,6 +894,12 @@ mod tests {
         assert!(prepared.command_label.contains("install"));
         assert!(prepared.command_label.contains("exec:exec"));
         assert!(prepared.command_label.contains("%classpath sample.Tool"));
+        assert_eq!(prepared.tab.title.as_deref(), Some("Tool"));
+        assert_eq!(
+            prepared.tab.module.as_deref(),
+            Some(root.join("app").as_path())
+        );
+        assert_eq!(prepared.tab.kind, task::TaskTabKind::Java);
         assert!(!prepared.command.as_ref().unwrap().contains("/bin/sh"));
         assert!(!prepared.command_label.contains("clean"));
         assert!(matches!(prepared.shell, Shell::WithArguments { .. }));

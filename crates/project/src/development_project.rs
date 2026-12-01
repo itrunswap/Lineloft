@@ -66,7 +66,10 @@ pub async fn group_projects(
                 Err(error) => issues
                     .entry(project.path.clone())
                     .or_default()
-                    .push(format!("Cannot read Maven modules: {error}")),
+                    .push(format!(
+                        "Cannot read Maven modules in {}: {error}",
+                        project.path.as_std_path().join("pom.xml").display()
+                    )),
             }
         }
         if project.kinds.contains(&ProjectKind::Node) {
@@ -209,8 +212,26 @@ pub(crate) fn maven_modules(text: &str) -> Result<Vec<String>> {
     let mut reader = Reader::from_str(text);
     let mut elements = Vec::new();
     let mut modules = Vec::new();
+    let mut saw_project = false;
     loop {
-        match reader.read_event()? {
+        let event = reader.read_event()?;
+        if elements.is_empty() {
+            match &event {
+                Event::Start(element) | Event::Empty(element) => {
+                    anyhow::ensure!(
+                        !saw_project && element.local_name().as_ref() == b"project",
+                        "Expected one <project> root"
+                    );
+                    saw_project = true;
+                }
+                Event::Text(text) => anyhow::ensure!(
+                    text.iter().all(u8::is_ascii_whitespace),
+                    "Unexpected text outside <project>"
+                ),
+                _ => {}
+            }
+        }
+        match event {
             Event::Start(element) => {
                 let name = element.local_name();
                 if name.as_ref() == b"module"
@@ -229,7 +250,13 @@ pub(crate) fn maven_modules(text: &str) -> Result<Vec<String>> {
                 elements.pop();
             }
             Event::DocType(_) => anyhow::bail!("DOCTYPE is not supported in project inspection"),
-            Event::Eof => break,
+            Event::Eof => {
+                anyhow::ensure!(
+                    saw_project && elements.is_empty(),
+                    "Incomplete Maven project XML"
+                );
+                break;
+            }
             _ => {}
         }
     }
@@ -263,6 +290,9 @@ mod tests {
         assert_eq!(modules, ["common", "app", "a&b"]);
         assert!(maven_modules("<project><modules></project>").is_err());
         assert!(maven_modules("<!DOCTYPE project><project/>").is_err());
+        assert!(maven_modules("<project><modules>").is_err());
+        assert!(maven_modules("").is_err());
+        assert!(maven_modules("<project/><project/>").is_err());
     }
 
     #[test]

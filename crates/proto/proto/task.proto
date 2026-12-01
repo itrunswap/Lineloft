@@ -47,6 +47,9 @@ message SpawnInTerminal {
   repeated string args = 3;
   map<string, string> env = 4;
   optional string cwd = 5;
+  optional string full_label = 6;
+  optional string tab_title = 7;
+  optional string tab_module = 8;
 }
 
 message GetDirectoryEnvironment {

@@ -537,6 +537,11 @@ impl TerminalPanel {
                 cx.notify();
             }
             pane::Event::AddItem { item } => {
+                if settings::ActiveWorkbenchUi::is_fleet(cx)
+                    && let Some(view) = item.downcast::<TerminalView>()
+                {
+                    view.update(cx, |view, cx| view.register_dock_tab(cx));
+                }
                 if let Some(workspace) = self.workspace.upgrade() {
                     workspace.update(cx, |workspace, cx| {
                         item.added_to_pane(workspace, pane.clone(), window, cx)
@@ -746,6 +751,20 @@ impl TerminalPanel {
                     .task()
                     .is_some_and(|task| task.status == terminal::TaskStatus::Running)
             }) {
+                let view = terminal.clone();
+                let model = view.read(cx).terminal().clone();
+                if model
+                    .read(cx)
+                    .task()
+                    .is_some_and(|state| state.spawned_task.tab != task.tab)
+                {
+                    model.update(cx, |model, cx| model.update_task_tab(&task.tab, cx));
+                    view.update(cx, |view, cx| {
+                        if view.dock_number.is_some() {
+                            view.register_dock_tab(cx);
+                        }
+                    });
+                }
                 if task.reveal != RevealStrategy::Never {
                     self.reveal_task_terminal_with_focus(
                         terminal,
@@ -1815,6 +1834,24 @@ impl Focusable for TerminalPanel {
 }
 
 impl Panel for TerminalPanel {
+    fn new_tool_sibling(
+        workspace: &Workspace,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Entity<Self>> {
+        Some(cx.new(|cx| Self::new(workspace, window, cx)))
+    }
+
+    fn restore_tool_state(
+        &mut self,
+        _: workspace::WorkspaceId,
+        instance_id: &str,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+        self.instance_id = Some(instance_id.to_owned());
+    }
+
     fn tool_panes(&self) -> Vec<Entity<Pane>> {
         self.center.panes().into_iter().cloned().collect()
     }
@@ -2174,6 +2211,13 @@ mod tests {
                 panels[1].entity_id()
             );
             assert_eq!(panels[1].read(cx).active_pane.read(cx).items_len(), 1);
+            let survivor = panels[1]
+                .read(cx)
+                .active_pane
+                .read(cx)
+                .active_item()
+                .unwrap();
+            assert_eq!(survivor.dock_tab(cx).unwrap().title.as_ref(), "Terminal 2");
         });
     }
 
@@ -2191,6 +2235,308 @@ mod tests {
         };
         let result = prepare_task_for_spawn(&task, &Shell::System, false);
         assert!(result.command_label.contains(&task.command_label));
+    }
+
+    fn choose_tool_tab_command(
+        cx: &mut VisualTestContext,
+        tab: &'static str,
+        command: &'static str,
+    ) {
+        cx.run_until_parked();
+        let point = cx
+            .debug_bounds(tab)
+            .unwrap_or_else(|| panic!("missing tab {tab}"))
+            .center();
+        cx.simulate_mouse_move(point, None, Modifiers::none());
+        cx.simulate_mouse_down(point, gpui::MouseButton::Right, Modifiers::none());
+        cx.simulate_mouse_up(point, gpui::MouseButton::Right, Modifiers::none());
+        cx.run_until_parked();
+        let command = cx
+            .debug_bounds(command)
+            .unwrap_or_else(|| panic!("missing command {command} for {tab}"))
+            .center();
+        cx.simulate_click(command, Modifiers::none());
+        cx.run_until_parked();
+    }
+
+    #[gpui::test]
+    async fn test_fleet_side_tool_menus_scope_close_to_the_clicked_row(cx: &mut TestAppContext) {
+        use workspace::dock::test::TestPanel;
+
+        init_test(cx);
+        let project = Project::test(FakeFs::new(cx.executor()), [], cx).await;
+        let (multi, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace = multi.read_with(cx, |multi, _| multi.workspace().clone());
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            })
+        });
+        cx.simulate_resize(gpui::size(px(1400.), px(900.)));
+        let (left, right) = workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_random_database_id();
+            workspace.right_dock().update(cx, |dock, cx| {
+                dock.resize_panel_sizes(Some(px(520.)), None, window, cx);
+            });
+            let mut add = |position, priority| {
+                let panel = cx.new(|cx| TestPanel::new(position, priority, cx));
+                workspace
+                    .add_new_tool_panel(panel.clone(), position, window, cx)
+                    .unwrap();
+                panel
+            };
+            (
+                [1, 2].map(|i| add(DockPosition::Left, i)),
+                [1, 2, 3, 4].map(|i| add(DockPosition::Right, i)),
+            )
+        });
+
+        choose_tool_tab_command(cx, "fleet-tool-tab-Right-0", "MENU_ITEM-Pin");
+        choose_tool_tab_command(cx, "fleet-tool-tab-Right-3", "MENU_ITEM-Split Down");
+        choose_tool_tab_command(cx, "fleet-tool-tab-Left-1", "MENU_ITEM-Split Down");
+        for (top, bottom) in [
+            ("fleet-tool-group-Left-0", "fleet-tool-group-Left-1"),
+            ("fleet-tool-group-Right-0", "fleet-tool-group-Right-1"),
+        ] {
+            let top = cx.debug_bounds(top).unwrap();
+            let bottom = cx.debug_bounds(bottom).unwrap();
+            assert!(bottom.top() >= top.bottom() && bottom.left() == top.left());
+        }
+        choose_tool_tab_command(cx, "fleet-tool-tab-Right-1", "MENU_ITEM-Close Others");
+        workspace.read_with(cx, |workspace, cx| {
+            let panels = workspace.panel_instances::<TestPanel>(cx);
+            assert!(
+                panels.contains(&right[0])
+                    && panels.contains(&right[1])
+                    && panels.contains(&right[3])
+            );
+            assert!(!panels.contains(&right[2]));
+        });
+        choose_tool_tab_command(cx, "fleet-tool-tab-Right-1", "MENU_ITEM-Close All");
+        workspace.read_with(cx, |workspace, cx| {
+            let panels = workspace.panel_instances::<TestPanel>(cx);
+            assert_eq!(panels.len(), 4);
+            for expected in [&left[0], &left[1], &right[0], &right[3]] {
+                assert!(panels.contains(expected));
+            }
+        });
+        choose_tool_tab_command(cx, "fleet-tool-tab-Right-0", "MENU_ITEM-Split Down");
+        assert!(cx.debug_bounds("fleet-tool-group-Right-2").is_none());
+    }
+
+    #[gpui::test]
+    async fn test_fleet_tool_tab_menu_closes_and_splits_individual_run_sessions(
+        cx: &mut TestAppContext,
+    ) {
+        use workspace::dock::test::TestPanel;
+
+        cx.executor().allow_parking();
+        init_test(cx);
+        let (window, primary) = init_workspace_with_panel(cx).await;
+        let workspace = window
+            .read_with(cx, |multi, _| multi.workspace().clone())
+            .unwrap();
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            });
+            cx.set_global(terminal::HeadlessTerminal(true));
+        });
+        cx.simulate_resize(gpui::size(px(1400.), px(900.)));
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_random_database_id();
+            let pane = primary.read(cx).active_pane.clone();
+            for _ in 0..2 {
+                let terminal = cx.new(|cx| {
+                    terminal::TerminalBuilder::new_display_only(
+                        terminal::terminal_settings::CursorShape::default(),
+                        terminal::terminal_settings::AlternateScroll::On,
+                        None,
+                        0,
+                        cx.background_executor(),
+                        util::paths::PathStyle::local(),
+                    )
+                    .subscribe(cx)
+                });
+                let view = cx.new(|cx| {
+                    TerminalView::new(
+                        terminal,
+                        workspace.weak_handle(),
+                        None,
+                        workspace.project().downgrade(),
+                        window,
+                        cx,
+                    )
+                });
+                pane.update(cx, |pane, cx| {
+                    pane.add_item(Box::new(view), true, false, None, window, cx)
+                });
+            }
+            pane.update(cx, |pane, cx| pane.pin_tab_at(0, window, cx));
+            workspace.reveal_tool(primary.entity_id(), true, window, cx);
+        });
+        let shell_tabs = primary.read_with(cx, |panel, cx| {
+            panel
+                .active_pane
+                .read(cx)
+                .items()
+                .map(|item| item.downcast::<TerminalView>().unwrap())
+                .collect::<Vec<_>>()
+        });
+        let title = |tab: &Entity<TerminalView>, cx: &VisualTestContext| {
+            tab.read_with(cx, |view, cx| {
+                view.dock_tab_presentation(cx).title.to_string()
+            })
+        };
+        assert_eq!(title(&shell_tabs[0], cx), "Terminal");
+        assert_eq!(title(&shell_tabs[1], cx), "Terminal 2");
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-0-0", "MENU_ITEM-Rename…");
+        shell_tabs[0].update_in(cx, |view, window, cx| {
+            view.rename_editor
+                .as_ref()
+                .unwrap()
+                .update(cx, |editor, cx| editor.set_text("API logs", window, cx));
+        });
+        cx.dispatch_action(menu::Confirm);
+        cx.run_until_parked();
+        assert_eq!(title(&shell_tabs[0], cx), "API logs");
+        assert_eq!(title(&shell_tabs[1], cx), "Terminal 2");
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-0-0", "MENU_ITEM-Rename…");
+        shell_tabs[0].update_in(cx, |view, window, cx| {
+            view.rename_editor
+                .as_ref()
+                .unwrap()
+                .update(cx, |editor, cx| editor.set_text("", window, cx));
+        });
+        cx.dispatch_action(menu::Confirm);
+        cx.run_until_parked();
+        assert_eq!(title(&shell_tabs[0], cx), "Terminal");
+        // A new task tab opens beside the active item. Put the second shell beside the task.
+        let second = cx.debug_bounds("fleet-tool-item-Bottom-0-1").unwrap();
+        cx.simulate_click(second.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        let task = long_running_task();
+        let running = primary
+            .update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx))
+            .await
+            .unwrap()
+            .unwrap();
+        let run_view_id =
+            primary.read_with(cx, |panel, cx| panel.task_terminals(cx)[0].entity_id());
+        running
+            .update(cx, |terminal, cx| {
+                terminal.write_output(b"output before split\n", cx)
+            })
+            .unwrap();
+        let other = workspace.update_in(cx, |workspace, window, cx| {
+            let other = cx.new(|cx| TestPanel::new(DockPosition::Bottom, 10, cx));
+            workspace
+                .add_tool_panel(
+                    other.clone(),
+                    "tab:debug".into(),
+                    DockPosition::Bottom,
+                    true,
+                    window,
+                    cx,
+                )
+                .unwrap();
+            other
+        });
+
+        choose_tool_tab_command(cx, "fleet-tool-tab-Bottom-1", "MENU_ITEM-Close All");
+        assert!(cx.pending_prompt().unwrap().1.contains("Run service"));
+        cx.simulate_prompt_answer("Cancel");
+        cx.run_until_parked();
+        assert_eq!(
+            primary.read_with(cx, |panel, cx| panel.active_pane.read(cx).items_len()),
+            3
+        );
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-0-2", "MENU_ITEM-Close Left");
+        assert_eq!(
+            primary.read_with(cx, |panel, cx| panel.active_pane.read(cx).items_len()),
+            2
+        );
+        assert!(!cx.has_pending_prompt());
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-0-1", "MENU_ITEM-Split Right");
+        let left = cx.debug_bounds("fleet-tool-group-Bottom-0").unwrap();
+        let right = cx.debug_bounds("fleet-tool-group-Bottom-1").unwrap();
+        assert!(right.left() >= left.right() && right.top() == left.top());
+        let sibling = workspace.read_with(cx, |workspace, cx| {
+            let panels = workspace.panel_instances::<TerminalPanel>(cx);
+            assert_eq!(panels.len(), 2);
+            panels.into_iter().find(|panel| panel != &primary).unwrap()
+        });
+        sibling.read_with(cx, |panel, cx| {
+            let item = panel.active_pane.read(cx).active_item().unwrap();
+            assert_eq!(item.item_id(), run_view_id);
+            let view = item.downcast::<TerminalView>().unwrap();
+            assert_eq!(view.read(cx).terminal().downgrade(), running);
+            let terminal = view.read(cx).terminal().read(cx);
+            assert!(terminal.has_running_command());
+            assert!(terminal.get_content().contains("output before split"));
+            assert!(panel.instance_id.is_some());
+        });
+        let mut task = task;
+        task.tab.title = Some("API".into());
+        assert!(
+            primary
+                .update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx))
+                .await
+                .unwrap()
+                .is_none()
+        );
+
+        sibling.read_with(cx, |panel, cx| {
+            let item = panel.active_pane.read(cx).active_item().unwrap();
+            assert_eq!(item.item_id(), run_view_id);
+            assert_eq!(item.dock_tab(cx).unwrap().title.as_ref(), "API");
+            assert!(
+                running
+                    .upgrade()
+                    .unwrap()
+                    .read(cx)
+                    .get_content()
+                    .contains("output before split")
+            );
+        });
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-0-0", "MENU_ITEM-Close Right");
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(!workspace.panel_instances::<TestPanel>(cx).contains(&other));
+            assert_eq!(workspace.panel_instances::<TerminalPanel>(cx).len(), 2);
+            assert!(primary.read(cx).active_pane.read(cx).is_tab_pinned(0));
+        });
+        assert!(!cx.has_pending_prompt());
+        let second_task = SpawnInTerminal {
+            full_label: "Watch frontend".into(),
+            ..long_running_task()
+        };
+        assert!(
+            sibling
+                .update_in(cx, |panel, window, cx| panel.spawn_task(
+                    &second_task,
+                    window,
+                    cx
+                ))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        choose_tool_tab_command(cx, "fleet-tool-item-Bottom-1-0", "MENU_ITEM-Close All");
+        let (_, message) = cx.pending_prompt().unwrap();
+        assert!(message.lines().any(|line| line == "Run service"));
+        assert!(message.lines().any(|line| line == "Watch frontend"));
+        cx.simulate_prompt_answer("Close Tabs");
+        cx.run_until_parked();
+        assert!(!cx.has_pending_prompt());
+        assert_eq!(
+            workspace.read_with(cx, |workspace, cx| workspace
+                .panel_instances::<TerminalPanel>(cx)),
+            vec![primary]
+        );
     }
 
     #[gpui::test]
@@ -2427,7 +2773,14 @@ mod tests {
         init_test(cx);
         let (window, panel) = init_workspace_with_panel(cx).await;
         let cx = &mut VisualTestContext::from_window(window.into(), cx);
-        let task = long_running_task();
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            })
+        });
+        let mut task = long_running_task();
+        task.tab.title = Some("pnpm dev".into());
         let parallel = SpawnInTerminal {
             allow_concurrent_runs: true,
             use_new_terminal: true,
@@ -2446,10 +2799,28 @@ mod tests {
         for spawn in spawns {
             terminals.push(spawn.await.unwrap().unwrap().upgrade().unwrap());
         }
-        assert_eq!(
-            panel.read_with(cx, |panel, cx| panel.task_terminals(cx).len()),
-            4
-        );
+        panel.read_with(cx, |panel, cx| {
+            let mut instances = panel
+                .task_terminals(cx)
+                .into_iter()
+                .map(|view| {
+                    let tab = view.read(cx).dock_tab_presentation(cx);
+                    assert_eq!(tab.title.as_ref(), "pnpm dev");
+                    let other = view
+                        .read(cx)
+                        .terminal()
+                        .read(cx)
+                        .task()
+                        .unwrap()
+                        .spawned_task
+                        .cwd
+                        == other_directory.cwd;
+                    (other, tab.instance)
+                })
+                .collect::<Vec<_>>();
+            instances.sort();
+            assert_eq!(instances, [(false, 1), (false, 2), (false, 3), (true, 1)]);
+        });
         for terminal in terminals {
             let completion = terminal.update(cx, |terminal, cx| {
                 let completion = terminal.wait_for_completed_task(cx);
@@ -2509,6 +2880,10 @@ mod tests {
         });
         let task = SpawnInTerminal {
             reveal: RevealStrategy::Always,
+            tab: task::TaskTab {
+                title: Some("Updated output".into()),
+                ..Default::default()
+            },
             ..task
         };
         let rerun = primary.update_in(cx, |panel, window, cx| panel.spawn_task(&task, window, cx));
@@ -2526,10 +2901,11 @@ mod tests {
         });
         other.read_with(cx, |panel, cx| {
             assert_eq!(panel.active_pane.read(cx).items_len(), 1);
-            assert_eq!(
-                panel.active_pane.read(cx).active_item().unwrap().item_id(),
-                view_id
-            );
+            let item = panel.active_pane.read(cx).active_item().unwrap();
+            assert_eq!(item.item_id(), view_id);
+            let tab = item.dock_tab(cx).unwrap();
+            assert_eq!(tab.title.as_ref(), "Updated output");
+            assert_eq!(tab.instance, 1);
         });
     }
 

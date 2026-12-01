@@ -2782,6 +2782,7 @@
   },
   // Common language server settings.
   "project_environment": {
+    "maven_auto_sync": true,
     "discover_tasks": true,
     "prefer_wrapper": true,
     "java_home": "",

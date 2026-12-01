@@ -100,7 +100,7 @@ use workspace::{
 /// Determines what kinds of highlights should be applied to a lines background.
 #[derive(Clone, Copy, Default)]
 struct LineHighlightSpec {
-    selection: bool,
+    suppress_line_background: bool,
     breakpoint: bool,
     _active_stack_frame: bool,
 }
@@ -930,8 +930,10 @@ impl EditorElement {
             if editor.show_local_selections {
                 let mut layouts = Vec::new();
                 let newest = editor.selections.newest(&editor.display_snapshot(cx));
+                let single_line_highlight =
+                    settings::ActiveWorkbenchUi::is_fleet(cx) && !editor.selections.line_mode();
                 for selection in local_selections.iter().cloned() {
-                    let is_empty = selection.start == selection.end;
+                    let has_selection = selection.start != selection.end;
                     let is_newest = selection == newest;
 
                     let layout = SelectionLayout::new(
@@ -948,13 +950,16 @@ impl EditorElement {
                         newest_selection_head = Some(layout.head);
                     }
 
+                    let suppress_line_background = has_selection
+                        && (!single_line_highlight
+                            || layout.active_rows.start != layout.active_rows.end);
                     for row in cmp::max(layout.active_rows.start.0, start_row.0)
                         ..=cmp::min(layout.active_rows.end.0, end_row.0)
                     {
-                        let contains_non_empty_selection = active_rows
+                        let highlights = active_rows
                             .entry(DisplayRow(row))
                             .or_insert_with(LineHighlightSpec::default);
-                        contains_non_empty_selection.selection |= !is_empty;
+                        highlights.suppress_line_background |= suppress_line_background;
                     }
                     layouts.push(layout);
                 }
@@ -5111,20 +5116,17 @@ impl EditorElement {
                     _ => false,
                 };
                 let mut active_rows = layout.active_rows.iter().peekable();
-                while let Some((start_row, contains_non_empty_selection)) = active_rows.next() {
+                while let Some((start_row, highlights)) = active_rows.next() {
                     let mut end_row = start_row.0;
-                    while active_rows
-                        .peek()
-                        .is_some_and(|(active_row, has_selection)| {
-                            active_row.0 == end_row + 1
-                                && has_selection.selection == contains_non_empty_selection.selection
-                        })
-                    {
+                    while active_rows.peek().is_some_and(|(active_row, next)| {
+                        active_row.0 == end_row + 1
+                            && next.suppress_line_background == highlights.suppress_line_background
+                    }) {
                         active_rows.next().unwrap();
                         end_row += 1;
                     }
 
-                    if show_active_line_background && !contains_non_empty_selection.selection {
+                    if show_active_line_background && !highlights.suppress_line_background {
                         let highlight_h_range =
                             match layout.position_map.snapshot.current_line_highlight {
                                 CurrentLineHighlight::Gutter => Some(Range {

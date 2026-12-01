@@ -147,12 +147,13 @@ impl Project {
 
         let local_path = if is_via_remote { None } else { path.clone() };
         let remote_client = self.remote_client.clone();
-        let shell = match &remote_client {
-            Some(remote_client) => remote_client
+        let shell = match (&spawn_task.shell, &remote_client) {
+            (Shell::System, Some(remote_client)) => remote_client
                 .read(cx)
                 .shell()
                 .unwrap_or_else(get_default_system_shell),
-            None => get_system_shell(),
+            (Shell::System, None) => get_system_shell(),
+            (profile, _) => profile.program(),
         };
         let path_style = self.path_style(cx);
         let shell_kind = ShellKind::new(&shell, path_style.is_windows());
@@ -646,6 +647,56 @@ impl Project {
                 .detach();
 
                 terminal_handle
+            })
+        })
+    }
+
+    pub fn task_shell(&self, task: &SpawnInTerminal, cx: &App) -> Task<Result<Shell>> {
+        if task.shell != Shell::System {
+            return Task::ready(Ok(task.shell.clone()));
+        }
+        let location = task
+            .cwd
+            .as_ref()
+            .and_then(|cwd| self.find_worktree(cwd, cx))
+            .or_else(|| self.find_worktree(Path::new(task.env.get("ZED_WORKTREE_ROOT")?), cx))
+            .or_else(|| {
+                if task.cwd.is_some() {
+                    return None;
+                }
+                let tree = self.visible_worktrees(cx).exactly_one().ok()?;
+                Some((tree, RelPath::empty_arc()))
+            });
+        let location = location.as_ref().map(|(tree, path)| SettingsLocation {
+            worktree_id: tree.read(cx).id(),
+            path,
+        });
+        let Some(remote) = self.remote_client() else {
+            return Task::ready(Ok(TerminalSettings::get(location, cx).shell.clone()));
+        };
+        let remote = remote.read(cx);
+        let login_shell = remote.shell().unwrap_or_else(|| {
+            if self.path_style(cx).is_windows() {
+                "cmd.exe"
+            } else {
+                "/bin/sh"
+            }
+            .into()
+        });
+        let request = remote.proto_client().request(proto::GetTerminalShell {
+            project_id: proto::REMOTE_SERVER_PROJECT_ID,
+            worktree_id: location.map(|location| location.worktree_id.to_proto()),
+        });
+        cx.background_spawn(async move {
+            let response = request
+                .await
+                .context("Could not read the remote terminal profile")?;
+            let shell =
+                task::shell_from_proto(response.shell.context("Missing remote terminal profile")?)?;
+            Ok(if shell == Shell::System {
+                Shell::Program(login_shell)
+            } else {
+                shell
             })
         })
     }

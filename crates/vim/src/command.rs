@@ -2467,6 +2467,7 @@ impl ShellExec {
                 let spawn_in_terminal = SpawnInTerminal {
                     id: TaskId("vim".to_string()),
                     full_label: command.clone(),
+                    tab: Default::default(),
                     label: command.clone(),
                     command: Some(command.clone()),
                     args: Vec::new(),

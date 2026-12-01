@@ -159,11 +159,30 @@ TypeScript 编译器与 Node 解释器是两项独立设置。**TypeScript Compi
 4. **Starting**：服务正在启动、建立协议连接。
 5. **Working**：服务报告了后台工作，例如 Java 导入、依赖解析或索引。显示服务提供的标题、消息和百分比。
 6. **Running**：服务进程可用。是否具备某个跳转、反编译或构建模型能力，仍由具体语言服务决定。
-7. **Warning / Error**：查看该服务的消息和日志，修复环境或网络后重试。
+7. 服务显示 **Warning / Error** 时展开查看原因。修复网络或环境后，如果当前项目有已打开的对应源文件，可点击 **Retry Service Setup**。Maven 工程也可以直接从工程行重试同步。
 
 **Pause All Services** 只暂停当前会话；**Restart All Services** 恢复或重启服务。它们与写入配置的 Smart Mode 默认值分开。
 
 服务下载完成不等于 Java 项目导入完成。没有进度事件也不能证明整个工程已建立完整索引；检查日志和实际的定义跳转、补全、诊断结果。
+
+### 同步 Maven 项目 {#sync-maven-projects}
+
+打开本地项目后，闪电菜单中的 **Smart Mode for This Project** 控制当前项目。要恢复全局设置，选择 **Manage Services… → Use Global Smart Mode Default**。
+
+父工程和它在 POM 中声明的子模块共用一行。工作区有多个独立 Maven 工程时，从 **Maven Projects…** 选择要同步的工程。保存父 POM 或成员模块的 `pom.xml` 后，NovCode 会合并短时间内的改动，并向 Java 语言服务请求更新。也可以点击 Maven 行右侧的刷新图标。首次同步可以直接从菜单启动 Java 服务。项目需要已受信任、已启用 Smart Mode 且 Java 服务未暂停。要只使用手动同步，关闭 **Settings → Toolchains → Maven → Sync Maven Projects on Change**。
+
+| 菜单状态        | 含义                                                        |
+| --------------- | ----------------------------------------------------------- |
+| Detected        | 已找到本地 Maven 构建文件                                   |
+| Changes pending | POM 已变化，等待同步                                        |
+| Synchronizing…  | 正在启动或联系 Java 服务，提交本次请求                      |
+| Sync requested  | Java 服务已接受请求，可在服务进度中查看后续工作             |
+| Model available | Java 服务已确认各模块的模型。POM 有变动的模块需再次收到确认 |
+| Needs attention | 展开查看 POM 或服务报错。修复后点击 **Retry Maven Sync**    |
+
+### Files 中的标记 {#files-status-indicators}
+
+Fleet 布局在文件行右侧显示 Git 状态。修改显示圆点，新增或未跟踪显示加号。把鼠标移到标记上可查看具体状态。文件图标上的错误或警告来自语言诊断。收起目录时，目录图标汇总其中最高级别的问题。点击小标记可查看该位置的问题。要查看整个工作区的问题，请在命令面板中运行 `diagnostics: deploy`。
 
 ## 简洁 Run 弹窗 {#compact-run}
 
@@ -191,16 +210,16 @@ Fleet 界面右上角仍然只有原来的 Run 三角图标。点击打开 **Run
 
 左、右、下方区域的 **Open Tool** 和标签栏 **+** 使用同一工具列表。选择 New 中的工具会新建实例；选择 Active 中的条目则回到已有实例。工具标签在同一行横向排列，空间不足时横向滚动。终端会话也直接出现在这一行，不再占用第二层终端标签栏。
 
-| 工具 | 功能 |
-| --- | --- |
-| Files、Search、Git、History、Symbols、Breakpoints | 可打开多个视图，使用当前项目的数据；关闭某个视图不关闭其他视图。 |
-| Terminal | 新建终端实例；原有终端会话也显示在统一标签栏。固定标签隐藏关闭按钮，右键可取消固定或关闭。 |
-| Debug | 选择当前项目的调试会话，查看线程、栈、变量，继续、暂停、单步或停止。多个视图共享已有会话，不会重复启动程序。 |
-| Debugger Console | 独立的调试输出与表达式求值视图，顶部选择会话。求值能力取决于适配器和当前调试状态。 |
-| Docker | 使用本机 PATH 中的 Docker CLI 与当前 Docker context；查看容器、刷新、启动、停止、查看最近 200 行日志和 Inspect。需要本机 Docker 可用。 |
-| Empty Diff | 左右输入或粘贴文本，两侧高亮对应的删除和新增行；可交换两侧。用于临时比较，关闭后不保存比较内容。 |
-| Preview | 预览当前 Markdown 文件，随内容更新；切换到另一个 Markdown 文件时跟随切换。这一版不是通用网页浏览器。 |
-| Solution | 查看识别出的构建根、项目类型及清单文件，打开清单或进入工具链设置；不等同于 IntelliJ 的完整导入模型。 |
+| 工具                                              | 功能                                                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Files、Search、Git、History、Symbols、Breakpoints | 可打开多个视图，使用当前项目的数据；关闭某个视图不关闭其他视图。                                                                       |
+| Terminal                                          | 新建终端实例；原有终端会话也显示在统一标签栏。固定标签隐藏关闭按钮，右键可取消固定或关闭。                                             |
+| Debug                                             | 选择当前项目的调试会话，查看线程、栈、变量，继续、暂停、单步或停止。多个视图共享已有会话，不会重复启动程序。                           |
+| Debugger Console                                  | 独立的调试输出与表达式求值视图，顶部选择会话。求值能力取决于适配器和当前调试状态。                                                     |
+| Docker                                            | 使用本机 PATH 中的 Docker CLI 与当前 Docker context；查看容器、刷新、启动、停止、查看最近 200 行日志和 Inspect。需要本机 Docker 可用。 |
+| Empty Diff                                        | 左右输入或粘贴文本，两侧高亮对应的删除和新增行；可交换两侧。用于临时比较，关闭后不保存比较内容。                                       |
+| Preview                                           | 预览当前 Markdown 文件，随内容更新；切换到另一个 Markdown 文件时跟随切换。这一版不是通用网页浏览器。                                   |
+| Solution                                          | 查看识别出的构建根、项目类型及清单文件，打开清单或进入工具链设置；不等同于 IntelliJ 的完整导入模型。                                   |
 
 拖动区域之间的间隙调整大小，悬浮显示细分隔线，按下时高亮。拖到足够靠近边缘时自动收起；可通过顶部对应的面板按钮重新打开。普通打开、收起使用短滑动动画，直接拖动时跟随鼠标。
 
@@ -210,12 +229,12 @@ Fleet 界面右上角仍然只有原来的 Run 三角图标。点击打开 **Run
 
 在 Settings 中选择 **Global**，搜索下列名称即可找到设置：
 
-| 范围 | 设置入口/搜索词 | JSON 字段 |
-| --- | --- | --- |
-| 菜单、工具栏、文件树、设置等界面文字 | Appearance → UI Font | `ui_font_family`、`ui_font_size` |
-| 代码编辑区 | Appearance → Buffer Font | `buffer_font_family`、`buffer_font_size` |
-| 交互终端 | Terminal → Font | `terminal.font_family`、`terminal.font_size` |
-| Run 输出与 Debugger Console | Terminal → Run & Debug Console Font | `terminal.run_font_family`、`terminal.run_font_size` |
+| 范围                                 | 设置入口/搜索词                     | JSON 字段                                            |
+| ------------------------------------ | ----------------------------------- | ---------------------------------------------------- |
+| 菜单、工具栏、文件树、设置等界面文字 | Appearance → UI Font                | `ui_font_family`、`ui_font_size`                     |
+| 代码编辑区                           | Appearance → Buffer Font            | `buffer_font_family`、`buffer_font_size`             |
+| 交互终端                             | Terminal → Font                     | `terminal.font_family`、`terminal.font_size`         |
+| Run 输出与 Debugger Console          | Terminal → Run & Debug Console Font | `terminal.run_font_family`、`terminal.run_font_size` |
 
 例如，在全局 settings.json 合并以下字段；不要覆盖已有的其他配置：
 

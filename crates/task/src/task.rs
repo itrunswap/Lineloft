@@ -4,6 +4,7 @@ mod adapter_schema;
 mod debug_format;
 mod serde_helpers;
 pub mod static_source;
+mod tab_title;
 mod task_template;
 pub mod test_report;
 mod vscode_debug_format;
@@ -23,6 +24,7 @@ pub use debug_format::{
     AttachRequest, BuildTaskDefinition, DebugRequest, DebugScenario, DebugTaskFile, LaunchRequest,
     Request, TcpArgumentsTemplate, ZedDebugConfig,
 };
+pub use tab_title::{TaskTab, TaskTabKind};
 pub use task_template::{
     BeforeLaunch, DebugArgsRequest, HideStrategy, JavaLaunch, LaunchStep, RevealStrategy,
     SaveStrategy, TaskHook, TaskTemplate, TaskTemplates, substitute_variables_in_map,
@@ -46,6 +48,8 @@ pub struct SpawnInTerminal {
     pub id: TaskId,
     /// Full unshortened form of `label` field.
     pub full_label: String,
+    /// Dock presentation, independent of history and terminal affinity.
+    pub tab: TaskTab,
     /// Human readable name of the terminal tab.
     pub label: String,
     /// Executable command to spawn.
@@ -89,6 +93,13 @@ impl SpawnInTerminal {
     pub fn to_proto(&self) -> proto::SpawnInTerminal {
         proto::SpawnInTerminal {
             label: self.label.clone(),
+            full_label: Some(self.full_label.clone()),
+            tab_title: self.tab.title.clone(),
+            tab_module: self
+                .tab
+                .module
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
             command: self.command.clone(),
             args: self.args.clone(),
             env: self
@@ -104,12 +115,22 @@ impl SpawnInTerminal {
     }
 
     pub fn from_proto(proto: proto::SpawnInTerminal) -> Self {
+        let cwd = proto.cwd.map(PathBuf::from);
+        let mut tab = TaskTab::suggest(
+            proto.command.as_deref().unwrap_or_default(),
+            &proto.args,
+            cwd.as_deref(),
+        );
+        tab.title = proto.tab_title;
+        tab.module = proto.tab_module.map(PathBuf::from);
         Self {
+            full_label: proto.full_label.unwrap_or_else(|| proto.label.clone()),
+            tab,
             label: proto.label.clone(),
             command: proto.command.clone(),
             args: proto.args.clone(),
             env: proto.env.into_iter().collect(),
-            cwd: proto.cwd.map(PathBuf::from),
+            cwd,
             ..Default::default()
         }
     }
@@ -126,6 +147,7 @@ pub struct ResolvedTask {
     pub id: TaskId,
     /// A template the task got resolved from.
     original_task: TaskTemplate,
+    resolution_context: SharedTaskContext,
     /// Full, unshortened label of the task after all resolutions are made.
     pub resolved_label: String,
     /// Variables that were substituted during the task template resolution.
@@ -136,6 +158,12 @@ pub struct ResolvedTask {
 }
 
 impl ResolvedTask {
+    /// Reapply a saved configuration with the inputs of the original launch, including
+    /// the environment before the old template added or overrode any variables.
+    pub fn resolve_template(&self, template: &TaskTemplate, id_base: &str) -> Option<Self> {
+        template.resolve_in_context(id_base, &self.resolution_context)
+    }
+
     /// A task template before the resolution.
     pub fn original_task(&self) -> &TaskTemplate {
         &self.original_task
@@ -356,7 +384,7 @@ pub struct TaskContext {
 }
 
 /// A shared reference to a [`TaskContext`], used to avoid cloning the context multiple times.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SharedTaskContext(Arc<TaskContext>);
 
 impl std::ops::Deref for SharedTaskContext {

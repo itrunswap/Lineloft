@@ -15,8 +15,11 @@ use language::{BinaryStatus, BufferId, ServerHealth};
 use lsp::{LanguageServerId, LanguageServerName, LanguageServerSelector};
 use path::PathStyle;
 use project::{
-    LspStore, LspStoreEvent, Worktree, lsp_store::log_store::GlobalLogStore,
-    project_settings::ProjectSettings, trusted_worktrees::TrustedWorktrees,
+    LspStore, LspStoreEvent, ProjectPath, Worktree,
+    lsp_store::log_store::GlobalLogStore,
+    lsp_store::maven_sync::{MavenProjectsChanged, MavenSyncStatus},
+    project_settings::ProjectSettings,
+    trusted_worktrees::TrustedWorktrees,
 };
 use settings::{Settings as _, SettingsStore};
 use ui::{
@@ -115,6 +118,7 @@ struct ServerInfo {
 
 #[derive(Default, Clone)]
 struct ServerMetadata {
+    supports_definition: bool,
     server_version: Option<SharedString>,
     binary_display_path: Option<SharedString>,
     process_id: Option<u32>,
@@ -133,6 +137,50 @@ impl ServerInfo {
     }
 }
 
+fn service_name(name: &LanguageServerName) -> &str {
+    match name.0.as_ref() {
+        "jdtls" => "Java",
+        "gopls" => "Go",
+        "vtsls" | "typescript-language-server" => "TypeScript / JavaScript",
+        "vue-language-server" | "vue" => "Vue",
+        "pyright" | "basedpyright" => "Python",
+        other => other,
+    }
+}
+
+fn status_summary(detail: &str) -> String {
+    let mut chars = detail
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or(detail)
+        .trim()
+        .chars();
+    let mut text: String = chars.by_ref().take(64).collect();
+    if chars.next().is_some() {
+        text.push('…');
+    }
+    text
+}
+
+fn bulk_service_action(restart: bool, store: WeakEntity<LspStore>) -> ContextMenuEntry {
+    ContextMenuEntry::new(if restart {
+        "Restart All Services"
+    } else {
+        "Pause All Services"
+    })
+    .handler(move |_, cx| {
+        store
+            .update(cx, |store, cx| {
+                if restart {
+                    store.restart_all_language_servers(cx);
+                } else {
+                    store.stop_all_language_servers(cx);
+                }
+            })
+            .ok();
+    })
+}
+
 impl LanguageServerHealthStatus {
     fn health(&self) -> Option<ServerHealth> {
         self.health.as_ref().map(|(_, health)| *health)
@@ -146,6 +194,119 @@ impl LanguageServerHealthStatus {
 }
 
 impl LanguageServerState {
+    fn maven_menu(
+        &self,
+        menu: ContextMenu,
+        tree: &Entity<Worktree>,
+        available: bool,
+        cx: &mut Context<Self>,
+    ) -> ContextMenu {
+        let id = tree.read(cx).id();
+        let Some(store) = self.lsp_store.upgrade() else {
+            return menu;
+        };
+        store.update(cx, |store, cx| store.discover_maven_projects(tree, cx));
+        let builds: Vec<_> = store
+            .read(cx)
+            .maven_projects(id)
+            .map(|(root, status)| {
+                let name = if root.is_empty() {
+                    tree.read(cx).root_name_str()
+                } else {
+                    root.as_unix_str()
+                };
+                (
+                    ProjectPath {
+                        worktree_id: id,
+                        path: root.clone(),
+                    },
+                    name.to_owned(),
+                    status.clone(),
+                )
+            })
+            .collect();
+        let several_builds = builds.len() > 1;
+        let entries = move |mut menu: ContextMenu, cx: &App| {
+            let paused = store.read(cx).java_service_paused();
+            for (root, name, status) in &builds {
+                let error = match status {
+                    MavenSyncStatus::Failed(error) => Some(error.clone()),
+                    _ => store.read(cx).maven_model_problem(root),
+                };
+                let detail = if error.is_some() {
+                    "Needs attention"
+                } else if paused && available {
+                    "Java service paused"
+                } else {
+                    match status {
+                        MavenSyncStatus::Detected => "Detected",
+                        MavenSyncStatus::NeedsSync => "Changes pending",
+                        MavenSyncStatus::Syncing => "Synchronizing…",
+                        MavenSyncStatus::Requested => "Sync requested",
+                        MavenSyncStatus::ModelReported => "Model available",
+                        MavenSyncStatus::Failed(_) => "Needs attention",
+                    }
+                };
+                let label = format!("Maven · {name} · {detail}");
+                let can_sync = available && !paused && *status != MavenSyncStatus::Syncing;
+                let sync_store = store.downgrade();
+                let root = root.clone();
+                let sync = move |_: &mut Window, cx: &mut App| {
+                    sync_store
+                        .update(cx, |store, cx| store.sync_maven_project(root.clone(), cx))
+                        .log_err();
+                };
+                if let Some(error) = error {
+                    menu = menu.submenu_with_colored_icon(
+                        label,
+                        IconName::Warning,
+                        Color::Warning,
+                        move |menu, _, _| {
+                            menu.label(error.clone())
+                                .item(
+                                    ContextMenuEntry::new("Retry Maven Sync")
+                                        .icon(IconName::RotateCw)
+                                        .disabled(!can_sync)
+                                        .handler(sync.clone()),
+                                )
+                                .entry("Maven Settings…", None, move |window, cx| {
+                                    window.dispatch_action(
+                                        zed_actions::OpenSettingsAt {
+                                            path: "project_environment.maven_settings".to_owned(),
+                                            target: Some(
+                                                zed_actions::OpenSettingsAtTarget::Project {
+                                                    worktree_id: id.to_usize(),
+                                                },
+                                            ),
+                                        }
+                                        .boxed_clone(),
+                                        cx,
+                                    )
+                                })
+                        },
+                    );
+                } else if can_sync {
+                    menu = menu.entry_with_end_slot(
+                        label,
+                        None,
+                        sync.clone(),
+                        IconName::RotateCw,
+                        "Sync Maven Project".into(),
+                        sync,
+                    );
+                } else {
+                    menu = menu.label(label);
+                }
+            }
+            menu
+        };
+        if several_builds {
+            menu.submenu("Maven Projects…", move |menu, _, cx| entries(menu, cx))
+        } else {
+            entries(menu, cx)
+        }
+    }
+
     fn fill_menu(&self, mut menu: ContextMenu, cx: &mut Context<Self>) -> ContextMenu {
         let lsp_logs = cx
             .try_global::<GlobalLogStore>()
@@ -193,15 +354,22 @@ impl LanguageServerState {
             );
         }
 
-        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+        let fleet = settings::ActiveWorkbenchUi::is_fleet(cx);
+        let mut settings_target = None;
+        let mut override_root = None;
+        if fleet {
             let root_id = self.workspace.upgrade().and_then(|workspace| {
-                workspace
-                    .read(cx)
-                    .project()
-                    .read(cx)
-                    .visible_worktrees(cx)
-                    .next()
-                    .map(|tree| tree.read(cx).id())
+                let project = workspace.read(cx).project().read(cx);
+                project
+                    .active_entry()
+                    .and_then(|id| project.path_for_entry(id, cx))
+                    .map(|path| path.worktree_id)
+                    .or_else(|| {
+                        project
+                            .visible_worktrees(cx)
+                            .next()
+                            .map(|tree| tree.read(cx).id())
+                    })
             });
             let settings = ProjectSettings::get(
                 root_id.map(|worktree_id| settings::SettingsLocation {
@@ -214,13 +382,76 @@ impl LanguageServerState {
                 .project_environment
                 .smart_mode
                 .unwrap_or(settings.global_lsp_settings.auto_start);
-            let services = self
+            let registered: HashSet<_> = self
                 .items
                 .iter()
-                .filter(|item| item.server_info().is_some())
-                .count();
-            menu = menu.header("Smart Mode");
-            if services == 0 {
+                .filter_map(|item| item.server_info().map(|info| info.name))
+                .collect();
+            if let Some((project, tree)) = self.workspace.upgrade().and_then(|workspace| {
+                let project = workspace.read(cx).project().clone();
+                let tree = project.read(cx).worktree_for_id(root_id?, cx)?;
+                tree.read(cx)
+                    .root_entry()?
+                    .is_dir()
+                    .then_some((project, tree))
+            }) {
+                let id = tree.read(cx).id();
+                let read_only = project.read(cx).is_read_only(cx);
+                let restricted = TrustedWorktrees::try_get_global(cx).is_some_and(|trusted| {
+                    trusted
+                        .read(cx)
+                        .restricted_worktrees(&project.read(cx).worktree_store(), cx)
+                        .iter()
+                        .any(|(root, _)| *root == id)
+                });
+                let local_override =
+                    cx.global::<SettingsStore>()
+                        .local_settings(id)
+                        .any(|(path, settings)| {
+                            path.is_empty()
+                                && settings
+                                    .project_environment
+                                    .as_ref()
+                                    .and_then(|env| env.smart_mode)
+                                    .is_some()
+                        });
+                override_root = (!read_only && local_override).then_some(id);
+                menu = menu.toggleable_entry_disabled_when(
+                    "Smart Mode for This Project",
+                    enabled,
+                    read_only || restricted && !enabled,
+                    IconPosition::End,
+                    None,
+                    move |window, cx| {
+                        window.dispatch_action(
+                            zed_actions::SetProjectSmartMode {
+                                worktree_id: id.to_usize(),
+                                enabled: Some(!enabled),
+                            }
+                            .boxed_clone(),
+                            cx,
+                        )
+                    },
+                );
+                menu = self.maven_menu(menu, &tree, enabled && !restricted, cx);
+            } else {
+                menu = menu.header("Smart Mode");
+            }
+            // Binary downloads and failures may arrive before a server has an ID.
+            let mut pending: Vec<_> = self
+                .language_servers
+                .binary_statuses
+                .iter()
+                .filter(|(name, status)| {
+                    !registered.contains(*name)
+                        && !matches!(
+                            status.status,
+                            BinaryStatus::None | BinaryStatus::Stopped | BinaryStatus::Stopping
+                        )
+                })
+                .collect();
+            pending.sort_by(|a, b| a.0.0.cmp(&b.0.0));
+            if registered.is_empty() && pending.is_empty() {
                 menu = menu.label(if is_restricted {
                     "Waiting for project trust"
                 } else if enabled {
@@ -228,36 +459,88 @@ impl LanguageServerState {
                 } else {
                     "Smart Mode is off for this project"
                 });
-            } else {
-                menu = menu.label(format!(
-                    "{services} language services · status and actions below"
-                ));
             }
-            let target = root_id.map(|worktree_id| zed_actions::OpenSettingsAtTarget::Project {
-                worktree_id: worktree_id.to_usize(),
-            });
-            menu = menu
-                .entry(
-                    "Project Toolchains & Smart Mode…",
-                    None,
-                    move |window, cx| {
-                        window.dispatch_action(
-                            zed_actions::OpenSettingsPage {
-                                page: "Toolchains".into(),
-                                target: target.clone(),
-                            }
-                            .boxed_clone(),
-                            cx,
+            for (name, binary) in pending {
+                let detail = match &binary.status {
+                    BinaryStatus::CheckingForUpdate => "Checking for Update…",
+                    BinaryStatus::Downloading => "Downloading…",
+                    BinaryStatus::Starting => "Starting…",
+                    BinaryStatus::Failed { error } => {
+                        let server = name.clone();
+                        let failure = status_summary(error);
+                        let workspace = self.workspace.clone();
+                        menu = menu.submenu_with_colored_icon(
+                            format!("{} · Setup failed", service_name(name)),
+                            IconName::Circle,
+                            Color::Error,
+                            move |menu, _, cx| {
+                                let menu = menu.label(failure.clone());
+                                let Some(workspace) = workspace.upgrade() else {
+                                    return menu;
+                                };
+                                let project = workspace.read(cx).project().read(cx);
+                                let buffers: Vec<_> = project
+                                    .buffer_store()
+                                    .read(cx)
+                                    .buffers()
+                                    .filter(|buffer| {
+                                        let buffer = buffer.read(cx);
+                                        root_id.is_none_or(|id| {
+                                            buffer
+                                                .file()
+                                                .is_some_and(|file| file.worktree_id(cx) == id)
+                                        }) && buffer.language().is_some_and(|lang| {
+                                            project
+                                                .languages()
+                                                .lsp_adapters(&lang.name())
+                                                .iter()
+                                                .any(|adapter| adapter.name == server)
+                                        })
+                                    })
+                                    .collect();
+                                if buffers.is_empty() {
+                                    if server.0.as_ref() == "jdtls"
+                                        && root_id.is_some_and(|id| {
+                                            project
+                                                .lsp_store()
+                                                .read(cx)
+                                                .maven_projects(id)
+                                                .next()
+                                                .is_some()
+                                        })
+                                    {
+                                        return menu
+                                            .label("Use the Maven project’s sync button to retry");
+                                    }
+                                    return menu.label("Open a supported file to retry");
+                                }
+                                let store = project.lsp_store();
+                                let server = server.clone();
+                                menu.when(!is_restricted && enabled, |menu| {
+                                    menu.entry("Retry Service Setup", None, move |_, cx| {
+                                        store.update(cx, |store, cx| {
+                                            store.restart_language_servers_for_buffers(
+                                                buffers.clone(),
+                                                HashSet::from_iter([LanguageServerSelector::Name(
+                                                    server.clone(),
+                                                )]),
+                                                cx,
+                                            )
+                                        });
+                                    })
+                                })
+                            },
                         );
-                    },
-                )
-                .entry("Service Resources & Memory…", None, |window, cx| {
-                    window.dispatch_action(
-                        crate::resource_view::ShowServiceResources.boxed_clone(),
-                        cx,
-                    );
-                })
-                .separator();
+                        continue;
+                    }
+                    _ => continue,
+                };
+                menu = menu.label(format!("{} · {detail}", service_name(name)));
+            }
+            settings_target =
+                root_id.map(|worktree_id| zed_actions::OpenSettingsAtTarget::Project {
+                    worktree_id: worktree_id.to_usize(),
+                });
         } else {
             menu = menu.entry("Service Resources…", None, |window, cx| {
                 window
@@ -280,6 +563,15 @@ impl LanguageServerState {
                         (
                             server_id,
                             ServerMetadata {
+                                supports_definition: fleet
+                                    && lsp_store.language_server_for_id(server_id).is_some_and(
+                                        |server| {
+                                            matches!(
+                                                server.capabilities().definition_provider,
+                                                Some(lsp::OneOf::Left(true) | lsp::OneOf::Right(_))
+                                            )
+                                        },
+                                    ),
                                 server_version: status.server_readable_version.clone(),
                                 binary_display_path: status
                                     .binary
@@ -309,38 +601,20 @@ impl LanguageServerState {
             .unwrap_or_default();
 
         let mut first_button_encountered = false;
+        let mut bulk_actions = Vec::new();
         for item in &self.items {
             if let LspMenuItem::ToggleServersButton { restart } = item {
-                let label = if *restart {
-                    "Restart All Services"
-                } else {
-                    "Pause All Services"
-                };
-
-                let restart = *restart;
-
-                let button = ContextMenuEntry::new(label).handler({
-                    let state = cx.entity();
-                    move |_, cx| {
-                        let lsp_store = state.read(cx).lsp_store.clone();
-                        lsp_store
-                            .update(cx, |lsp_store, cx| {
-                                if restart {
-                                    lsp_store.restart_all_language_servers(cx);
-                                } else {
-                                    lsp_store.stop_all_language_servers(cx);
-                                }
-                            })
-                            .ok();
-                    }
-                });
+                if fleet {
+                    bulk_actions.push(*restart);
+                    continue;
+                }
 
                 if !first_button_encountered {
                     menu = menu.separator();
                     first_button_encountered = true;
                 }
 
-                menu = menu.item(button);
+                menu = menu.item(bulk_service_action(*restart, self.lsp_store.clone()));
                 continue;
             } else if let LspMenuItem::Header { header, separator } = item {
                 menu = menu
@@ -377,9 +651,8 @@ impl LanguageServerState {
                     }
                     BinaryStatus::Downloading => Some((Color::Modified, "Downloading…")),
                     BinaryStatus::Starting => Some((Color::Modified, "Starting…")),
-                    BinaryStatus::Stopping | BinaryStatus::Stopped => {
-                        Some((Color::Disabled, "Stopped"))
-                    }
+                    BinaryStatus::Stopping => Some((Color::Disabled, "Stopping…")),
+                    BinaryStatus::Stopped => Some((Color::Disabled, "Stopped")),
                     BinaryStatus::Failed { .. } => Some((Color::Error, "Error")),
                 })
                 .or_else(|| match server_info.health {
@@ -411,10 +684,11 @@ impl LanguageServerState {
                 .cloned();
 
             let ServerMetadata {
+                supports_definition,
                 server_version,
                 binary_display_path,
                 process_id,
-                progress: _,
+                progress,
             } = server_metadata
                 .get(&server_info.id)
                 .cloned()
@@ -426,7 +700,19 @@ impl LanguageServerState {
             let submenu_server_info = server_info.clone();
 
             menu = menu.submenu_with_colored_icon(
-                server_info.name.0.clone(),
+                if fleet {
+                    let name = service_name(&server_info.name);
+                    let detail = match status_label {
+                        "Running" if supports_definition => "Go to Definition available",
+                        "Working…" => progress.as_deref().unwrap_or(status_label),
+                        "Warning" | "Error" => message.as_deref().unwrap_or(status_label),
+                        _ => status_label,
+                    };
+                    let detail = status_summary(detail);
+                    format!("{name} · {detail}").into()
+                } else {
+                    server_info.name.0.clone()
+                },
                 IconName::Circle,
                 status_color,
                 {
@@ -439,7 +725,8 @@ impl LanguageServerState {
                     let can_stop = submenu_server_info.can_stop();
 
                     move |menu, _window, cx| {
-                        let mut submenu = menu;
+                        let mut submenu =
+                            menu.when(fleet, |menu| menu.header(submenu_server_name.0.clone()));
 
                         if !is_remote {
                             let name = submenu_server_name.clone();
@@ -771,6 +1058,55 @@ impl LanguageServerState {
                 },
             );
         }
+        if fleet {
+            let store = self.lsp_store.clone();
+            menu = menu
+                .separator()
+                .submenu("Manage Services…", move |menu, _, _| {
+                    let settings_target = settings_target.clone();
+                    let mut menu = menu
+                        .entry(
+                            "Project Toolchains & Smart Mode…",
+                            None,
+                            move |window, cx| {
+                                window.dispatch_action(
+                                    zed_actions::OpenSettingsPage {
+                                        page: "Toolchains".into(),
+                                        target: settings_target.clone(),
+                                    }
+                                    .boxed_clone(),
+                                    cx,
+                                );
+                            },
+                        )
+                        .entry("Service Resources & Memory…", None, |window, cx| {
+                            window.dispatch_action(
+                                crate::resource_view::ShowServiceResources.boxed_clone(),
+                                cx,
+                            );
+                        });
+                    if let Some(id) = override_root {
+                        menu =
+                            menu.entry("Use Global Smart Mode Default", None, move |window, cx| {
+                                window.dispatch_action(
+                                    zed_actions::SetProjectSmartMode {
+                                        worktree_id: id.to_usize(),
+                                        enabled: None,
+                                    }
+                                    .boxed_clone(),
+                                    cx,
+                                );
+                            });
+                    }
+                    if !bulk_actions.is_empty() {
+                        menu = menu.separator();
+                    }
+                    for &restart in &bulk_actions {
+                        menu = menu.item(bulk_service_action(restart, store.clone()));
+                    }
+                    menu
+                });
+        }
         menu
     }
 }
@@ -977,9 +1313,7 @@ impl LspButton {
                 if settings::ActiveWorkbenchUi::is_fleet(cx)
                     || ProjectSettings::get_global(cx).global_lsp_settings.button
                 {
-                    if lsp_button.lsp_menu.is_none() {
-                        lsp_button.refresh_lsp_menu(true, window, cx);
-                    }
+                    lsp_button.refresh_lsp_menu(true, window, cx);
                 } else if lsp_button.lsp_menu.take().is_some() {
                     cx.notify();
                 }
@@ -1002,6 +1336,16 @@ impl LspButton {
                 lsp_button.on_lsp_store_event(e, window, cx)
             });
 
+        let maven_subscription = cx.subscribe_in(
+            &lsp_store,
+            window,
+            |button, _, _: &MavenProjectsChanged, window, cx| {
+                if settings::ActiveWorkbenchUi::is_fleet(cx) {
+                    button.refresh_lsp_menu(true, window, cx);
+                }
+            },
+        );
+
         let server_state = cx.new(|_| LanguageServerState {
             workspace: workspace.weak_handle(),
             items: Vec::new(),
@@ -1015,7 +1359,11 @@ impl LspButton {
             popover_menu_handle,
             lsp_menu: None,
             lsp_menu_refresh: Task::ready(()),
-            _subscriptions: vec![settings_subscription, lsp_store_subscription],
+            _subscriptions: vec![
+                settings_subscription,
+                lsp_store_subscription,
+                maven_subscription,
+            ],
         };
         let is_restricted = TrustedWorktrees::has_restricted_worktrees(
             &workspace.project().read(cx).worktree_store(),
@@ -1139,10 +1487,31 @@ impl LspButton {
                 });
                 updated = true;
             }
+            LspStoreEvent::LanguageServerUpdate { message, .. }
+                if settings::ActiveWorkbenchUi::is_fleet(cx) =>
+            {
+                use proto::update_language_server::Variant;
+                let progress_changed =
+                    matches!(message, Variant::WorkStart(_) | Variant::WorkEnd(_))
+                        || (matches!(message, Variant::WorkProgress(_))
+                            && self.popover_menu_handle.is_deployed());
+                if progress_changed && let Some(menu) = &self.lsp_menu {
+                    // Keep the keyboard selection and any open submenu while a server reports work.
+                    menu.update(cx, |menu, cx| menu.rebuild(window, cx));
+                }
+            }
             LspStoreEvent::LanguageServerRemoved(server_id) => {
                 self.server_state.update(cx, |state, _| {
                     state.language_servers.remove_server(*server_id);
                 });
+                updated = true;
+            }
+            LspStoreEvent::DiagnosticsUpdated { paths, .. }
+                if settings::ActiveWorkbenchUi::is_fleet(cx)
+                    && paths
+                        .iter()
+                        .any(|path| path.path.file_name() == Some("pom.xml")) =>
+            {
                 updated = true;
             }
             _ => {}
@@ -1342,8 +1711,10 @@ impl LspButton {
                 lsp_button
                     .update_in(cx, |lsp_button, window, cx| {
                         lsp_button.regenerate_items(cx);
-                        let menu = ContextMenu::build(window, cx, |menu, _, cx| {
-                            state.update(cx, |state, cx| state.fill_menu(menu, cx))
+                        let menu = ContextMenu::build_persistent(window, cx, move |menu, _, cx| {
+                            state.update(cx, |state, cx| {
+                                state.fill_menu(menu.keep_open_on_confirm(false), cx)
+                            })
                         });
                         lsp_button.lsp_menu = Some(menu.clone());
                         lsp_button.popover_menu_handle.refresh_menu(

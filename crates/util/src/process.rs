@@ -229,6 +229,10 @@ pub mod windows_job {
         }
 
         pub(crate) fn has_running_processes(&self) -> Result<bool> {
+            Ok(self.active_process_count()? > 0)
+        }
+
+        pub fn active_process_count(&self) -> Result<u32> {
             let mut accounting = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
             // SAFETY: self owns a valid job handle, and accounting is writable
             // for the exact buffer size passed to this synchronous query.
@@ -242,7 +246,7 @@ pub mod windows_job {
                 )
                 .context("failed to query active job processes")?;
             }
-            Ok(accounting.ActiveProcesses > 0)
+            Ok(accounting.ActiveProcesses)
         }
     }
 

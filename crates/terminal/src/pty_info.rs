@@ -271,6 +271,19 @@ impl PtyProcessInfo {
     pub(crate) fn pid(&self) -> Option<Pid> {
         self.pid_getter.pid()
     }
+
+    pub(crate) fn has_shell_child(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(count) = self
+            .job
+            .as_ref()
+            .and_then(|job| job.active_process_count().ok())
+        {
+            return count > 1;
+        }
+        self.pid()
+            .is_some_and(|pid| pid != self.pid_getter.fallback_pid())
+    }
 }
 
 #[cfg(all(test, unix))]

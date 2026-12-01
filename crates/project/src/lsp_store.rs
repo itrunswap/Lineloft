@@ -21,6 +21,7 @@ mod inlay_hints;
 pub mod json_language_server_ext;
 pub mod log_store;
 pub mod lsp_ext_command;
+pub mod maven_sync;
 pub mod rust_analyzer_ext;
 mod semantic_tokens;
 pub mod vue_language_server_ext;
@@ -280,6 +281,17 @@ struct LanguageServerSeedSettings {
     project_environment: settings::ProjectEnvironmentSettings,
 }
 
+impl LanguageServerSeedSettings {
+    fn environment_for(path: &ProjectPath, cx: &App) -> settings::ProjectEnvironmentSettings {
+        let mut environment = ProjectSettings::get(Some(path.into()), cx)
+            .project_environment
+            .clone();
+        // Changing the POM watcher policy does not change the Java process or its runtime.
+        environment.maven_auto_sync = None;
+        environment
+    }
+}
+
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct LanguageServerSeed {
     worktree_id: WorktreeId,
@@ -398,6 +410,7 @@ pub struct LocalLspStore {
     services_suspended: bool,
     language_server_start_overrides: HashMap<LanguageServerName, bool>,
     language_server_restart_tasks: Vec<Task<()>>,
+    maven_worktrees: HashMap<WorktreeId, maven_sync::MavenWorktree>,
     language_server_failures: HashMap<LanguageServerSeed, (u32, Instant)>,
     language_server_recovery_attempts: HashMap<LanguageServerSeed, (u32, Instant)>,
     stopping_language_servers:
@@ -481,15 +494,10 @@ impl LocalLspStore {
             settings: LanguageServerSeedSettings {
                 binary: disposition.settings.binary.clone(),
                 initialization_options: disposition.settings.initialization_options.clone(),
-                project_environment: ProjectSettings::get(
-                    Some(SettingsLocation {
-                        worktree_id: disposition.path.worktree_id,
-                        path: &disposition.path.path,
-                    }),
+                project_environment: LanguageServerSeedSettings::environment_for(
+                    &disposition.path,
                     cx,
-                )
-                .project_environment
-                .clone(),
+                ),
             },
             toolchain: disposition.toolchain.clone(),
         };
@@ -1120,6 +1128,18 @@ impl LocalLspStore {
     ) {
         let name = language_server.name();
         let server_id = language_server.server_id();
+        if adapter.name().0.as_ref() == "jdtls" {
+            let store = lsp_store.clone();
+            language_server
+                .on_notification::<maven_sync::JavaProjectEvent, _>(move |event, cx| {
+                    if let Some(store) = store.upgrade() {
+                        store.update(cx, |store, cx| {
+                            store.java_project_event(server_id, event, cx)
+                        });
+                    }
+                })
+                .detach();
+        }
         language_server
             .on_notification::<lsp::notification::PublishDiagnostics, _>({
                 let adapter = adapter.clone();
@@ -5217,6 +5237,7 @@ impl LspStore {
                 stopping_language_servers: HashMap::default(),
                 language_server_idle_since: HashMap::default(),
                 pinned_language_servers: HashSet::default(),
+                maven_worktrees: HashMap::default(),
                 service_resources: HashMap::default(),
                 _service_maintenance: cx.spawn(async move |store, cx| {
                     let sampler = Arc::new(Mutex::new(
@@ -5409,6 +5430,7 @@ impl LspStore {
                 if !worktree.read(cx).is_local() {
                     return;
                 }
+                self.discover_maven_projects(worktree, cx);
                 cx.subscribe(worktree, |this, worktree, event, cx| match event {
                     worktree::Event::UpdatedEntries(changes) => {
                         this.update_local_worktree_language_servers(&worktree, changes, cx);
@@ -6812,15 +6834,8 @@ impl LspStore {
                                         .settings
                                         .initialization_options
                                         .clone(),
-                                    project_environment: ProjectSettings::get(
-                                        Some(SettingsLocation {
-                                            worktree_id: path.worktree_id,
-                                            path: &path.path,
-                                        }),
-                                        cx,
-                                    )
-                                    .project_environment
-                                    .clone(),
+                                    project_environment:
+                                        LanguageServerSeedSettings::environment_for(path, cx),
                                 },
                                 toolchain: local.toolchain_store.read(cx).active_toolchain(
                                     path.worktree_id,
@@ -10290,6 +10305,7 @@ impl LspStore {
     fn remove_worktree(&mut self, id_to_remove: WorktreeId, cx: &mut Context<Self>) {
         self.diagnostic_summaries.remove(&id_to_remove);
         if let Some(local) = self.as_local_mut() {
+            local.maven_worktrees.remove(&id_to_remove);
             let to_remove = local.remove_worktree(id_to_remove, cx);
             for server in to_remove {
                 self.language_server_statuses.remove(&server);
@@ -14742,6 +14758,7 @@ impl LspStore {
         if changes.is_empty() {
             return;
         }
+        self.maven_manifests_changed(worktree_handle, changes, cx);
 
         let Some(local) = self.as_local_mut() else {
             return;
@@ -15072,6 +15089,7 @@ impl LspStore {
     }
 
     fn cleanup_lsp_data(&mut self, for_server: LanguageServerId) {
+        self.clear_maven_server(for_server);
         self.lsp_server_capabilities.remove(&for_server);
         self.lsp_server_initial_capabilities.remove(&for_server);
         self.lsp_server_text_document_registrations

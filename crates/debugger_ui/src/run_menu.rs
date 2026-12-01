@@ -35,16 +35,42 @@ enum Group {
     Running,
     Recent,
     Saved,
+    CurrentFile,
     Discovered,
+    Maintenance,
 }
 
 impl Group {
+    fn for_task(self, source: &TaskSourceKind, template: &task::TaskTemplate) -> Self {
+        if matches!(source, TaskSourceKind::Language { name } if name.eq_ignore_ascii_case("Java"))
+            && template.tags.iter().any(|tag| tag == "java-clear-cache")
+        {
+            return Self::Maintenance;
+        }
+        if self == Self::Discovered
+            && matches!(source, TaskSourceKind::Lsp { language_name, .. } if language_name.eq_ignore_ascii_case("Java"))
+        {
+            // The language server was queried at the active editor position.
+            return Self::CurrentFile;
+        }
+        if self != Self::Saved || is_saved(source) {
+            return self;
+        }
+        if project::java_launch::is_file_runnable(source, template) {
+            Self::CurrentFile
+        } else {
+            Self::Discovered
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::Running => "Running",
             Self::Recent => "Recent",
             Self::Saved => "Saved",
+            Self::CurrentFile => "Current File",
             Self::Discovered => "Discovered",
+            Self::Maintenance => "Maintenance",
         }
     }
 }
@@ -205,11 +231,7 @@ impl RunMenu {
                                 {
                                     continue;
                                 }
-                                let group = if group == Group::Saved && !is_saved(&kind) {
-                                    Group::Discovered
-                                } else {
-                                    group
-                                };
+                                let group = group.for_task(&kind, task.original_task());
                                 entries.push(Entry {
                                     label: task.display_label().into(),
                                     group,
@@ -291,7 +313,7 @@ impl RunMenu {
 
 pub(super) fn is_saved(kind: &TaskSourceKind) -> bool {
     match kind {
-        TaskSourceKind::AbsPath { .. } => true,
+        TaskSourceKind::AbsPath { id_base, .. } => id_base.as_ref() != "code-lens",
         TaskSourceKind::Worktree { id_base, .. } => !id_base.starts_with("manifest:"),
         _ => false,
     }
@@ -397,6 +419,7 @@ impl RunDelegate {
     }
 
     fn filter_running(&mut self, cx: &App) {
+        let query = self.query.trim().to_lowercase();
         self.matches = self
             .entries
             .iter()
@@ -414,17 +437,42 @@ impl RunDelegate {
                     }
                     _ => true,
                 };
-                live && entry
-                    .label
-                    .to_lowercase()
-                    .contains(&self.query.to_lowercase())
+                live && (entry.group != Group::Maintenance || !query.is_empty())
+                    && (entry.label.to_lowercase().contains(&query)
+                        || (entry.group == Group::Maintenance && "maintenance".contains(&query)))
             })
             .map(|(index, _)| index)
             .collect();
         self.selected = self.selected.min(self.matches.len().saturating_sub(1));
     }
 
+    fn current_target(
+        &self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Picker<Self>>,
+    ) -> Option<Target> {
+        let Target::Task(source, task) = target else {
+            return Some(target);
+        };
+        if !is_saved(&source) && !matches!(&source, TaskSourceKind::Worktree { .. }) {
+            return Some(Target::Task(source, task));
+        }
+        let workspace = self.workspace.upgrade()?;
+        let project = workspace.read(cx).project().read(cx);
+        let inventory = project.task_store().read(cx).task_inventory()?;
+        if let Some((source, task)) = inventory.read(cx).current_configuration(source, task) {
+            return Some(Target::Task(source, task));
+        }
+        Task::<anyhow::Result<()>>::ready(Err(anyhow::anyhow!("The configuration changed or was removed. Reopen Run to select an available configuration.")))
+            .detach_and_prompt_err("Configuration unavailable", window, cx, |_, _, _| None);
+        None
+    }
+
     fn activate(&mut self, target: Target, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        let Some(target) = self.current_target(target, window, cx) else {
+            return;
+        };
         if let Target::Debug(_, scenario, _) = &target
             && cx
                 .global::<dap::DapRegistry>()
@@ -523,8 +571,24 @@ impl RunDelegate {
     }
 
     fn edit(&self, target: Option<Target>, window: &mut Window, cx: &mut Context<Picker<Self>>) {
+        let target = if let Some(target) = target {
+            let Some(current) = self.current_target(target, window, cx) else {
+                return;
+            };
+            Some(current)
+        } else {
+            None
+        };
         let context = match &target {
             Some(Target::Debug(_, _, context)) => (*context.task_context).clone(),
+            Some(Target::Task(TaskSourceKind::Worktree { id, .. }, _))
+                if self.contexts.worktree() != Some(*id) =>
+            {
+                self.contexts
+                    .task_context_for_worktree_id(*id)
+                    .cloned()
+                    .unwrap_or_default()
+            }
             _ => self.contexts.active_context().cloned().unwrap_or_default(),
         };
         let (configuration, source) = match target {
@@ -562,14 +626,16 @@ impl RunDelegate {
                 else {
                     return;
                 };
-                let configuration = self.entries.iter().find_map(|entry| match &entry.target {
-                    Target::Task(kind, candidate)
-                        if candidate.id == task.id
-                            || candidate.resolved.full_label == task.full_label =>
-                    {
-                        Some((kind.clone(), candidate.clone()))
-                    }
-                    _ => None,
+                let configuration = self.workspace.upgrade().and_then(|workspace| {
+                    workspace
+                        .read(cx)
+                        .project()
+                        .read(cx)
+                        .task_store()
+                        .read(cx)
+                        .task_inventory()?
+                        .read(cx)
+                        .last_scheduled_task(Some(&task.id))
                 });
                 self.stop(&Target::Terminal(view), cx);
                 let workspace = self.workspace.clone();

@@ -28,6 +28,8 @@ Terminals can open in two locations:
 
 Create additional terminals with `Cmd+N` (macOS) or `Ctrl+N` (Linux/Windows) while focused in the terminal panel. Each terminal appears as a tab in the panel.
 
+In the Fleet workbench, plain shell tabs appear as **Terminal**, **Terminal 2** and so on. Moving a tab or closing its neighbor preserves its number. Right-click a terminal tab and choose **Rename…** to label that session. Clear the name to restore its default title. Hover over a tab to see its shell and directory.
+
 Split terminals horizontally with `Cmd+D` (macOS) or `Ctrl+Shift+5` (Linux/Windows).
 
 ## Configuring the Shell
@@ -47,7 +49,9 @@ distributions or start shell programs.
 **Save and Select** saves the profile locally and applies it to the selected
 Global or project setting. **Edit Current Profile…** edits the selected profile;
 **Restore Inherited Setting** removes the override. **Refresh Detected Shells**
-checks for new installations. Open a new terminal to use the change. Existing
+checks for new installations. The selected profile also applies to new Run
+tasks that inherit their shell. A project profile takes priority over the global
+profile. Open a new terminal to use the change. Existing
 terminal sessions keep their shell. Remote projects accept remote executable
 paths; local executable browsing is unavailable for those project settings.
 

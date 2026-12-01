@@ -9,8 +9,9 @@ use util::serde::default_true;
 use util::{ResultExt, truncate_and_remove_front};
 
 use crate::{
-    AttachRequest, ResolvedTask, RevealTarget, Shell, SpawnInTerminal, TaskContext, TaskId,
-    VariableName, ZED_VARIABLE_NAME_PREFIX, serde_helpers::non_empty_string_vec,
+    AttachRequest, ResolvedTask, RevealTarget, SharedTaskContext, Shell, SpawnInTerminal,
+    TaskContext, TaskId, VariableName, ZED_VARIABLE_NAME_PREFIX,
+    serde_helpers::non_empty_string_vec,
 };
 
 /// A template definition of a Zed task to run.
@@ -24,6 +25,9 @@ use crate::{
 pub struct TaskTemplate {
     /// Human readable name of the task to display in the UI.
     pub label: String,
+    /// Optional short title for the output tab. The Run menu uses the configuration name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_title: Option<String>,
     /// Executable command to spawn.
     pub command: String,
     /// Arguments to the command.
@@ -66,7 +70,7 @@ pub struct TaskTemplate {
     #[serde(default, deserialize_with = "non_empty_string_vec")]
     #[schemars(length(min = 1))]
     pub tags: Vec<String>,
-    /// Which shell to use when spawning the task.
+    /// Which shell to use. By default, inherit the project's terminal profile and then the global profile.
     #[serde(default)]
     pub shell: Shell,
     /// Whether to show the task line in the task output.
@@ -213,6 +217,14 @@ impl TaskTemplate {
     /// Every [`ResolvedTask`] gets a [`TaskId`], based on the `id_base` (to avoid collision with various task sources),
     /// and hashes of its template and [`TaskContext`], see [`ResolvedTask`] fields' documentation for more details.
     pub fn resolve_task(&self, id_base: &str, cx: &TaskContext) -> Option<ResolvedTask> {
+        self.resolve_in_context(id_base, &cx.clone().into())
+    }
+
+    pub fn resolve_in_context(
+        &self,
+        id_base: &str,
+        cx: &SharedTaskContext,
+    ) -> Option<ResolvedTask> {
         if self.label.trim().is_empty() || self.command.trim().is_empty() {
             return None;
         }
@@ -293,7 +305,12 @@ impl TaskTemplate {
             &mut substituted_variables,
         )?;
 
-        let task_hash = to_hex_hash(self)
+        // Preserve the exact pre-title hash, including field order, when editing presentation.
+        let identity = self.tab_title.as_ref().map(|_| Self {
+            tab_title: None,
+            ..self.clone()
+        });
+        let task_hash = to_hex_hash(identity.as_ref().unwrap_or(self))
             .context("hashing task template")
             .log_err()?;
         let variables_hash = to_hex_hash(&task_variables)
@@ -312,6 +329,21 @@ impl TaskTemplate {
                 &mut substituted_variables,
             )?);
         }
+
+        let mut tab = crate::TaskTab::suggest(&command, &args_with_substitutions, cwd.as_deref());
+        tab.title = self
+            .tab_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+            .and_then(|title| {
+                substitute_all_template_variables_in_str(
+                    title,
+                    &task_variables,
+                    &variable_names,
+                    &mut HashSet::default(),
+                )
+            });
 
         let env = {
             // Start with the project environment as the base.
@@ -337,11 +369,13 @@ impl TaskTemplate {
             id: id.clone(),
             substituted_variables,
             original_task: self.clone(),
+            resolution_context: cx.clone(),
             resolved_label: full_label.clone(),
             resolved: SpawnInTerminal {
                 id,
                 cwd,
                 full_label,
+                tab,
                 label: human_readable_label,
                 command_label: args_with_substitutions.iter().fold(
                     command.clone(),

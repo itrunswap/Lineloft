@@ -13,7 +13,7 @@ use theme::{Appearance, SystemAppearance, Theme, ThemeMeta, ThemeRegistry};
 use theme_settings::{
     ThemeAppearanceMode, ThemeName, ThemeSelection, ThemeSettings, appearance_to_mode,
 };
-use ui::{ListItem, ListItemSpacing, prelude::*, v_flex};
+use ui::{ListItem, ListItemSpacing, Tooltip, prelude::*, v_flex};
 use util::ResultExt;
 use workspace::{ModalView, Workspace, ui::HighlightedLabel, with_active_or_new_workspace};
 use zed_actions::{ExtensionCategoryFilter, Extensions};
@@ -145,6 +145,7 @@ struct ThemeSelectorDelegate {
     /// and, if we used `unwrap_or(0)` as a fallback, the first theme in the
     /// list would be shown as "active".
     original_theme_id: Option<usize>,
+    show_system_mode: bool,
     /// The currently selected new theme.
     new_theme: Arc<Theme>,
     selection_completed: bool,
@@ -177,11 +178,11 @@ impl ThemeSelectorDelegate {
             })
             .collect::<Vec<_>>();
 
-        // Sort by dark vs light, then by name.
+        let show_system_mode = themes_filter.is_none() && settings::ActiveWorkbenchUi::is_fleet(cx);
         themes.sort_unstable_by(|a, b| {
-            a.appearance
-                .is_light()
-                .cmp(&b.appearance.is_light())
+            (show_system_mode && a.name != original_theme.name)
+                .cmp(&(show_system_mode && b.name != original_theme.name))
+                .then_with(|| a.appearance.is_light().cmp(&b.appearance.is_light()))
                 .then(a.name.cmp(&b.name))
         });
 
@@ -213,6 +214,7 @@ impl ThemeSelectorDelegate {
             original_theme_settings,
             original_system_appearance,
             original_theme_id,
+            show_system_mode,
             new_theme: original_theme, // Start with the original theme.
             selected_index,
             selection_completed: false,
@@ -530,6 +532,63 @@ impl PickerDelegate for ThemeSelectorDelegate {
         )
     }
 
+    fn render_header(&self, _: &mut Window, cx: &mut Context<Picker<Self>>) -> Option<AnyElement> {
+        if !self.show_system_mode {
+            return None;
+        }
+        let follows_system = matches!(
+            self.original_theme_settings.theme,
+            ThemeSelection::Dynamic {
+                mode: ThemeAppearanceMode::System,
+                ..
+            }
+        );
+        Some(
+            h_flex()
+                .px_2()
+                .py_1()
+                .child(
+                    Button::new("follow-system-theme", "Follow System")
+                        .toggle_state(follows_system)
+                        .tooltip(Tooltip::text(if follows_system {
+                            "Keep the current appearance when the system changes"
+                        } else {
+                            "Switch between your light and dark themes with the system"
+                        }))
+                        .on_click(cx.listener(|picker, _, _, cx| {
+                            let delegate = &mut picker.delegate;
+                            let selection = delegate.original_theme_settings.theme.clone();
+                            let original_appearance = delegate
+                                .original_theme_id
+                                .and_then(|index| delegate.themes.get(index))
+                                .map_or(delegate.original_system_appearance, |theme| {
+                                    theme.appearance
+                                });
+                            let defaults = cx
+                                .global::<SettingsStore>()
+                                .raw_default_settings()
+                                .theme
+                                .theme
+                                .clone()
+                                .unwrap_or_default();
+                            delegate.revert_theme(cx);
+                            update_settings_file(delegate.fs.clone(), cx, move |content, _| {
+                                content.theme.theme = Some(toggle_system_theme(
+                                    &selection,
+                                    original_appearance,
+                                    defaults,
+                                ));
+                            });
+                            delegate
+                                .selector
+                                .update(cx, |_, cx| cx.emit(DismissEvent))
+                                .ok();
+                        })),
+                )
+                .into_any_element(),
+        )
+    }
+
     fn render_footer(
         &self,
         _: &mut Window,
@@ -572,6 +631,46 @@ impl PickerDelegate for ThemeSelectorDelegate {
     }
 }
 
+fn toggle_system_theme(
+    selection: &ThemeSelection,
+    appearance: Appearance,
+    defaults: settings::ThemeSelection,
+) -> settings::ThemeSelection {
+    let (light, dark) = match selection {
+        ThemeSelection::Dynamic { light, dark, .. } => (light.clone(), dark.clone()),
+        ThemeSelection::Static(current) => {
+            let (light, dark) = match defaults {
+                settings::ThemeSelection::Dynamic { light, dark, .. } => (light, dark),
+                settings::ThemeSelection::Static(_) => (
+                    ThemeName(settings::DEFAULT_LIGHT_THEME.into()),
+                    ThemeName(settings::DEFAULT_DARK_THEME.into()),
+                ),
+            };
+            if appearance.is_light() {
+                (current.clone(), dark)
+            } else {
+                (light, current.clone())
+            }
+        }
+    };
+    let mode = if matches!(
+        selection,
+        ThemeSelection::Dynamic {
+            mode: ThemeAppearanceMode::System,
+            ..
+        }
+    ) {
+        if appearance.is_light() {
+            ThemeAppearanceMode::Light
+        } else {
+            ThemeAppearanceMode::Dark
+        }
+    } else {
+        ThemeAppearanceMode::System
+    };
+    settings::ThemeSelection::Dynamic { mode, light, dark }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -581,6 +680,68 @@ mod tests {
     use theme::{Appearance, ThemeFamily, ThemeRegistry, default_color_scales};
     use util::path;
     use workspace::MultiWorkspace;
+
+    #[test]
+    fn follow_system_keeps_both_configured_themes_and_the_original_static_choice() {
+        let light = ThemeName("IDEA Light".into());
+        let dark = ThemeName("Darcula".into());
+        let defaults = settings::ThemeSelection::Dynamic {
+            mode: ThemeAppearanceMode::Dark,
+            light: light.clone(),
+            dark: dark.clone(),
+        };
+        for (selection, appearance, expected_light, expected_dark) in [
+            (
+                ThemeSelection::Dynamic {
+                    mode: ThemeAppearanceMode::Light,
+                    light: light.clone(),
+                    dark: dark.clone(),
+                },
+                Appearance::Light,
+                light.clone(),
+                dark.clone(),
+            ),
+            (
+                ThemeSelection::Static(ThemeName("Warm".into())),
+                Appearance::Light,
+                ThemeName("Warm".into()),
+                dark.clone(),
+            ),
+            (
+                ThemeSelection::Static(ThemeName("Midnight".into())),
+                Appearance::Dark,
+                light.clone(),
+                ThemeName("Midnight".into()),
+            ),
+        ] {
+            assert_eq!(
+                toggle_system_theme(&selection, appearance, defaults.clone()),
+                settings::ThemeSelection::Dynamic {
+                    mode: ThemeAppearanceMode::System,
+                    light: expected_light,
+                    dark: expected_dark
+                }
+            );
+        }
+        for (appearance, expected_mode) in [
+            (Appearance::Light, ThemeAppearanceMode::Light),
+            (Appearance::Dark, ThemeAppearanceMode::Dark),
+        ] {
+            let following = ThemeSelection::Dynamic {
+                mode: ThemeAppearanceMode::System,
+                light: light.clone(),
+                dark: dark.clone(),
+            };
+            assert_eq!(
+                toggle_system_theme(&following, appearance, defaults.clone()),
+                settings::ThemeSelection::Dynamic {
+                    mode: expected_mode,
+                    light: light.clone(),
+                    dark: dark.clone()
+                }
+            );
+        }
+    }
 
     fn init_test(cx: &mut TestAppContext) -> Arc<workspace::AppState> {
         cx.update(|cx| {

@@ -95,6 +95,26 @@ use crate::{
 
 const PROJECT_PANEL_KEY: &str = "ProjectPanel";
 const NEW_ENTRY_ID: ProjectEntryId = ProjectEntryId::MAX;
+const DISCLOSURE_DURATION: Duration = Duration::from_millis(120);
+const GIT_COLUMN_WIDTH: Pixels = px(24.);
+
+struct DirectoryTransition {
+    entry_id: ProjectEntryId,
+    worktree_id: WorktreeId,
+    path: Arc<RelPath>,
+    started: Instant,
+    from: f32,
+    expanded: bool,
+}
+
+impl DirectoryTransition {
+    fn openness(&self, now: Instant) -> f32 {
+        let elapsed = now.saturating_duration_since(self.started).as_secs_f32();
+        let remaining = (1. - elapsed / DISCLOSURE_DURATION.as_secs_f32()).clamp(0., 1.);
+        let target = if self.expanded { 1. } else { 0. };
+        target + (self.from - target) * remaining * remaining
+    }
+}
 
 struct VisibleEntriesForWorktree {
     worktree_id: WorktreeId,
@@ -159,6 +179,7 @@ pub struct ProjectPanel {
     workspace: WeakEntity<Workspace>,
     diagnostics: HashMap<(WorktreeId, Arc<RelPath>), DiagnosticSeverity>,
     diagnostic_counts: HashMap<(WorktreeId, Arc<RelPath>), DiagnosticCount>,
+    directory_transition: Option<DirectoryTransition>,
     diagnostic_summary_update: Task<()>,
     // We keep track of the mouse down state on entries so we don't flash the UI
     // in case a user clicks to open a file.
@@ -908,6 +929,7 @@ impl ProjectPanel {
                 workspace: workspace.weak_handle(),
                 diagnostics: Default::default(),
                 diagnostic_counts: Default::default(),
+                directory_transition: None,
                 diagnostic_summary_update: Task::ready(()),
                 scroll_handle,
                 mouse_down: false,
@@ -1054,58 +1076,43 @@ impl ProjectPanel {
     }
 
     fn update_diagnostics(&mut self, cx: &mut Context<Self>) {
-        let mut diagnostics: HashMap<(WorktreeId, Arc<RelPath>), DiagnosticSeverity> =
-            Default::default();
-        let show_diagnostics_setting = ProjectPanelSettings::get_global(cx).show_diagnostics;
-
-        if show_diagnostics_setting != ShowDiagnostics::Off {
-            self.project
-                .read(cx)
-                .diagnostic_summaries(false, cx)
-                .filter_map(|(path, _, diagnostic_summary)| {
-                    if diagnostic_summary.error_count > 0 {
-                        Some((path, DiagnosticSeverity::ERROR))
-                    } else if show_diagnostics_setting == ShowDiagnostics::All
-                        && diagnostic_summary.warning_count > 0
-                    {
-                        Some((path, DiagnosticSeverity::WARNING))
-                    } else {
-                        None
-                    }
-                })
-                .for_each(|(project_path, diagnostic_severity)| {
-                    let ancestors = project_path.path.ancestors().collect::<Vec<_>>();
-                    for path in ancestors.into_iter().rev() {
-                        Self::update_strongest_diagnostic_severity(
-                            &mut diagnostics,
-                            &project_path,
-                            path.into(),
-                            diagnostic_severity,
-                        );
-                    }
-                });
+        let settings = ProjectPanelSettings::get_global(cx);
+        self.diagnostics.clear();
+        self.diagnostic_counts.clear();
+        if settings.show_diagnostics == ShowDiagnostics::Off {
+            return;
         }
-        self.diagnostics = diagnostics;
-
-        let diagnostic_badges = ProjectPanelSettings::get_global(cx).diagnostic_badges;
-        self.diagnostic_counts =
-            if diagnostic_badges && show_diagnostics_setting != ShowDiagnostics::Off {
-                self.project.read(cx).diagnostic_summaries(false, cx).fold(
-                    HashMap::default(),
-                    |mut counts, (project_path, _, summary)| {
-                        let entry = counts
-                            .entry((project_path.worktree_id, project_path.path))
-                            .or_default();
-                        entry.error_count += summary.error_count;
-                        if show_diagnostics_setting == ShowDiagnostics::All {
-                            entry.warning_count += summary.warning_count;
-                        }
-                        counts
-                    },
-                )
+        for (file, _, summary) in self.project.read(cx).diagnostic_summaries(false, cx) {
+            let errors = summary.error_count;
+            let warnings = if settings.show_diagnostics == ShowDiagnostics::All {
+                summary.warning_count
             } else {
-                Default::default()
+                0
             };
+            let severity = if errors > 0 {
+                DiagnosticSeverity::ERROR
+            } else if warnings > 0 {
+                DiagnosticSeverity::WARNING
+            } else {
+                continue;
+            };
+            if settings.diagnostic_badges {
+                let count = self
+                    .diagnostic_counts
+                    .entry((file.worktree_id, file.path.clone()))
+                    .or_default();
+                count.error_count += errors;
+                count.warning_count += warnings;
+            }
+            for ancestor in file.path.ancestors() {
+                Self::update_strongest_diagnostic_severity(
+                    &mut self.diagnostics,
+                    &file,
+                    ancestor.into(),
+                    severity,
+                );
+            }
+        }
     }
 
     fn update_strongest_diagnostic_severity(
@@ -1533,6 +1540,7 @@ impl ProjectPanel {
                         });
 
                         expanded_dir_ids.insert(ix, entry_id);
+                        self.animate_directory(worktree_id, entry_id, true, cx);
                         self.update_visible_entries(None, false, false, window, cx);
                         cx.notify();
                     }
@@ -1586,6 +1594,7 @@ impl ProjectPanel {
                         worktree_id,
                         entry_id,
                     });
+                    self.animate_directory(worktree_id, entry_id, false, cx);
                     self.update_visible_entries(
                         Some((worktree_id, entry_id)),
                         false,
@@ -1784,6 +1793,40 @@ impl ProjectPanel {
         }
     }
 
+    fn animate_directory(
+        &mut self,
+        worktree_id: WorktreeId,
+        entry_id: ProjectEntryId,
+        expanded: bool,
+        cx: &App,
+    ) {
+        if !settings::ActiveWorkbenchUi::is_fleet(cx) || cx.reduce_motion() {
+            return;
+        }
+        let Some(tree) = self.project.read(cx).worktree_for_id(worktree_id, cx) else {
+            return;
+        };
+        let Some(entry) = tree.read(cx).entry_for_id(entry_id) else {
+            return;
+        };
+        let now = cx.background_executor().now();
+        let from = self
+            .directory_transition
+            .as_ref()
+            .filter(|motion| motion.entry_id == entry_id)
+            .map_or(if expanded { 0. } else { 1. }, |motion| {
+                motion.openness(now)
+            });
+        self.directory_transition = Some(DirectoryTransition {
+            entry_id,
+            worktree_id,
+            path: entry.path.clone(),
+            started: now,
+            from,
+            expanded,
+        });
+    }
+
     fn toggle_expanded(
         &mut self,
         entry_id: ProjectEntryId,
@@ -1793,6 +1836,7 @@ impl ProjectPanel {
         if let Some(worktree_id) = self.project.read(cx).worktree_id_for_entry(entry_id, cx)
             && let Some(expanded_dir_ids) = self.state.expanded_dir_ids.get_mut(&worktree_id)
         {
+            let expanding = expanded_dir_ids.binary_search(&entry_id).is_err();
             self.project.update(cx, |project, cx| {
                 match expanded_dir_ids.binary_search(&entry_id) {
                     Ok(ix) => {
@@ -1804,6 +1848,7 @@ impl ProjectPanel {
                     }
                 }
             });
+            self.animate_directory(worktree_id, entry_id, expanding, cx);
             self.update_visible_entries(Some((worktree_id, entry_id)), false, false, window, cx);
             window.focus(&self.focus_handle, cx);
             cx.notify();
@@ -5649,7 +5694,7 @@ impl ProjectPanel {
             let end_ix = range.end.min(ix + visible.entries.len());
             let git_status_setting = {
                 let settings = ProjectPanelSettings::get_global(cx);
-                settings.git_status
+                settings.git_status || settings.git_status_indicator
             };
             if let Some(worktree) = self
                 .project
@@ -6149,19 +6194,23 @@ impl ProjectPanel {
 
         let file_name = details.filename.clone();
 
-        let chevron = details.chevron.clone().map(|chevron| {
-            if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                if details.is_expanded {
-                    IconName::WorkbenchChevronDown
-                } else {
-                    IconName::WorkbenchChevronRight
-                }
-                .path()
-                .into()
-            } else {
-                chevron
-            }
+        let transition = self
+            .directory_transition
+            .as_ref()
+            .filter(|_| fleet && !cx.reduce_motion());
+        let now = cx.background_executor().now();
+        let openness = transition
+            .filter(|motion| motion.entry_id == entry_id)
+            .map_or(if details.is_expanded { 1. } else { 0. }, |motion| {
+                motion.openness(now)
+            });
+        let entering = transition.filter(|motion| {
+            motion.expanded
+                && motion.worktree_id == details.worktree_id
+                && motion.entry_id != entry_id
+                && details.path.starts_with(&motion.path)
         });
+        let chevron = details.chevron.clone();
         let mut icon = details.icon.clone();
         if settings.file_icons && show_editor && details.kind.is_file() {
             let filename = self.filename_editor.read(cx).text(cx);
@@ -6191,14 +6240,20 @@ impl ProjectPanel {
         let depth = details.depth;
         let worktree_id = details.worktree_id;
 
-        let bg_color = if is_marked {
+        let focused_row =
+            is_active && (!fleet || window.is_window_active()) && self.contains_focus(window, cx);
+        let bg_color = if fleet && focused_row {
+            item_colors
+                .default
+                .blend(cx.theme().colors().element_selection_background)
+        } else if is_marked {
             item_colors.marked
         } else {
             item_colors.default
         };
 
-        let bg_hover_color = if is_marked {
-            item_colors.marked
+        let bg_hover_color = if is_marked || (fleet && focused_row) {
+            bg_color
         } else {
             item_colors.hover
         };
@@ -6218,7 +6273,7 @@ impl ProjectPanel {
             None
         };
 
-        let show_focused_border = !self.mouse_down && is_active && self.contains_focus(window, cx);
+        let show_focused_border = !self.mouse_down && focused_row;
 
         let border_color = if show_focused_border {
             match validation_color_and_message {
@@ -6265,6 +6320,8 @@ impl ProjectPanel {
                 false
             }
         };
+        let pin_git_column = fleet && (settings.git_status_indicator || settings.git_status);
+        let git_path = details.path.clone();
         let git_indicator = ((settings.git_status_indicator || fleet && settings.git_status)
             && (!fleet || kind.is_file()))
         .then(|| git_status_indicator(details.git_status))
@@ -6292,6 +6349,9 @@ impl ProjectPanel {
         div()
             .id(id.clone())
             .relative()
+            .when_some(entering, |row, motion| {
+                row.opacity(0.55 + 0.45 * motion.openness(now))
+            })
             .group(GROUP_NAME)
             .when_some(
                 tooltip_path.and_then(|path| {
@@ -6689,7 +6749,7 @@ impl ProjectPanel {
                     .when(
                         canonical_path.is_some()
                             || diagnostic_count.is_some()
-                            || git_indicator.is_some(),
+                            || (!fleet && git_indicator.is_some()),
                         |this| {
                             let symlink_element = canonical_path.map(|path| {
                                 div()
@@ -6733,53 +6793,22 @@ impl ProjectPanel {
                                             },
                                         )
                                     })
-                                    .when_some(git_indicator, |this, (label, color)| {
-                                        let git_indicator = if fleet {
-                                            let (glyph, description) = match label {
-                                                "A" | "U" => ("+", "Added or untracked"),
-                                                "M" => ("●", "Modified"),
-                                                "D" => ("−", "Deleted"),
-                                                _ => ("!", "Conflicted"),
-                                            };
-                                            div()
-                                                .id((
-                                                    "fleet-git-status",
-                                                    entry_id.to_proto() as usize,
-                                                ))
-                                                .tooltip(Tooltip::text(description))
-                                                .child(h_flex().w(px(16.)).justify_center().map(
-                                                    |this| {
-                                                        if label == "M" {
-                                                            this.child(
-                                                                Indicator::dot().color(color),
-                                                            )
-                                                        } else {
-                                                            this.child(
-                                                                Label::new(glyph)
-                                                                    .size(LabelSize::Custom(
-                                                                        WorkbenchTokens::label_size(
-                                                                            cx,
-                                                                        ),
-                                                                    ))
-                                                                    .color(color),
-                                                            )
-                                                        }
-                                                    },
-                                                ))
-                                                .into_any_element()
-                                        } else if kind.is_dir() {
-                                            Indicator::dot()
-                                                .color(Color::Custom(color.color(cx).opacity(0.5)))
-                                                .into_any_element()
-                                        } else {
-                                            Label::new(label)
-                                                .size(LabelSize::Small)
-                                                .color(color)
-                                                .into_any_element()
-                                        };
-
-                                        this.child(git_indicator)
-                                    })
+                                    .when_some(
+                                        git_indicator.filter(|_| !fleet),
+                                        |this, (label, color)| {
+                                            if kind.is_dir() {
+                                                this.child(Indicator::dot().color(Color::Custom(
+                                                    color.color(cx).opacity(0.5),
+                                                )))
+                                            } else {
+                                                this.child(
+                                                    Label::new(label)
+                                                        .size(LabelSize::Small)
+                                                        .color(color),
+                                                )
+                                            }
+                                        },
+                                    )
                                     .when_some(symlink_element, |this, el| this.child(el))
                                     .into_any_element(),
                             )
@@ -6789,30 +6818,40 @@ impl ProjectPanel {
                         let decoration_color =
                             entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity)
                                 .map(|(_, color)| color);
-                        let decorated = |glyph: SharedString,
-                                         decoration_kind: IconDecorationKind,
-                                         color: Color| {
-                            DecoratedIcon::new(
-                                Icon::from_path(glyph).color(Color::Muted),
-                                Some(
-                                    IconDecoration::new(decoration_kind, bg_color, cx)
-                                        .group_name(Some(GROUP_NAME.into()))
-                                        .knockout_hover_color(bg_hover_color)
-                                        .color(color.color(cx))
-                                        .position(Point {
-                                            x: px(-2.),
-                                            y: px(-2.),
-                                        }),
-                                ),
-                            )
-                            .into_any_element()
-                        };
+                        let decorated =
+                            |glyph: Icon, decoration_kind: IconDecorationKind, color: Color| {
+                                let icon = DecoratedIcon::new(
+                                    glyph.color(Color::Muted),
+                                    Some(
+                                        IconDecoration::new(decoration_kind, bg_color, cx)
+                                            .group_name(Some(GROUP_NAME.into()))
+                                            .knockout_hover_color(bg_hover_color)
+                                            .color(color.color(cx))
+                                            .position(Point {
+                                                x: px(-2.),
+                                                y: px(-2.),
+                                            }),
+                                    ),
+                                );
+                                if fleet {
+                                    div()
+                                        .relative()
+                                        .child(icon)
+                                        .child(diagnostic_click_target(entry_id, false))
+                                        .into_any_element()
+                                } else {
+                                    icon.into_any_element()
+                                }
+                            };
 
                         let icon_slot = if let Some(icon) = &icon {
                             Some(match diagnostic_mark.zip(decoration_color) {
-                                Some((DiagnosticMark::OnIcon(decoration_kind), color)) => {
-                                    div().child(decorated(icon.clone(), decoration_kind, color))
-                                }
+                                Some((DiagnosticMark::OnIcon(decoration_kind), color)) => div()
+                                    .child(decorated(
+                                        Icon::from_path(icon.clone()),
+                                        decoration_kind,
+                                        color,
+                                    )),
                                 _ => h_flex().child(
                                     Icon::from_path(icon.to_string()).color(
                                         FileIcons::icon_color(icon, cx)
@@ -6828,7 +6867,11 @@ impl ProjectPanel {
                             Some(
                                 h_flex()
                                     .size(IconSize::default().rems())
-                                    .child(Icon::new(icon_name).color(color).size(IconSize::Small)),
+                                    .relative()
+                                    .child(Icon::new(icon_name).color(color).size(IconSize::Small))
+                                    .when(fleet, |glyph| {
+                                        glyph.child(diagnostic_click_target(entry_id, true))
+                                    }),
                             )
                         } else if chevron.is_some() || fleet && kind.is_dir() {
                             // The chevron already fills this slot; a spacer would double its width.
@@ -6842,21 +6885,27 @@ impl ProjectPanel {
                             )
                         };
 
-                        let chevron =
-                            chevron.map(|chevron| match diagnostic_mark.zip(decoration_color) {
-                                Some((DiagnosticMark::OnChevron(decoration_kind), color)) => {
-                                    decorated(chevron, decoration_kind, color)
+                        let chevron = chevron.map(|path| {
+                            use ui::Transformable;
+                            let icon = if fleet {
+                                Icon::new(IconName::WorkbenchChevronRight)
+                                    .size(IconSize::Custom(
+                                        gpui::AbsoluteLength::from(px(16.))
+                                            .to_rems(window.rem_size()),
+                                    ))
+                                    .transform(gpui::Transformation::rotate(gpui::percentage(
+                                        openness * 0.25,
+                                    )))
+                            } else {
+                                Icon::from_path(path)
+                            };
+                            match diagnostic_mark.zip(decoration_color) {
+                                Some((DiagnosticMark::OnChevron(kind), color)) => {
+                                    decorated(icon, kind, color)
                                 }
-                                _ => Icon::from_path(chevron)
-                                    .color(Color::Muted)
-                                    .when(settings::ActiveWorkbenchUi::is_fleet(cx), |icon| {
-                                        icon.size(IconSize::Custom(
-                                            gpui::AbsoluteLength::from(px(16.))
-                                                .to_rems(window.rem_size()),
-                                        ))
-                                    })
-                                    .into_any_element(),
-                            });
+                                _ => icon.color(Color::Muted).into_any_element(),
+                            }
+                        });
 
                         match (chevron, icon_slot) {
                             (Some(chevron), Some(icon_slot)) => {
@@ -6945,7 +6994,54 @@ impl ProjectPanel {
                             );
                         },
                     ))
-                    .overflow_x(),
+                    .overflow_x()
+                    .map(|item| {
+                        if pin_git_column {
+                            div()
+                                .mr(GIT_COLUMN_WIDTH)
+                                .min_w_0()
+                                .overflow_hidden()
+                                .child(item)
+                                .into_any_element()
+                        } else {
+                            item.into_any_element()
+                        }
+                    }),
+            )
+            .when_some(
+                git_indicator.filter(|_| pin_git_column),
+                |row, (status, color)| {
+                    let (glyph, description) = match status {
+                        "U" => ("+", "Untracked"),
+                        "A" => ("+", "Added"),
+                        "M" => ("", "Modified"),
+                        "D" => ("−", "Deleted"),
+                        _ => ("!", "Conflicted"),
+                    };
+                    row.child(
+                        h_flex()
+                            .id(("fleet-git-status", entry_id.to_proto() as usize))
+                            .debug_selector(|| format!("files-git-{}", git_path.as_unix_str()))
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right(px(6.))
+                            .w(px(16.))
+                            .justify_center()
+                            .tooltip(Tooltip::text(description))
+                            .map(|column| {
+                                if status == "M" {
+                                    column.child(Indicator::dot().color(color))
+                                } else {
+                                    column.child(
+                                        Label::new(glyph).color(color).size(LabelSize::Custom(
+                                            WorkbenchTokens::label_size(cx),
+                                        )),
+                                    )
+                                }
+                            }),
+                    )
+                },
             )
             .when_some(validation_color_and_message, |this, (color, message)| {
                 this.relative().child(deferred(
@@ -7259,7 +7355,8 @@ impl ProjectPanel {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> EntryDetails {
-        let folder_indicator = ProjectPanelSettings::get_global(cx).folder_indicator;
+        let settings = ProjectPanelSettings::get_global(cx);
+        let folder_indicator = settings.folder_indicator;
 
         let expanded_entry_ids = self
             .state
@@ -7303,7 +7400,12 @@ impl ProjectPanel {
             .get(&(worktree_id, entry.path.clone()))
             .copied();
 
-        let diagnostic_mark = if icon.is_some() || chevron.is_some() {
+        let diagnostic_mark = if settings::ActiveWorkbenchUi::is_fleet(cx)
+            && entry.is_dir()
+            && (entry.path.is_empty() || is_expanded)
+        {
+            None
+        } else if icon.is_some() || chevron.is_some() {
             entry_diagnostic_aware_icon_decoration_and_color(diagnostic_severity).map(
                 |(kind, _)| {
                     let kind = if entry.kind.is_file() {
@@ -7328,8 +7430,15 @@ impl ProjectPanel {
         let reserves_chevron_slot =
             chevron.is_none() && folder_indicator.shows_chevron() && folder_indicator.shows_icon();
 
-        let filename_text_color =
-            entry_git_aware_label_color(git_status, entry.is_ignored, is_marked);
+        let filename_text_color = entry_git_aware_label_color(
+            if settings.git_status {
+                git_status
+            } else {
+                GitSummary::default()
+            },
+            entry.is_ignored,
+            is_marked,
+        );
 
         let is_cut = self
             .clipboard
@@ -7559,7 +7668,7 @@ impl ProjectPanel {
         sticky_parents.reverse();
 
         let panel_settings = ProjectPanelSettings::get_global(cx);
-        let git_status_enabled = panel_settings.git_status;
+        let git_status_enabled = panel_settings.git_status || panel_settings.git_status_indicator;
         let root_name = worktree.root_name();
 
         let git_summaries_by_id = if git_status_enabled {
@@ -7660,6 +7769,19 @@ impl Render for ProjectPanel {
             self.clear_drag_state(cx);
         }
 
+        if let Some(motion) = &self.directory_transition {
+            if !cx.reduce_motion()
+                && cx
+                    .background_executor()
+                    .now()
+                    .saturating_duration_since(motion.started)
+                    < DISCLOSURE_DURATION
+            {
+                window.request_animation_frame();
+            } else {
+                self.directory_transition = None;
+            }
+        }
         let has_worktree = !self.state.visible_entries.is_empty();
         let project = self.project.read(cx);
         let panel_settings = ProjectPanelSettings::get_global(cx);
@@ -8547,6 +8669,31 @@ pub fn par_sort_worktree_entries(
     order: settings::ProjectPanelSortOrder,
 ) {
     entries.par_sort_by(|lhs, rhs| cmp_worktree_entries(lhs, rhs, &mode, &order));
+}
+
+fn diagnostic_click_target(entry: ProjectEntryId, standalone: bool) -> impl IntoElement {
+    div()
+        .id(("diagnostic-mark", entry.to_proto() as usize))
+        .absolute()
+        .map(|hit| {
+            if standalone {
+                hit.inset_0()
+            } else {
+                hit.size(px(9.)).bottom(px(-2.)).right(px(-2.))
+            }
+        })
+        .cursor_pointer()
+        .tooltip(Tooltip::text("Show problems here"))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(move |_, window, cx| {
+            cx.stop_propagation();
+            window.dispatch_action(
+                Box::new(zed_actions::ShowEntryDiagnostics {
+                    entry_id: entry.to_proto(),
+                }),
+                cx,
+            );
+        })
 }
 
 fn git_status_indicator(git_status: GitSummary) -> Option<(&'static str, Color)> {

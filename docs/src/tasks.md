@@ -33,7 +33,7 @@ Zed supports ways to spawn (and rerun) commands using its integrated [terminal](
     "hide": "never",
     // Which shell to use when running a task inside the terminal.
     // May take 3 values:
-    // 1. (default) Use the system's default terminal configuration in /etc/passwd
+    // 1. (default) Inherit the terminal profile for the task's project, then the global profile.
     //      "shell": "system"
     // 2. A program:
     //      "shell": {
@@ -373,11 +373,9 @@ If you need to pass arguments or customize the execution environment, add a task
 
 ## Shell Initialization
 
-When Zed runs a task, it launches the command in a login shell. This ensures your shell's initialization files (`.bash_profile`, `.zshrc`, etc.) are sourced before the task executes.
+Run uses the shell specified in the task, including its arguments. When the task omits `shell` or uses `"system"`, NovCode uses the terminal profile for its project directory, then the global profile, then the operating system default. This applies each time a task starts, including launches from **Recent**.
 
-This behavior gives tasks access to the same environment variables, aliases, and PATH modifications you've configured in your shell profile. If a task fails to find a command that works in your terminal, verify your shell configuration files are properly set up.
-
-To override the shell used for tasks, configure the `terminal.shell` setting:
+On Windows, selecting **cmd** under **Settings > Terminal > Environment > Default Terminal Profile** lets a discovered `pnpm run dev` task use the installed `pnpm.cmd` launcher. Select **Global** to make this the default for new projects. To set the profile in JSON, use `terminal.shell`:
 
 ```json
 {
@@ -390,3 +388,9 @@ To override the shell used for tasks, configure the `terminal.shell` setting:
 ```
 
 See [Terminal configuration](./terminal.md) for complete shell options.
+
+Saving an edited Run configuration updates its same-name entry in **Recent** for that project. Select it again to use the saved command, arguments and working directory.
+
+In the Fleet workbench, discovered tasks use short output tab titles such as `pnpm dev`, `mvn package`, or the Spring Boot application module. To give a saved task a short title, open **Run → Edit Configuration → Advanced Options → Tab title**. Enter a title or click the suggested name, then save. Clearing the field restores the configuration name. The corresponding field in `tasks.json` is `tab_title`.
+
+When two modules have the same output title in one panel, their tabs show the shortest directory suffix that distinguishes them. Parallel copies in the same module receive a number such as `#2`. Hover over an output tab to see its full configuration name, shell, working directory, command and status.

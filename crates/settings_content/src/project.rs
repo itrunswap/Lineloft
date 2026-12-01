@@ -107,6 +107,8 @@ crate::fallible_options::flattened_deserialize!(ProjectSettingsContent {
 pub struct ProjectEnvironmentSettings {
     /// Start code intelligence for this project. Unset inherits the general LSP policy.
     pub smart_mode: Option<bool>,
+    /// Synchronize Maven project models when their build files change.
+    pub maven_auto_sync: Option<bool>,
     /// Discover run targets from manifests without requiring an open editor.
     pub discover_tasks: Option<bool>,
     /// Prefer a project Maven/Gradle wrapper over a configured installation.

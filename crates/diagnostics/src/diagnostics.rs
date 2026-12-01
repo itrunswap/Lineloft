@@ -75,6 +75,7 @@ pub fn init(cx: &mut App) {
 pub(crate) struct ProjectDiagnosticsEditor {
     pub project: Entity<Project>,
     workspace: WeakEntity<Workspace>,
+    scope: Option<ProjectPath>,
     focus_handle: FocusHandle,
     editor: Entity<Editor>,
     diagnostics: HashMap<BufferId, Vec<DiagnosticEntry<text::Anchor>>>,
@@ -103,10 +104,11 @@ impl Render for ProjectDiagnosticsEditor {
 
         let child =
             if warning_count + self.summary.error_count == 0 && self.editor.read(cx).is_empty(cx) {
-                let label = if self.summary.warning_count == 0 {
-                    SharedString::new_static("No problems in workspace")
-                } else {
-                    SharedString::new_static("No errors in workspace")
+                let label = match (self.scope.is_some(), self.summary.warning_count > 0) {
+                    (true, false) => "No problems in this location",
+                    (true, true) => "No errors in this location",
+                    (false, false) => "No problems in workspace",
+                    (false, true) => "No errors in workspace",
                 };
                 v_flex()
                     .key_context("EmptyPane")
@@ -163,12 +165,39 @@ impl ProjectDiagnosticsEditor {
         _: &mut Context<Workspace>,
     ) {
         workspace.register_action(Self::deploy);
+        workspace.register_action(
+            |workspace, action: &zed_actions::ShowEntryDiagnostics, window, cx| {
+                let entry = project::ProjectEntryId::from_proto(action.entry_id);
+                if let Some(path) = workspace.project().read(cx).path_for_entry(entry, cx) {
+                    Self::deploy_for_scope(workspace, Some(path), window, cx);
+                }
+            },
+        );
     }
 
+    #[cfg(test)]
     fn new(
         include_warnings: bool,
         project_handle: Entity<Project>,
         workspace: WeakEntity<Workspace>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        Self::new_for_scope(
+            include_warnings,
+            project_handle,
+            workspace,
+            None,
+            window,
+            cx,
+        )
+    }
+
+    fn new_for_scope(
+        include_warnings: bool,
+        project_handle: Entity<Project>,
+        workspace: WeakEntity<Workspace>,
+        scope: Option<ProjectPath>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -191,7 +220,13 @@ impl ProjectDiagnosticsEditor {
                     language_server_id,
                     paths,
                 } => {
-                    this.paths_to_update.extend(paths.clone());
+                    let scope = this.scope.as_ref();
+                    this.paths_to_update.extend(
+                        paths
+                            .iter()
+                            .filter(|path| scope.is_none_or(|root| path.starts_with(root)))
+                            .cloned(),
+                    );
                     this.diagnostic_summary_update = cx.spawn(async move |this, cx| {
                         cx.background_executor()
                             .timer(DIAGNOSTICS_SUMMARY_UPDATE_DEBOUNCE)
@@ -273,10 +308,10 @@ impl ProjectDiagnosticsEditor {
         })
         .detach();
 
-        let project = project_handle.read(cx);
         let mut this = Self {
             project: project_handle.clone(),
-            summary: project.diagnostic_summary(false, cx),
+            summary: Self::summary_for_scope(project_handle.read(cx), scope.as_ref(), cx),
+            scope,
             diagnostics: Default::default(),
             blocks: Default::default(),
             include_warnings,
@@ -389,7 +424,19 @@ impl ProjectDiagnosticsEditor {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        if let Some(existing) = workspace.item_of_type::<ProjectDiagnosticsEditor>(cx) {
+        Self::deploy_for_scope(workspace, None, window, cx);
+    }
+
+    fn deploy_for_scope(
+        workspace: &mut Workspace,
+        scope: Option<ProjectPath>,
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let existing = workspace
+            .items_of_type::<Self>(cx)
+            .find(|item| item.read(cx).scope == scope);
+        if let Some(existing) = existing {
             let is_active = workspace
                 .active_item(cx)
                 .is_some_and(|item| item.item_id() == existing.item_id());
@@ -404,10 +451,11 @@ impl ProjectDiagnosticsEditor {
             };
 
             let diagnostics = cx.new(|cx| {
-                ProjectDiagnosticsEditor::new(
+                Self::new_for_scope(
                     include_warnings,
                     workspace.project().clone(),
                     workspace_handle,
+                    scope,
                     window,
                     cx,
                 )
@@ -462,6 +510,11 @@ impl ProjectDiagnosticsEditor {
             self.paths_to_update = project
                 .diagnostic_summaries(false, cx)
                 .map(|(project_path, _, _)| project_path)
+                .filter(|path| {
+                    self.scope
+                        .as_ref()
+                        .is_none_or(|scope| path.starts_with(scope))
+                })
                 .collect::<BTreeSet<_>>();
         });
 
@@ -717,8 +770,26 @@ impl ProjectDiagnosticsEditor {
         })
     }
 
+    fn summary_for_scope(
+        project: &Project,
+        scope: Option<&ProjectPath>,
+        cx: &App,
+    ) -> DiagnosticSummary {
+        let Some(scope) = scope else {
+            return project.diagnostic_summary(false, cx);
+        };
+        project
+            .diagnostic_summaries(false, cx)
+            .filter(|(path, _, _)| path.starts_with(scope))
+            .fold(DiagnosticSummary::default(), |mut sum, (_, _, item)| {
+                sum.error_count += item.error_count;
+                sum.warning_count += item.warning_count;
+                sum
+            })
+    }
+
     fn update_diagnostic_summary(&mut self, cx: &mut Context<Self>) {
-        self.summary = self.project.read(cx).diagnostic_summary(false, cx);
+        self.summary = Self::summary_for_scope(self.project.read(cx), self.scope.as_ref(), cx);
         cx.emit(EditorEvent::TitleChanged);
     }
 }
@@ -752,16 +823,29 @@ impl Item for ProjectDiagnosticsEditor {
     }
 
     fn tab_tooltip_text(&self, _: &App) -> Option<SharedString> {
-        Some("Project Diagnostics".into())
+        Some(self.scope.as_ref().map_or_else(
+            || "Project Diagnostics".into(),
+            |scope| format!("Diagnostics · {}", scope.path.as_unix_str()).into(),
+        ))
     }
 
     fn tab_content_text(&self, _detail: usize, _: &App) -> SharedString {
-        "Diagnostics".into()
+        self.scope
+            .as_ref()
+            .and_then(|scope| scope.path.file_name())
+            .map_or_else(
+                || "Diagnostics".into(),
+                |name| format!("Diagnostics · {name}").into(),
+            )
     }
 
     fn tab_content(&self, params: TabContentParams, _window: &Window, cx: &App) -> AnyElement {
         h_flex()
             .gap_1()
+            .when_some(
+                self.scope.as_ref().and_then(|scope| scope.path.file_name()),
+                |row, name| row.child(Label::new(name.to_owned()).color(params.text_color(cx))),
+            )
             .when(
                 self.summary.error_count == 0 && self.summary.warning_count == 0,
                 |then| {
@@ -839,10 +923,11 @@ impl Item for ProjectDiagnosticsEditor {
         Self: Sized,
     {
         Task::ready(Some(cx.new(|cx| {
-            ProjectDiagnosticsEditor::new(
+            Self::new_for_scope(
                 self.include_warnings,
                 self.project.clone(),
                 self.workspace.clone(),
+                self.scope.clone(),
                 window,
                 cx,
             )

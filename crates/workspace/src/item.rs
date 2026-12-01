@@ -168,6 +168,15 @@ pub enum TabTooltipContent {
     Custom(Box<dyn Fn(&mut Window, &mut App) -> AnyView>),
 }
 
+pub struct DockTab {
+    pub title: SharedString,
+    pub directory: Option<SharedString>,
+    pub instance: usize,
+    pub icon: AnyElement,
+    pub rename: Option<Box<dyn Fn(&mut Window, &mut App)>>,
+    pub editor: Option<AnyElement>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ItemBufferKind {
     Multibuffer,
@@ -193,6 +202,10 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
 
     /// Returns the textual contents of the tab.
     fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString;
+
+    fn dock_tab(&self, _cx: &App) -> Option<DockTab> {
+        None
+    }
 
     /// Returns the suggested filename for saving this item.
     /// By default, returns the tab content text.
@@ -286,6 +299,10 @@ pub trait Item: Focusable + EventEmitter<Self::Event> + Render + Sized {
     }
     fn is_dirty(&self, _: &App) -> bool {
         false
+    }
+    /// Identifies a running process that may be stopped by closing this view.
+    fn running_process(&self, _: &App) -> Option<(EntityId, String)> {
+        None
     }
     fn capability(&self, _: &App) -> Capability {
         Capability::ReadWrite
@@ -491,6 +508,7 @@ pub trait ItemHandle: 'static + Send {
     ) -> gpui::Subscription;
     fn tab_content(&self, params: TabContentParams, window: &Window, cx: &App) -> AnyElement;
     fn tab_content_text(&self, detail: usize, cx: &App) -> SharedString;
+    fn dock_tab(&self, cx: &App) -> Option<DockTab>;
     fn suggested_filename(&self, cx: &App) -> SharedString;
     fn tab_icon(&self, window: &Window, cx: &App) -> Option<Icon>;
     fn tab_tooltip_text(&self, cx: &App) -> Option<SharedString>;
@@ -534,6 +552,7 @@ pub trait ItemHandle: 'static + Send {
     fn item_id(&self) -> EntityId;
     fn to_any_view(&self) -> AnyView;
     fn is_dirty(&self, cx: &App) -> bool;
+    fn running_process(&self, cx: &App) -> Option<(EntityId, String)>;
     fn capability(&self, cx: &App) -> Capability;
     fn toggle_read_only(&self, window: &mut Window, cx: &mut App);
     fn has_deleted_file(&self, cx: &App) -> bool;
@@ -639,6 +658,10 @@ impl<T: Item> ItemHandle for Entity<T> {
     }
     fn tab_content_text(&self, detail: usize, cx: &App) -> SharedString {
         self.read(cx).tab_content_text(detail, cx)
+    }
+
+    fn dock_tab(&self, cx: &App) -> Option<DockTab> {
+        self.read(cx).dock_tab(cx)
     }
 
     fn suggested_filename(&self, cx: &App) -> SharedString {
@@ -1045,6 +1068,10 @@ impl<T: Item> ItemHandle for Entity<T> {
 
     fn is_dirty(&self, cx: &App) -> bool {
         self.read(cx).is_dirty(cx)
+    }
+
+    fn running_process(&self, cx: &App) -> Option<(EntityId, String)> {
+        self.read(cx).running_process(cx)
     }
 
     fn capability(&self, cx: &App) -> Capability {

@@ -9,7 +9,6 @@ use language::Buffer;
 use settings::{Settings as _, SettingsLocation};
 use std::{borrow::Cow, path::Path, sync::Arc};
 use task::TaskTemplate;
-use util::ResultExt as _;
 
 pub(crate) fn discover(
     buffer: Option<&gpui::Entity<Buffer>>,
@@ -88,19 +87,11 @@ pub(crate) fn discover(
                     } else {
                         manager_path.to_path_buf()
                     };
-                    if let Some(command) = crate::development_environment::quote_path_for_task(
-                        &manager_path,
-                        &task.shell,
-                        true,
-                    )
-                    .log_err()
-                    {
-                        task.command = command;
-                        task.label = format!(
-                            "{manager} run {}",
-                            task.args.get(1).map(String::as_str).unwrap_or_default()
-                        );
-                    }
+                    task.command = manager_path.to_string_lossy().into_owned();
+                    task.label = format!(
+                        "{manager} run {}",
+                        task.args.get(1).map(String::as_str).unwrap_or_default()
+                    );
                 }
                 let project_name = if project.path.is_empty() {
                     root.file_name()
@@ -109,6 +100,8 @@ pub(crate) fn discover(
                 } else {
                     project.path.as_unix_str().to_owned()
                 };
+                task.tab_title =
+                    task::TaskTab::suggest(&task.command, &task.args, Some(&directory)).title;
                 task.label.push_str(&format!(" · {project_name}"));
             }
             candidates.extend(tasks.into_iter().map(|task| {
@@ -174,7 +167,6 @@ async fn discover_directory(
                 ),
                 ..Default::default()
             });
-            run.literal_args = true;
             tasks.push(run);
         }
     }
@@ -254,15 +246,7 @@ async fn discover_directory(
                 ".venv/bin/python"
             });
             if fs.is_file(&interpreter).await {
-                if let Some(command) = crate::development_environment::quote_path_for_task(
-                    &interpreter,
-                    &test.shell,
-                    true,
-                )
-                .log_err()
-                {
-                    test.command = command;
-                }
+                test.command = interpreter.to_string_lossy().into_owned();
             }
         }
         test.test_report = Some(task::test_report::TestReportConfig {
@@ -404,6 +388,7 @@ fn candidate(label: &str, command: &str, args: &[&str], cwd: &str) -> TaskTempla
         label: label.into(),
         command: command.into(),
         args: args.iter().map(|argument| (*argument).into()).collect(),
+        literal_args: true,
         cwd: Some(cwd.into()),
         show_command: true,
         show_summary: true,
@@ -444,12 +429,14 @@ mod tests {
             tasks
                 .iter()
                 .any(|(_, task)| task.label == "Maven: Spring Boot Run · backend"
+                    && task.tab_title.as_deref() == Some("backend")
                     && task.command == "mvn")
         );
         assert!(
             tasks
                 .iter()
-                .any(|(_, task)| task.label == "pnpm run dev · frontend")
+                .any(|(_, task)| task.label == "pnpm run dev · frontend"
+                    && task.tab_title.as_deref() == Some("pnpm dev"))
         );
         assert!(
             tasks

@@ -271,14 +271,14 @@ async fn test_task_list_sorting(cx: &mut TestAppContext) {
         resolved_task_names(&inventory, None, cx).await,
         vec![
             "worktree_task_1".to_string(),
-            "1_a_task".to_string(),
+            "3_task".to_string(),
             "1_task".to_string(),
             "2_task".to_string(),
-            "3_task".to_string(),
+            "1_a_task".to_string(),
             "10_hello".to_string(),
             "11_hello".to_string(),
         ],
-        "After global tasks update, worktree task usage is not erased and it's the first still; global task is back to regular order as its file was updated"
+        "Editing the global file preserves the order of the remaining recent tasks"
     );
 
     register_task_used(&inventory, "11_hello", cx).await;
@@ -291,10 +291,10 @@ async fn test_task_list_sorting(cx: &mut TestAppContext) {
         vec![
             "11_hello".to_string(),
             "worktree_task_1".to_string(),
-            "1_a_task".to_string(),
+            "3_task".to_string(),
             "1_task".to_string(),
             "2_task".to_string(),
-            "3_task".to_string(),
+            "1_a_task".to_string(),
             "10_hello".to_string(),
         ],
     );
@@ -446,7 +446,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             TaskSourceKind::Worktree {
                 id: worktree_1,
                 directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".zed\"".into(),
+                id_base: "local worktree tasks from directory \".novcode\"".into(),
             },
             common_name.to_string(),
         ),
@@ -454,7 +454,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             TaskSourceKind::Worktree {
                 id: worktree_1,
                 directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".zed\"".into(),
+                id_base: "local worktree tasks from directory \".novcode\"".into(),
             },
             "worktree_1".to_string(),
         ),
@@ -464,7 +464,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             TaskSourceKind::Worktree {
                 id: worktree_2,
                 directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".zed\"".into(),
+                id_base: "local worktree tasks from directory \".novcode\"".into(),
             },
             common_name.to_string(),
         ),
@@ -472,7 +472,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             TaskSourceKind::Worktree {
                 id: worktree_2,
                 directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".zed\"".into(),
+                id_base: "local worktree tasks from directory \".novcode\"".into(),
             },
             "worktree_2".to_string(),
         ),
@@ -606,6 +606,235 @@ async fn test_zed_tasks_take_precedence_over_vscode(cx: &mut TestAppContext) {
         !resolved.iter().any(|name| name == "vscode_task"),
         "Previously used .vscode tasks should not appear when .zed tasks exist, got: {resolved:?}"
     );
+}
+
+#[gpui::test]
+async fn run_inherits_terminal_profile_from_its_worktree(cx: &mut TestAppContext) {
+    use settings::SettingsStore;
+    use task::{Shell, SpawnInTerminal};
+
+    cx.update(|cx| {
+        let mut store = SettingsStore::test(cx);
+        store
+            .set_user_settings(r#"{"terminal":{"shell":{"program":"cmd.exe"}}}"#, cx)
+            .unwrap();
+        cx.set_global(store);
+    });
+    let fs = fs::FakeFs::new(cx.executor());
+    let first = Path::new(util::path!("/first"));
+    let second = Path::new(util::path!("/second"));
+    let package = r#"{"scripts":{"dev":"vite"},"packageManager":"pnpm@10.0.0"}"#;
+    fs.insert_tree(first, json!({"frontend":{"package.json":package}}))
+        .await;
+    fs.insert_tree(second, json!({
+        ".novcode":{"settings.json":r#"{"terminal":{"shell":{"with_arguments":{"program":"pwsh.exe","args":["-NoProfile"]}}}}"#},
+        "frontend":{"package.json":package}
+    })).await;
+    let project = project::Project::test(fs, [first, second], cx).await;
+    cx.run_until_parked();
+    let resolve = |task: SpawnInTerminal, cx: &mut TestAppContext| {
+        project.read_with(cx, |project, cx| project.task_shell(&task, cx))
+    };
+    let discovered = project
+        .read_with(cx, |project, cx| {
+            project
+                .task_store()
+                .read(cx)
+                .task_inventory()
+                .unwrap()
+                .read(cx)
+                .list_tasks(None, None, None, cx)
+        })
+        .await;
+    let (source, task) = discovered
+        .into_iter()
+        .find(|(_, template)| {
+            template.command == "pnpm"
+                && template.args == ["run", "dev"]
+                && template.cwd.as_deref().map(Path::new) == Some(first.join("frontend").as_path())
+        })
+        .expect("discover pnpm dev from the new project's package.json");
+    let task = task
+        .resolve_task(&source.to_id_base(), &Default::default())
+        .unwrap()
+        .resolved;
+    let global = resolve(task.clone(), cx).await.unwrap();
+    assert_eq!(task.tab.title.as_deref(), Some("pnpm dev"));
+    assert_eq!(global, Shell::Program("cmd.exe".into()));
+    #[cfg(windows)]
+    {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("pnpm.cmd"),
+            "@echo off\r\necho cmd-shim %*\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            directory.path().join("pnpm.ps1"),
+            "throw 'Unexpected PowerShell shim'",
+        )
+        .unwrap();
+        let output = task::ShellBuilder::new(&global, true)
+            .literal_args()
+            .build_std_command(task.command.clone(), &task.args)
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            "cmd-shim run dev"
+        );
+    }
+    let task = SpawnInTerminal {
+        cwd: Some(second.join("frontend")),
+        ..task
+    };
+    assert_eq!(
+        resolve(task.clone(), cx).await.unwrap(),
+        Shell::WithArguments {
+            program: "pwsh.exe".into(),
+            args: vec!["-NoProfile".into()],
+            title_override: None,
+        }
+    );
+    let task = SpawnInTerminal {
+        shell: Shell::Program("bash".into()),
+        ..task
+    };
+    assert_eq!(
+        resolve(task, cx).await.unwrap(),
+        Shell::Program("bash".into())
+    );
+}
+
+#[gpui::test]
+async fn saved_configuration_refreshes_scoped_recent_tasks(cx: &mut TestAppContext) {
+    use task::{TaskContext, TaskTemplate};
+
+    init_test(cx);
+    let inventory = cx.update(Inventory::new);
+    let tree = WorktreeId::from_usize(1);
+    let other_tree = WorktreeId::from_usize(2);
+    let label = "pnpm run dev · frontend";
+    let template = TaskTemplate {
+        label: label.into(),
+        command: "pnpm".into(),
+        args: vec!["run".into(), "dev".into()],
+        env: [("MODE".into(), "old override".into())]
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    let context = TaskContext {
+        project_env: [("MODE".into(), "inherited".into())].into_iter().collect(),
+        ..Default::default()
+    };
+    let mut launched = Vec::new();
+    for (id, module) in [
+        (tree, "app/frontend"),
+        (tree, "different"),
+        (other_tree, "app/frontend"),
+    ] {
+        let source = TaskSourceKind::Worktree {
+            id,
+            directory_in_worktree: rel_path(module).into(),
+            id_base: "manifest:test".into(),
+        };
+        let task = template
+            .resolve_task(&source.to_id_base(), &context)
+            .unwrap();
+        launched.push((source.clone(), task.clone()));
+        inventory.update(cx, |inventory, _| inventory.task_scheduled(source, task));
+    }
+    let location = SettingsLocation {
+        worktree_id: tree,
+        path: rel_path("app/.novcode"),
+    };
+    let saved = json!([{
+        "label": label, "tab_title": "web preview", "command": "pnpm.cmd", "args": ["run", "preview"], "cwd": "new-directory"
+    }])
+    .to_string();
+    inventory.update(cx, |inventory, _| {
+        inventory
+            .update_file_based_tasks(TaskSettingsLocation::Worktree(location), Some(&saved))
+            .unwrap();
+        let (source, recent) = inventory
+            .last_scheduled_task(Some(&launched[0].1.id))
+            .unwrap();
+        let (old_source, old_selection) = launched[0].clone();
+        assert_eq!(
+            inventory.current_configuration(old_source, old_selection),
+            Some((source.clone(), recent.clone()))
+        );
+        assert_eq!(
+            source,
+            TaskSourceKind::for_task_file(&TaskSettingsLocation::Worktree(location))
+        );
+        assert_eq!(recent.resolved.command.as_deref(), Some("pnpm.cmd"));
+        assert_eq!(recent.resolved.args, ["run", "preview"]);
+        assert_eq!(recent.resolved.tab.title.as_deref(), Some("web preview"));
+        assert_eq!(recent.resolved.full_label, label);
+        assert_eq!(
+            recent.resolved.cwd.as_deref(),
+            Some(Path::new("new-directory"))
+        );
+        assert_eq!(recent.resolved.env["MODE"], "inherited");
+        for (_, other) in &launched[1..] {
+            let (_, other_recent) = inventory.last_scheduled_task(Some(&other.id)).unwrap();
+            assert_eq!(other_recent.resolved.command.as_deref(), Some("pnpm"));
+        }
+        inventory.task_scheduled(source, recent);
+    });
+    let contexts = Arc::new(TaskContexts {
+        active_worktree_context: Some((tree, context)),
+        ..Default::default()
+    });
+    let (recent, current) = inventory
+        .update(cx, |inventory, cx| {
+            inventory.used_and_current_resolved_tasks(contexts, cx)
+        })
+        .await;
+    assert_eq!(
+        recent
+            .iter()
+            .filter(|(_, task)| task.resolved.command.as_deref() == Some("pnpm.cmd"))
+            .count(),
+        1
+    );
+    assert!(
+        !current
+            .iter()
+            .any(|(_, task)| task.original_task().label == label)
+    );
+    inventory.update(cx, |inventory, _| {
+        let (source, before_edit) = inventory
+            .last_scheduled_task(Some(&launched[0].1.id))
+            .unwrap();
+        let edited = json!([{"label":label,"command":"node","args":["server.js"]}]).to_string();
+        inventory
+            .update_file_based_tasks(TaskSettingsLocation::Worktree(location), Some(&edited))
+            .unwrap();
+        let (_, fresh) = inventory
+            .current_configuration(source.clone(), before_edit.clone())
+            .unwrap();
+        assert_eq!(fresh.resolved.command.as_deref(), Some("node"));
+        assert_eq!(fresh.resolved.args, ["server.js"]);
+        assert_eq!(fresh.resolved.tab.title, None);
+        inventory
+            .update_file_based_tasks(TaskSettingsLocation::Worktree(location), None)
+            .unwrap();
+        assert!(
+            inventory
+                .last_scheduled_task(Some(&launched[0].1.id))
+                .is_none()
+        );
+        assert!(
+            inventory
+                .current_configuration(source, before_edit)
+                .is_none()
+        );
+    });
 }
 
 fn init_test(_cx: &mut TestAppContext) {

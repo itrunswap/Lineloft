@@ -1,3 +1,4 @@
+mod dock_tab;
 pub mod docker_tool;
 mod persistence;
 pub mod terminal_element;
@@ -155,6 +156,7 @@ pub struct TerminalView {
     blinking_terminal_enabled: bool,
     needs_serialize: bool,
     custom_title: Option<String>,
+    dock_number: Option<usize>,
     hover: Option<HoverTarget>,
     hover_tooltip_update: Task<()>,
     workspace_id: Option<WorkspaceId>,
@@ -312,6 +314,7 @@ impl TerminalView {
             scroll_handle,
             needs_serialize: false,
             custom_title: None,
+            dock_number: None,
             ime_state: None,
             self_handle: cx.entity().downgrade(),
             rename_editor: None,
@@ -521,7 +524,7 @@ impl TerminalView {
             } else {
                 // Only set custom_title if the text differs from the terminal's dynamic title.
                 // This prevents subtle layout changes when clicking away without making changes.
-                let terminal_title = self.terminal.read(cx).title(true);
+                let terminal_title = self.default_rename_title(cx);
                 if new_label == terminal_title {
                     None
                 } else {
@@ -530,6 +533,7 @@ impl TerminalView {
             };
             self.set_custom_title(label, cx);
         }
+        cx.emit(ItemEvent::UpdateTab);
         cx.notify();
         self.focus_handle.focus(window, cx);
     }
@@ -547,7 +551,7 @@ impl TerminalView {
         let current_label = self
             .custom_title
             .clone()
-            .unwrap_or_else(|| self.terminal.read(cx).title(true));
+            .unwrap_or_else(|| self.default_rename_title(cx));
 
         let rename_editor = cx.new(|cx| Editor::single_line(window, cx));
         let rename_editor_subscription = cx.subscribe_in(&rename_editor, window, {
@@ -571,6 +575,7 @@ impl TerminalView {
 
         self.rename_editor = Some(rename_editor.clone());
         self.rename_editor_subscription = Some(rename_editor_subscription);
+        cx.emit(ItemEvent::UpdateTab);
 
         rename_editor.update(cx, |editor, cx| {
             editor.set_text(current_label, window, cx);
@@ -1174,6 +1179,11 @@ impl TerminalView {
         self._terminal_subscriptions =
             subscribe_for_terminal_events(&terminal, self.workspace.clone(), window, cx);
         self.terminal = terminal;
+        if self.dock_number.is_some() {
+            self.register_dock_tab(cx);
+        }
+        cx.emit(ItemEvent::UpdateTab);
+        cx.notify();
     }
 
     fn rerun_button(&self, task: &TaskState) -> Option<IconButton> {
@@ -1581,25 +1591,12 @@ impl Render for TerminalView {
 impl Item for TerminalView {
     type Event = ItemEvent;
 
-    fn tab_tooltip_content(&self, cx: &App) -> Option<TabTooltipContent> {
-        Some(TabTooltipContent::Custom(Box::new(Tooltip::element({
-            let terminal = self.terminal().read(cx);
-            let title = terminal.title(false);
-            let pid = terminal.pid_getter()?.fallback_pid();
+    fn dock_tab(&self, cx: &App) -> Option<workspace::item::DockTab> {
+        Some(self.dock_tab_presentation(cx))
+    }
 
-            move |_, _| {
-                v_flex()
-                    .gap_1()
-                    .child(Label::new(title.clone()))
-                    .child(h_flex().flex_grow_1().child(Divider::horizontal()))
-                    .child(
-                        Label::new(format!("Process ID (PID): {}", pid))
-                            .color(Color::Muted)
-                            .size(LabelSize::Small),
-                    )
-                    .into_any_element()
-            }
-        }))))
+    fn tab_tooltip_content(&self, cx: &App) -> Option<TabTooltipContent> {
+        settings::ActiveWorkbenchUi::is_fleet(cx).then(|| self.session_tooltip(cx))
     }
 
     fn tab_content(&self, params: TabContentParams, _window: &Window, cx: &App) -> AnyElement {
@@ -1676,31 +1673,8 @@ impl Item for TerminalView {
                             .color(params.text_color(cx))
                             .when(self.is_renaming(), |this| this.alpha(0.)),
                     )
-                    .when_some(self.rename_editor.clone(), |this, editor| {
-                        let self_handle = self.self_handle.clone();
-                        let self_handle_cancel = self.self_handle.clone();
-                        this.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .size_full()
-                                .child(editor)
-                                .on_action(move |_: &menu::Confirm, window, cx| {
-                                    self_handle
-                                        .update(cx, |this, cx| {
-                                            this.finish_renaming(true, window, cx)
-                                        })
-                                        .ok();
-                                })
-                                .on_action(move |_: &menu::Cancel, window, cx| {
-                                    self_handle_cancel
-                                        .update(cx, |this, cx| {
-                                            this.finish_renaming(false, window, cx)
-                                        })
-                                        .ok();
-                                }),
-                        )
+                    .when_some(self.rename_input(), |this, editor| {
+                        this.child(div().absolute().top_0().left_0().size_full().child(editor))
                     }),
             )
             .into_any()
@@ -1927,6 +1901,13 @@ impl Item for TerminalView {
             Some(task) => task.status == TaskStatus::Running,
             None => self.has_bell(),
         }
+    }
+
+    fn running_process(&self, cx: &App) -> Option<(gpui::EntityId, String)> {
+        let terminal = self.terminal.read(cx);
+        terminal
+            .has_running_command()
+            .then(|| (self.terminal.entity_id(), terminal.title(false)))
     }
 
     fn has_conflict(&self, _cx: &App) -> bool {

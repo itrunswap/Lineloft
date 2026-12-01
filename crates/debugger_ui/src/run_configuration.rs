@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result, bail};
 use gpui::{Action as _, Entity, EventEmitter, Focusable, Subscription, Task, WeakEntity};
 use language::Buffer;
-use project::{Project, TaskSourceKind, WorktreeId};
+use project::{Project, TaskSourceKind, WorktreeId, task_store::TaskSettingsLocation};
 use serde_json::{Value, json};
 use task::{BeforeLaunch, DebugScenario, LaunchStep, TaskTemplate};
 use ui::{
@@ -63,6 +63,7 @@ pub(super) struct RunConfiguration {
     path: PathBuf,
     original: Option<Value>,
     label: Entity<InputField>,
+    tab_title: Entity<InputField>,
     command: Entity<InputField>,
     arguments: Vec<Entity<InputField>>,
     arguments_as_string: bool,
@@ -130,6 +131,7 @@ impl RunConfiguration {
         self._subscriptions.clear();
         let fields = [
             &self.label,
+            &self.tab_title,
             &self.command,
             &self.cwd,
             &self.java_module,
@@ -398,11 +400,12 @@ impl RunConfiguration {
                         cx,
                     );
                 } else {
+                    let project_path = workspace.project().read(cx).find_project_path(&path, cx);
                     workspace.schedule_task(
-                        TaskSourceKind::AbsPath {
-                            id_base: std::borrow::Cow::Owned(path.to_string_lossy().into_owned()),
-                            abs_path: path,
-                        },
+                        TaskSourceKind::for_task_file(&TaskSettingsLocation::for_file(
+                            &path,
+                            project_path.as_ref(),
+                        )),
                         &serde_json::from_value(value)?,
                         &context,
                         false,
@@ -454,7 +457,10 @@ impl RunConfiguration {
         let result = workspace.update(cx, |workspace, cx| {
             let project = workspace.project().clone();
             let saved_source = source.as_ref().filter(|kind| super::run_menu::is_saved(kind));
-            let root = worktree.or_else(|| project.read(cx).visible_worktrees(cx).next().map(|tree| tree.read(cx).id()));
+            let root = match source.as_ref() {
+                Some(TaskSourceKind::Worktree { id, .. }) => Some(*id),
+                _ => worktree.or_else(|| project.read(cx).visible_worktrees(cx).next().map(|tree| tree.read(cx).id())),
+            };
             let path = match saved_source {
                 Some(TaskSourceKind::AbsPath { abs_path, .. }) => abs_path.clone(),
                 Some(TaskSourceKind::Worktree { id, directory_in_worktree, .. }) if directory_in_worktree.as_unix_str().ends_with(".novcode") => {
@@ -477,6 +483,8 @@ impl RunConfiguration {
             let new = saved_source.is_none() || source.as_ref().is_some_and(|kind| matches!(kind, TaskSourceKind::Worktree { directory_in_worktree, .. } if directory_in_worktree.as_unix_str().ends_with(".vscode")));
             let view = cx.new(|cx| {
                 let label = field(if configuration.label().is_empty() { "New Configuration" } else { configuration.label() }, "Configuration name", window, cx);
+                let initial_title = if new && source.is_some() { "" } else { value["tab_title"].as_str().unwrap_or_default() };
+                let tab_title = field(initial_title, "Use configuration name", window, cx);
                 let command = field(value[configuration.entry_key()].as_str().unwrap_or_default(), "Command / entry point", window, cx);
                 let cwd = field(value["cwd"].as_str().unwrap_or_default(), "Use project directory", window, cx);
                 let arguments = argument_values(&value["args"]).iter().map(|value| field(value, "Argument", window, cx)).collect();
@@ -497,7 +505,7 @@ impl RunConfiguration {
                     maven_profiles: field("", "For example: local", window, cx),
                     spring_arguments: field("", "For example: --server.port=8080", window, cx),
                     configuration, workspace: workspace.weak_handle(), configuration_path, launch_context, buffer: None, path: path.clone(), original: None,
-                    label, command, arguments, cwd, environment, before_launch, steps,
+                    label, tab_title, command, arguments, cwd, environment, before_launch, steps,
                     java_module: field(value["java"]["module"].as_str().or_else(|| value["cwd"].as_str()).unwrap_or_default(), "Application module (not the working directory)", window, cx),
                     java_main_class: field(value["java"]["main_class"].as_str().or(captured_class.as_deref()).unwrap_or_default(), "Detect automatically or enter a fully qualified class", window, cx),
                     java_candidates: Vec::new(), java_loading: false, java_discovery: None, java_source_file,
@@ -563,6 +571,37 @@ impl RunConfiguration {
             cx,
             |_, _, _| None,
         );
+    }
+
+    fn suggested_tab_title(&self, cx: &App) -> Option<String> {
+        let command = self.command.read(cx).text(cx);
+        let args = self
+            .arguments
+            .iter()
+            .map(|field| field.read(cx).text(cx).to_string())
+            .collect::<Vec<_>>();
+        let directory = if self.is_maven_run(cx) {
+            self.java_module.read(cx).text(cx)
+        } else {
+            self.cwd.read(cx).text(cx)
+        };
+        let suggestion = task::TaskTab::suggest(
+            &command,
+            &args,
+            Some(std::path::Path::new(directory.as_str())),
+        );
+        suggestion.title.or_else(|| {
+            if !self.is_java_run(cx) {
+                return None;
+            }
+            let class = self.java_main_class.read(cx).text(cx);
+            class
+                .trim()
+                .rsplit('.')
+                .next()
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned)
+        })
     }
 
     fn changes(&self, cx: &App) -> Result<Value> {
@@ -676,6 +715,15 @@ impl RunConfiguration {
             }
         }
         if matches!(self.configuration, Configuration::Task(_)) {
+            let title = self.tab_title.read(cx).text(cx);
+            if title.trim().is_empty() {
+                value
+                    .as_object_mut()
+                    .context("Expected a configuration object")?
+                    .remove("tab_title");
+            } else {
+                value["tab_title"] = title.trim().into();
+            }
             value["literal_args"] = self.literal_args.into();
             value["allow_concurrent_runs"] = self.parallel.into();
             if self.parallel {
@@ -740,6 +788,26 @@ impl RunConfiguration {
                 this.saving = false;
                 match &result {
                     Ok(()) => {
+                        // Make Save immediately visible to Recent, including when the file watcher
+                        // has not yet delivered its notification.
+                        if matches!(this.configuration, Configuration::Task(_))
+                            && !buffer.read(cx).is_dirty()
+                        {
+                            let project = project.read(cx);
+                            if let Some(inventory) =
+                                project.task_store().read(cx).task_inventory().cloned()
+                            {
+                                let path = project.find_project_path(&this.path, cx);
+                                let location =
+                                    TaskSettingsLocation::for_file(&this.path, path.as_ref());
+                                let content = buffer.read(cx).text();
+                                inventory
+                                    .update(cx, |inventory, _| {
+                                        inventory.update_file_based_tasks(location, Some(&content))
+                                    })
+                                    .log_err();
+                            }
+                        }
                         this.original = Some(value);
                         this.dirty = this.revision != revision;
                         this.error = None;
@@ -1228,8 +1296,17 @@ impl Render for RunConfiguration {
                         window.dispatch_action(zed_actions::OpenSettingsPage { page: "Toolchains".into(), target }.boxed_clone(), cx);
                     }))))
                 .child(form_row("Before launch", preparation))
-                .child(Button::new("run-advanced", if self.advanced { "Hide Advanced Options" } else { "Advanced Options" }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); })))
+                .child(div().debug_selector(|| "run-advanced-options".into()).child(Button::new("run-advanced", if self.advanced { "Hide Advanced Options" } else { "Advanced Options" }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); }))))
                 .when(self.advanced && is_task, |this| this.child(v_flex().gap_2()
+                    .child(form_row("Tab title", h_flex().gap_2().child(div().flex_1().min_w_0().child(self.tab_title.clone()))
+                        .when_some(self.suggested_tab_title(cx), |row, title| {
+                            row.child(div().debug_selector(|| "run-suggested-title".into()).child(Button::new("use-suggested-tab-title", format!("Use {title}"))
+                                .disabled(self.tab_title.read(cx).text(cx).as_str() == title)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.tab_title.update(cx, |field, cx| field.set_text(&title, window, cx));
+                                    this.mark_dirty(cx);
+                                }))))
+                        })))
                     .child(Switch::new("run-literal-args", ToggleState::from(self.literal_args)).label("Quote argument values automatically").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.literal_args = *state == ToggleState::Selected; this.mark_dirty(cx); })))
                     .child(Switch::new("run-parallel", ToggleState::from(self.parallel)).label("Allow concurrent instances").label_position(SwitchLabelPosition::End).on_click(cx.listener(|this, state: &ToggleState, _, cx| { this.parallel = *state == ToggleState::Selected; this.mark_dirty(cx); })))))
                 .when_some(self.error.clone(), |this, error| this.child(Label::new(error).color(Color::Error)))
@@ -1295,7 +1372,22 @@ mod tests {
             assert_eq!(form.java_module.read(cx).text(cx), path!("/reactor/app"));
             assert_eq!(form.cwd.read(cx).text(cx), path!("/reactor"));
             assert_eq!(form.java_candidates.len(), 2);
+            assert_eq!(form.suggested_tab_title(cx).as_deref(), Some("app"));
         });
+        cx.simulate_resize(gpui::size(px(1150.), px(1200.)));
+        let advanced = cx.debug_bounds("run-advanced-options").unwrap();
+        cx.simulate_click(
+            gpui::point(advanced.left() + px(30.), advanced.center().y),
+            gpui::Modifiers::none(),
+        );
+        cx.run_until_parked();
+        let suggestion = cx.debug_bounds("run-suggested-title").unwrap();
+        cx.simulate_click(suggestion.center(), gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(
+            form.read_with(cx, |form, cx| form.tab_title.read(cx).text(cx)),
+            "app"
+        );
         form.update_in(cx, |form, window, cx| form.persist(window, cx))
             .await
             .unwrap();
@@ -1309,6 +1401,13 @@ mod tests {
             Some("example.App")
         );
         assert_eq!(tasks[0].cwd.as_deref(), Some(path!("/reactor")));
+        assert_eq!(tasks[0].label, "Boot");
+        assert_eq!(tasks[0].tab_title.as_deref(), Some("app"));
+        form.update_in(cx, |form, window, cx| {
+            form.tab_title
+                .update(cx, |field, cx| field.set_text("", window, cx));
+            assert!(form.changes(cx).unwrap().get("tab_title").is_none());
+        });
     }
 
     #[test]
