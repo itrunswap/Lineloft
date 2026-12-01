@@ -3,10 +3,11 @@ use client::{Client, UserStore, zed_urls};
 use cloud_api_types::Plan;
 use db::kvp::KeyValueStore;
 use fs::Fs;
+use gpui::i18n::{InterfaceLocale, translate};
 use gpui::{
     Action, AnyElement, App, AppContext, AsyncWindowContext, Context, Entity, EventEmitter,
-    FocusHandle, Focusable, Global, IntoElement, KeyContext, Render, ScrollHandle, SharedString,
-    Subscription, Task, WeakEntity, Window, actions,
+    FocusHandle, Focusable, Global, IntoElement, KeyContext, PromptButton, Render, ScrollHandle,
+    SharedString, Subscription, Task, WeakEntity, Window, actions,
 };
 use notifications::status_toast::StatusToast;
 use project::agent_server_store::AllAgentServersSettings;
@@ -356,13 +357,17 @@ impl Render for Onboarding {
                                             .child(
                                                 v_flex()
                                                     .child(
-                                                        Headline::new("Welcome to NovCode")
-                                                            .size(HeadlineSize::Small),
+                                                        Headline::new(translate(
+                                                            cx,
+                                                            "Welcome to NovCode",
+                                                        ))
+                                                        .size(HeadlineSize::Small),
                                                     )
                                                     .child(
-                                                        Label::new(
+                                                        Label::new(translate(
+                                                            cx,
                                                             "A multi-language editor, built on Zed",
-                                                        )
+                                                        ))
                                                         .color(Color::Muted)
                                                         .size(LabelSize::Small)
                                                         .italic(),
@@ -370,7 +375,7 @@ impl Render for Onboarding {
                                             ),
                                     )
                                     .child({
-                                        Button::new("finish_setup", "Finish Setup")
+                                        Button::new("finish_setup", translate(cx, "Finish Setup"))
                                             .style(ButtonStyle::Filled)
                                             .size(ButtonSize::Medium)
                                             .width(rems_from_px(200_f32))
@@ -403,8 +408,8 @@ impl Focusable for Onboarding {
 impl Item for Onboarding {
     type Event = ItemEvent;
 
-    fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        "Onboarding".into()
+    fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
+        translate(cx, "Onboarding").into()
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {
@@ -489,27 +494,35 @@ pub async fn handle_import_vscode_settings(
             Ok(vscode_settings) => vscode_settings,
             Err(err) => {
                 zlog::error!("{err:?}");
-                let _ = cx.prompt(
-                    gpui::PromptLevel::Info,
-                    &format!("Could not find or load a {source} settings file"),
-                    None,
-                    &["OK"],
-                );
+                if let Ok(locale) = cx.update(|_, cx| InterfaceLocale::current(cx)) {
+                    let _ = cx.prompt(
+                        gpui::PromptLevel::Info,
+                        &locale
+                            .text("Could not find or load a {source} settings file")
+                            .replace("{source}", &source.to_string()),
+                        None,
+                        &[PromptButton::ok(locale.text("OK"))],
+                    );
+                }
                 return;
             }
         };
 
     if !skip_prompt {
+        let Ok(locale) = cx.update(|_, cx| InterfaceLocale::current(cx)) else {
+            return;
+        };
+        let message = locale.text("Importing {source} settings may overwrite your existing settings. Will import settings from {path}")
+            .replace("{source}", &source.to_string())
+            .replace("{path}", &truncate_and_remove_front(&vscode_settings.path.to_string_lossy(), 128));
         let prompt = cx.prompt(
             gpui::PromptLevel::Warning,
-            &format!(
-                "Importing {} settings may overwrite your existing settings. \
-                Will import settings from {}",
-                vscode_settings.source,
-                truncate_and_remove_front(&vscode_settings.path.to_string_lossy(), 128),
-            ),
+            &message,
             None,
-            &["Import", "Cancel"],
+            &[
+                PromptButton::new(locale.text("Import")),
+                PromptButton::cancel(locale.text("Cancel")),
+            ],
         );
         let result = cx.spawn(async move |_| prompt.await.ok()).await;
         if result != Some(0) {
@@ -517,24 +530,25 @@ pub async fn handle_import_vscode_settings(
         }
     };
 
+    let source_path = vscode_settings.path.clone();
     let Ok(result_channel) = cx.update(|_, cx| {
-        let source = vscode_settings.source;
-        let path = vscode_settings.path.clone();
-        let result_channel = cx
-            .global::<SettingsStore>()
-            .import_vscode_settings(fs, vscode_settings);
-        zlog::info!("Imported {source} settings from {}", path.display());
-        result_channel
+        cx.global::<SettingsStore>()
+            .import_vscode_settings(fs, vscode_settings)
     }) else {
         return;
     };
 
-    let result = result_channel.await;
+    let result = result_channel
+        .await
+        .map_err(anyhow::Error::from)
+        .and_then(|result| result);
     workspace
         .update_in(cx, |workspace, _, cx| match result {
-            Ok(_) => {
+            Ok(()) => {
+                zlog::info!("Imported {source} settings from {}", source_path.display());
                 let confirmation_toast = StatusToast::new(
-                    format!("Your {} settings were successfully imported.", source),
+                    translate(cx, "Your {source} settings were successfully imported.")
+                        .replace("{source}", &source.to_string()),
                     cx,
                     |this, _| {
                         this.icon(
@@ -555,17 +569,18 @@ pub async fn handle_import_vscode_settings(
                 });
                 workspace.toggle_status_toast(confirmation_toast, cx);
             }
-            Err(_) => {
+            Err(err) => {
+                zlog::error!("Failed to import {source} settings: {err:#}");
                 let error_toast = StatusToast::new(
-                    "Failed to import settings. See log for details",
+                    translate(cx, "Failed to import settings. See log for details"),
                     cx,
-                    |this, _| {
+                    |this, cx| {
                         this.icon(
                             Icon::new(IconName::Close)
                                 .size(IconSize::Small)
                                 .color(Color::Error),
                         )
-                        .action("Open Log", |window, cx| {
+                        .action(translate(cx, "Open Log"), |window, cx| {
                             window.dispatch_action(workspace::OpenLog.boxed_clone(), cx)
                         })
                         .dismiss_button(true)

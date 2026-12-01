@@ -206,7 +206,9 @@ settings.json**。
 
 ## 3. 设置文件、项目配置与数据目录
 
-在支持中文界面的版本中，打开 **Settings → Global → General → Display Language**，选择 **简体中文**。已有窗口会立即切换，当前文件、终端和运行任务会保留。在设置搜索框输入 `ui_language` 可以随时找回此选项。
+点击右上角齿轮，选择 **Display Language…（界面语言…）→ 简体中文**。已有窗口会立即切换，当前文件、终端和运行任务会保留。需要切回英文时，在同一个下拉框选择 **English**。
+
+也可以在 **Settings → Global → General → Display Language** 找到此项，或在设置搜索框输入 `ui_language`。在 Windows 默认键位下，按 `Ctrl+Shift+P` 后输入 `中文` 或 `English`，同样可以找到切换界面语言的命令。
 
 语言选项写入用户设置。`"ui_language": "en"` 为默认英文，`"zh-CN"` 为简体中文，`"system"` 按操作系统的首选显示语言选择，缺少匹配时使用英文。工作台操作和状态使用所选语言，项目名称、启动命令和第三方工具的输出保留原文。
 

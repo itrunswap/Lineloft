@@ -29,6 +29,7 @@ use call::ActiveCall;
 use client::{Client, UserStore, zed_urls};
 use command_palette_hooks::CommandPaletteFilter;
 
+use gpui::i18n::translate;
 use gpui::{
     Action, Anchor, Animation, AnimationExt, AnyElement, App, Context, Element, Entity, Focusable,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render,
@@ -1031,19 +1032,26 @@ impl TitleBar {
         let nickname = nickname.unwrap_or_else(|| host.clone());
 
         let (indicator_color, meta) = match self.project.read(cx).remote_connection_state(cx)? {
-            remote::ConnectionState::Connecting => (Color::Info, format!("Connecting to: {host}")),
-            remote::ConnectionState::Connected => (Color::Success, format!("Connected to: {host}")),
+            remote::ConnectionState::Connecting => (
+                Color::Info,
+                translate(cx, "Connecting to: {}").replace("{}", &host),
+            ),
+            remote::ConnectionState::Connected => (
+                Color::Success,
+                translate(cx, "Connected to: {}").replace("{}", &host),
+            ),
             remote::ConnectionState::HeartbeatMissed => (
                 Color::Warning,
-                format!("Connection attempt to {host} missed. Retrying..."),
+                translate(cx, "Connection attempt to {} missed. Retrying...").replace("{}", &host),
             ),
             remote::ConnectionState::Reconnecting => (
                 Color::Warning,
-                format!("Lost connection to {host}. Reconnecting..."),
+                translate(cx, "Lost connection to {}. Reconnecting...").replace("{}", &host),
             ),
-            remote::ConnectionState::Disconnected => {
-                (Color::Error, format!("Disconnected from {host}"))
-            }
+            remote::ConnectionState::Disconnected => (
+                Color::Error,
+                translate(cx, "Disconnected from {}").replace("{}", &host),
+            ),
         };
 
         let icon_color = match self.project.read(cx).remote_connection_state(cx)? {
@@ -1093,7 +1101,7 @@ impl TitleBar {
                         ),
                     move |_window, cx| {
                         Tooltip::with_meta(
-                            tooltip_title,
+                            translate(cx, tooltip_title),
                             Some(&OpenRemote::default()),
                             meta.clone(),
                             cx,
@@ -1112,7 +1120,7 @@ impl TitleBar {
             return None;
         }
 
-        let button = Button::new("restricted_mode_trigger", "Restricted Mode")
+        let button = Button::new("restricted_mode_trigger", translate(cx, "Restricted Mode"))
             .style(ButtonStyle::Tinted(TintColor::Warning))
             .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
                 LabelSize::Custom(WorkbenchTokens::label_size(cx))
@@ -1127,9 +1135,9 @@ impl TitleBar {
             )
             .tooltip(|_, cx| {
                 Tooltip::with_meta(
-                    "You're in Restricted Mode",
+                    translate(cx, "You're in Restricted Mode"),
                     Some(&ToggleWorktreeSecurity),
-                    "Mark this project as trusted and unlock all features",
+                    translate(cx, "Mark this project as trusted and unlock all features"),
                     cx,
                 )
             })
@@ -1158,7 +1166,7 @@ impl TitleBar {
 
         if self.project.read(cx).is_disconnected(cx) {
             return Some(
-                Button::new("disconnected", "Disconnected")
+                Button::new("disconnected", translate(cx, "Disconnected"))
                     .disabled(true)
                     .color(Color::Disabled)
                     .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
@@ -1188,12 +1196,11 @@ impl TitleBar {
                 })
                 .tab_index(0isize)
                 .tooltip(move |_, cx| {
-                    let tooltip_title = format!(
-                        "{} is sharing this project. Click to follow.",
-                        host_user.username
-                    );
+                    let tooltip_title =
+                        translate(cx, "{} is sharing this project. Click to follow.")
+                            .replace("{}", &host_user.username);
 
-                    Tooltip::with_meta(tooltip_title, None, "Click to Follow", cx)
+                    Tooltip::with_meta(tooltip_title, None, translate(cx, "Click to Follow"), cx)
                 })
                 .on_click({
                     let host_peer_id = host.peer_id;
@@ -1222,7 +1229,7 @@ impl TitleBar {
         let display_name = if let Some(ref name) = name {
             util::truncate_and_trailoff(name, MAX_PROJECT_NAME_LENGTH)
         } else {
-            "Open Recent Project".to_string()
+            translate(cx, "Open Recent Project").to_string()
         };
 
         let is_sidebar_open = self
@@ -1290,7 +1297,11 @@ impl TitleBar {
                     })
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {
-                    Tooltip::for_action("Recent Projects", &zed_actions::OpenRecent::default(), cx)
+                    Tooltip::for_action(
+                        translate(cx, "Recent Projects"),
+                        &zed_actions::OpenRecent::default(),
+                        cx,
+                    )
                 },
             )
             .anchor(gpui::Anchor::TopLeft)
@@ -1349,7 +1360,11 @@ impl TitleBar {
                     })
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {
-                    Tooltip::for_action("Recent Projects", &zed_actions::OpenRecent::default(), cx)
+                    Tooltip::for_action(
+                        translate(cx, "Recent Projects"),
+                        &zed_actions::OpenRecent::default(),
+                        cx,
+                    )
                 },
             )
             .anchor(gpui::Anchor::TopLeft)
@@ -1417,9 +1432,9 @@ impl TitleBar {
 
         let display_label: SharedString = if let Some(ref name) = creation_in_progress {
             if is_switch {
-                format!("Loading {}…", name).into()
+                translate(cx, "Loading {}…").replace("{}", name).into()
             } else {
-                format!("Creating {}…", name).into()
+                translate(cx, "Creating {}…").replace("{}", name).into()
             }
         } else {
             worktree_label.clone()
@@ -1458,9 +1473,9 @@ impl TitleBar {
                         ),
                     move |_window, cx| {
                         Tooltip::with_meta(
-                            "Worktree",
+                            translate(cx, "Worktree"),
                             Some(&zed_actions::git::Worktree),
-                            format!("Currently In Use: {}", worktree_label),
+                            translate(cx, "Currently In Use: {}").replace("{}", &worktree_label),
                             cx,
                         )
                     },
@@ -1478,7 +1493,7 @@ impl TitleBar {
                 };
 
                 let trigger = if is_detached_head {
-                    Button::new("project_branch_trigger", "Create Branch")
+                    Button::new("project_branch_trigger", translate(cx, "Create Branch"))
                         .selected_style(ButtonStyle::Tinted(TintColor::Accent))
                         .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
                             this.size(ButtonSize::Medium)
@@ -1525,12 +1540,13 @@ impl TitleBar {
                     })
                     .trigger_with_tooltip(trigger, move |_window, cx| {
                         let meta = if is_detached_head {
-                            format!("Detached HEAD: {}", branch_tooltip_label)
+                            translate(cx, "Detached HEAD: {}").replace("{}", &branch_tooltip_label)
                         } else {
-                            format!("Currently Checked Out: {}", branch_tooltip_label)
+                            translate(cx, "Currently Checked Out: {}")
+                                .replace("{}", &branch_tooltip_label)
                         };
                         Tooltip::with_meta(
-                            "Branch & Stash",
+                            translate(cx, "Branch & Stash"),
                             Some(&zed_actions::git::Branch),
                             meta,
                             cx,

@@ -6,6 +6,7 @@ use collections::{HashMap, HashSet};
 use git::repository::{Branch, delete_branch_flag};
 use git::{GitHostingProviderRegistry, parse_git_remote_url};
 use gpui::http_client::Url;
+use gpui::i18n::translate;
 use gpui::{
     Action, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Global,
     InteractiveElement, IntoElement, Modifiers, ModifiersChangedEvent, ParentElement, PromptLevel,
@@ -629,7 +630,7 @@ fn branch_filter_menu(
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<ContextMenu> {
-    ContextMenu::build(window, cx, |mut menu, _, _| {
+    ContextMenu::build(window, cx, |mut menu, _, cx| {
         menu = menu.context(focus_handle.clone());
 
         let filter_actions: [(BranchFilter, Box<dyn Action>); 3] = [
@@ -642,7 +643,7 @@ fn branch_filter_menu(
             let handler_focus = focus_handle.clone();
             let dispatched = action.boxed_clone();
             menu = menu.toggleable_entry(
-                filter.label(),
+                translate(cx, filter.label()),
                 filter == branch_filter,
                 IconPosition::End,
                 Some(action),
@@ -803,7 +804,7 @@ fn delete_branch_command(is_remote: bool, branch_name: &str, force: bool) -> Str
 
 struct BranchDeleteForceDeletePrompt {
     required_error_substrings: &'static [&'static str],
-    message: fn(&str) -> String,
+    message: &'static str,
 }
 
 impl BranchDeleteForceDeletePrompt {
@@ -817,24 +818,17 @@ impl BranchDeleteForceDeletePrompt {
 const BRANCH_DELETE_FORCE_DELETE_PROMPTS: &[BranchDeleteForceDeletePrompt] =
     &[BranchDeleteForceDeletePrompt {
         required_error_substrings: &["not fully merged"],
-        message: unmerged_branch_force_delete_prompt,
+        message: "Branch \"{}\" is not fully merged. Force delete it?",
     }];
-
-fn unmerged_branch_force_delete_prompt(branch_name: &str) -> String {
-    format!("Branch \"{branch_name}\" is not fully merged. Force delete it?")
-}
 
 // Git only reports these cases via localized stderr, so this best-effort check
 // may miss some locales and fall back to the raw error toast.
-fn force_delete_prompt_for_branch_delete_error(
-    error: &anyhow::Error,
-    branch_name: &str,
-) -> Option<String> {
+fn force_delete_prompt_for_branch_delete_error(error: &anyhow::Error) -> Option<&'static str> {
     let normalized_error_message = error.to_string().to_lowercase();
     BRANCH_DELETE_FORCE_DELETE_PROMPTS
         .iter()
         .find(|prompt| prompt.matches(&normalized_error_message))
-        .map(|prompt| (prompt.message)(branch_name))
+        .map(|prompt| prompt.message)
 }
 
 struct DeleteBranchTooltip {
@@ -870,9 +864,9 @@ impl Render for DeleteBranchTooltip {
         // merged check), so there is no separate force delete to offer for them.
         if self.is_remote {
             return Tooltip::with_meta_in(
-                "Delete Local Tracking Branch",
+                translate(cx, "Delete Local Tracking Branch"),
                 Some(&branch_picker::DeleteBranch),
-                "Does not delete the branch on the remote",
+                translate(cx, "Does not delete the branch on the remote"),
                 &self.focus_handle,
                 cx,
             )
@@ -889,7 +883,7 @@ impl Render for DeleteBranchTooltip {
             .unwrap_or(false);
         if force_delete {
             Tooltip::for_action_in(
-                "Force Delete Branch",
+                translate(cx, "Force Delete Branch"),
                 &branch_picker::ForceDeleteBranch,
                 &self.focus_handle,
                 cx,
@@ -897,9 +891,9 @@ impl Render for DeleteBranchTooltip {
             .into_any_element()
         } else {
             Tooltip::with_meta_in(
-                "Delete Branch",
+                translate(cx, "Delete Branch"),
                 Some(&branch_picker::DeleteBranch),
-                concat!("Hold ", ui::alt_key_name!(), " to force delete"),
+                translate(cx, "Hold {} to force delete").replace("{}", ui::alt_key_name!()),
                 &self.focus_handle,
                 cx,
             )
@@ -1050,7 +1044,7 @@ impl BranchListDelegate {
         let focus_handle = self.focus_handle.clone();
         move |_, cx| {
             Tooltip::for_action_in(
-                "Filter Branches",
+                translate(cx, "Filter Branches"),
                 &branch_picker::ToggleFilterMenu,
                 &focus_handle,
                 cx,
@@ -1152,16 +1146,19 @@ impl BranchListDelegate {
                     }
 
                     let force_delete_prompt = (!force)
-                        .then(|| force_delete_prompt_for_branch_delete_error(&error, entry.name()))
+                        .then(|| force_delete_prompt_for_branch_delete_error(&error))
                         .flatten();
 
                     if let Some(prompt_message) = force_delete_prompt {
                         let answer = cx.update(|window, cx| {
                             window.prompt(
                                 PromptLevel::Warning,
-                                &prompt_message,
+                                &translate(cx, prompt_message).replace("{}", entry.name()),
                                 None,
-                                &["Force Delete", "Cancel"],
+                                &[
+                                    gpui::PromptButton::new(translate(cx, "Force Delete")),
+                                    gpui::PromptButton::cancel(translate(cx, "Cancel")),
+                                ],
                                 cx,
                             )
                         })?;
@@ -1255,20 +1252,20 @@ impl PickerDelegate for BranchListDelegate {
         "branch picker"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
         match self.state {
             PickerState::List | PickerState::NewRemote | PickerState::NewBranch => {
-                "Switch or type to create a branch…"
+                translate(cx, "Switch or type to create a branch…")
             }
-            PickerState::CreateRemote(_) => "Enter a name for this remote…",
+            PickerState::CreateRemote(_) => translate(cx, "Enter a name for this remote…"),
         }
         .into()
     }
 
-    fn no_matches_text(&self, _window: &mut Window, _cx: &mut App) -> Option<SharedString> {
+    fn no_matches_text(&self, _window: &mut Window, cx: &mut App) -> Option<SharedString> {
         match self.state {
             PickerState::CreateRemote(_) => {
-                Some(SharedString::new_static("Remote name can't be empty"))
+                Some(translate(cx, "Remote name can't be empty").into())
             }
             _ => None,
         }
@@ -1388,7 +1385,7 @@ impl PickerDelegate for BranchListDelegate {
     fn render_header(
         &self,
         _window: &mut Window,
-        _cx: &mut Context<Picker<Self>>,
+        cx: &mut Context<Picker<Self>>,
     ) -> Option<AnyElement> {
         if self.branch_filter == BranchFilter::All
             || !self
@@ -1403,7 +1400,7 @@ impl PickerDelegate for BranchListDelegate {
             div()
                 .pt_1p5()
                 .mb_neg_0p5()
-                .child(ListSubHeader::new(self.branch_filter.label()).inset(true))
+                .child(ListSubHeader::new(translate(cx, self.branch_filter.label())).inset(true))
                 .into_any_element(),
         )
     }
@@ -1721,18 +1718,22 @@ impl PickerDelegate for BranchListDelegate {
         };
 
         let entry_title = match entry {
-            Entry::NewUrl { .. } => Label::new("Create Remote Repository")
+            Entry::NewUrl { .. } => Label::new(translate(cx, "Create Remote Repository"))
                 .single_line()
                 .truncate()
                 .into_any_element(),
-            Entry::NewBranch { name } => Label::new(format!("Create Branch: \"{name}\"…"))
-                .single_line()
-                .truncate()
-                .into_any_element(),
-            Entry::NewRemoteName { name, .. } => Label::new(format!("Create Remote: \"{name}\""))
-                .single_line()
-                .truncate()
-                .into_any_element(),
+            Entry::NewBranch { name } => {
+                Label::new(translate(cx, "Create Branch: \"{}\"…").replace("{}", name))
+                    .single_line()
+                    .truncate()
+                    .into_any_element()
+            }
+            Entry::NewRemoteName { name, .. } => {
+                Label::new(translate(cx, "Create Remote: \"{}\"").replace("{}", name))
+                    .single_line()
+                    .truncate()
+                    .into_any_element()
+            }
             Entry::Branch { branch, positions } => {
                 HighlightedLabel::new(branch.name().to_string(), positions.clone())
                     .single_line()
@@ -1791,7 +1792,9 @@ impl PickerDelegate for BranchListDelegate {
         };
 
         let create_from_default_button = self.default_branch.as_ref().map(|default_branch| {
-            let tooltip_label: SharedString = format!("Create New From: {default_branch}").into();
+            let tooltip_label: SharedString = translate(cx, "Create New From: {}")
+                .replace("{}", default_branch)
+                .into();
             let focus_handle = self.focus_handle.clone();
 
             IconButton::new("create_from_default", IconName::GitBranchPlus)
@@ -1838,9 +1841,11 @@ impl PickerDelegate for BranchListDelegate {
                             .child(entry_title)
                             .child({
                                 let message = match entry {
-                                    Entry::NewUrl { url } => format!("Based off {url}"),
+                                    Entry::NewUrl { url } => {
+                                        translate(cx, "Based off {}").replace("{}", url)
+                                    }
                                     Entry::NewRemoteName { url, .. } => {
-                                        format!("Based off {url}")
+                                        translate(cx, "Based off {}").replace("{}", url)
                                     }
                                     Entry::NewBranch { .. } => {
                                         if let Some(current_branch) =
@@ -1848,9 +1853,11 @@ impl PickerDelegate for BranchListDelegate {
                                                 repo.read(cx).branch.as_ref().map(|b| b.name())
                                             })
                                         {
-                                            format!("Based off {}", current_branch)
+                                            translate(cx, "Based off {}")
+                                                .replace("{}", current_branch)
                                         } else {
-                                            "Based off the current branch".to_string()
+                                            translate(cx, "Based off the current branch")
+                                                .to_string()
                                         }
                                     }
                                     Entry::Branch { .. } => String::new(),
@@ -1902,7 +1909,7 @@ impl PickerDelegate for BranchListDelegate {
                                         })
                                         .when(!has_commit, |this| {
                                             this.child(
-                                                Label::new("No commits found")
+                                                Label::new(translate(cx, "No commits found"))
                                                     .color(Color::Muted)
                                                     .size(LabelSize::Small),
                                             )
@@ -1924,19 +1931,22 @@ impl PickerDelegate for BranchListDelegate {
                                         let is_head = is_head_branch;
                                         let is_checked = is_checked_branch;
                                         let is_select_only = self.is_select_only();
-                                        Tooltip::element(move |_, _| {
+                                        Tooltip::element(move |_, cx| {
                                             v_flex()
                                                 .child(Label::new(branch_name.clone()))
                                                 .when(is_select_only && is_checked, |this| {
                                                     this.child(
-                                                        Label::new("Selected Branch")
-                                                            .size(LabelSize::Small)
-                                                            .color(Color::Muted),
+                                                        Label::new(translate(
+                                                            cx,
+                                                            "Selected Branch",
+                                                        ))
+                                                        .size(LabelSize::Small)
+                                                        .color(Color::Muted),
                                                     )
                                                 })
                                                 .when(is_head, |this| {
                                                     this.child(
-                                                        Label::new("Current Branch")
+                                                        Label::new(translate(cx, "Current Branch"))
                                                             .size(LabelSize::Small)
                                                             .color(Color::Muted),
                                                     )
@@ -2004,7 +2014,7 @@ impl PickerDelegate for BranchListDelegate {
                                 .border_t_1()
                                 .border_color(cx.theme().colors().border_variant)
                         })
-                        .child(ListSubHeader::new(section_header).inset(true))
+                        .child(ListSubHeader::new(translate(cx, section_header)).inset(true))
                 })
                 .child(list_item)
                 .into_any_element(),
@@ -2037,7 +2047,8 @@ impl PickerDelegate for BranchListDelegate {
                     .as_ref()
                     .filter(|_| matches!(selected_entry, Some(Entry::NewBranch { .. })))
                     .map(|default_branch| {
-                        let button_label = format!("Create New From: {default_branch}");
+                        let button_label =
+                            translate(cx, "Create New From: {}").replace("{}", default_branch);
 
                         Button::new("branch-from-default", button_label)
                             .key_binding(
@@ -2066,7 +2077,7 @@ impl PickerDelegate for BranchListDelegate {
                         !selected_branch.is_some_and(|branch| branch.is_head),
                         |this| {
                             this.child(
-                                Button::new("delete-branch", delete_label)
+                                Button::new("delete-branch", translate(cx, delete_label))
                                     .key_binding(
                                         KeyBinding::for_action_in(
                                             &branch_picker::DeleteBranch,
@@ -2085,7 +2096,7 @@ impl PickerDelegate for BranchListDelegate {
                         },
                     )
                     .child(
-                        Button::new("switch_branch", "Switch")
+                        Button::new("switch_branch", translate(cx, "Switch"))
                             .key_binding(
                                 KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -2100,7 +2111,7 @@ impl PickerDelegate for BranchListDelegate {
                         .justify_end()
                         .map(|this| match branch_from_default_button {
                             Some(button) => this.child(button).child(
-                                Button::new("create", "Create")
+                                Button::new("create", translate(cx, "Create"))
                                     .key_binding(
                                         KeyBinding::for_action_in(
                                             &menu::Confirm,
@@ -2121,7 +2132,8 @@ impl PickerDelegate for BranchListDelegate {
             PickerState::NewBranch => {
                 let branch_from_default_button =
                     self.default_branch.as_ref().map(|default_branch| {
-                        let button_label = format!("Create New From: {default_branch}");
+                        let button_label =
+                            translate(cx, "Create New From: {}").replace("{}", default_branch);
 
                         Button::new("branch-from-default", button_label)
                             .key_binding(
@@ -2145,7 +2157,7 @@ impl PickerDelegate for BranchListDelegate {
                             this.child(button)
                         })
                         .child(
-                            Button::new("create-new-branch", "Create")
+                            Button::new("create-new-branch", translate(cx, "Create"))
                                 .key_binding(
                                     KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
                                         .map(|kb| kb.size(rems_from_px(12_f32))),

@@ -106,8 +106,8 @@ impl PickerDelegate for BaseKeymapSelectorDelegate {
         "base keymap selector"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Select a base keymap...".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        gpui::i18n::translate(cx, "Select a base keymap...").into()
     }
 
     fn match_count(&self) -> usize {

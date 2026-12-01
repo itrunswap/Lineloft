@@ -23,6 +23,7 @@ pub use remote_connections::{navigate_to_positions, open_remote_project};
 
 use disconnected_overlay::DisconnectedOverlay;
 use fuzzy_nucleo::{StringMatch, StringMatchCandidate, match_strings};
+use gpui::i18n::translate;
 use gpui::{
     Action, AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     Subscription, Task, TaskExt, WeakEntity, Window, actions, px,
@@ -932,8 +933,8 @@ impl PickerDelegate for RecentProjectsDelegate {
         "recent projects"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Search projects…".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        translate(cx, "Search projects…").into()
     }
 
     fn match_count(&self) -> usize {
@@ -1218,11 +1219,11 @@ impl PickerDelegate for RecentProjectsDelegate {
 
     fn dismissed(&mut self, _window: &mut Window, _: &mut Context<Picker<Self>>) {}
 
-    fn no_matches_text(&self, _window: &mut Window, _cx: &mut App) -> Option<SharedString> {
+    fn no_matches_text(&self, _window: &mut Window, cx: &mut App) -> Option<SharedString> {
         let text = if self.workspaces.is_empty() && self.open_folders.is_empty() {
-            "Recently opened projects will show up here".into()
+            translate(cx, "Recently opened projects will show up here").into()
         } else {
-            "No matches".into()
+            translate(cx, "No matches").into()
         };
         Some(text)
     }
@@ -1240,7 +1241,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                     .w_full()
                     .gap_1()
                     .when(ix > 0, |this| this.mt_1().child(Divider::horizontal()))
-                    .child(ListSubHeader::new(title.clone()).inset(true))
+                    .child(ListSubHeader::new(translate(cx, title).to_owned()).inset(true))
                     .into_any_element(),
             ),
             ProjectPickerEntry::OpenFolder { index, positions } => {
@@ -1262,7 +1263,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 let focus_handle = self.focus_handle.clone();
                                 move |_, cx| {
                                     Tooltip::for_action_in(
-                                        "Remove Folder from Project",
+                                        translate(cx, "Remove Folder from Project"),
                                         &RemoveSelected,
                                         &focus_handle,
                                         cx,
@@ -1398,7 +1399,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     let focus_handle = self.focus_handle.clone();
                                     move |_, cx| {
                                         Tooltip::for_action_in(
-                                            "Open in New Window",
+                                            translate(cx, "Open in New Window"),
                                             &menu::SecondaryConfirm,
                                             &focus_handle,
                                             cx,
@@ -1427,7 +1428,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 let focus_handle = self.focus_handle.clone();
                                 move |_, cx| {
                                     Tooltip::for_action_in(
-                                        "Remove Project from Window",
+                                        translate(cx, "Remove Project from Window"),
                                         &RemoveSelected,
                                         &focus_handle,
                                         cx,
@@ -1561,9 +1562,9 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     let focus_handle = self.focus_handle.clone();
                                     move |_, cx| {
                                         Tooltip::with_meta_in(
-                                            tooltip_title,
+                                            translate(cx, tooltip_title),
                                             Some(&AddToWorkspace),
-                                            "As a multi-root folder",
+                                            translate(cx, "As a multi-root folder"),
                                             &focus_handle,
                                             cx,
                                         )
@@ -1589,7 +1590,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                             .tooltip({
                                 move |_, cx| {
                                     Tooltip::for_action_in(
-                                        secondary_confirm_tooltip,
+                                        translate(cx, secondary_confirm_tooltip),
                                         &menu::SecondaryConfirm,
                                         &focus_handle,
                                         cx,
@@ -1610,7 +1611,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 let focus_handle = self.focus_handle.clone();
                                 move |_, cx| {
                                     Tooltip::for_action_in(
-                                        "Remove from Recent Projects",
+                                        translate(cx, "Remove from Recent Projects"),
                                         &RemoveSelected,
                                         &focus_handle,
                                         cx,
@@ -1656,7 +1657,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 })
                                 .tooltip(move |_, cx| {
                                     Tooltip::with_meta(
-                                        primary_confirm_tooltip,
+                                        translate(cx, primary_confirm_tooltip),
                                         None,
                                         tooltip_path.clone(),
                                         cx,
@@ -1703,11 +1704,11 @@ impl PickerDelegate for RecentProjectsDelegate {
                         .child(
                             ListItem::new("open_local_folder")
                                 .aria_role(gpui::Role::Button)
-                                .aria_label("Open Local Folders")
+                                .aria_label(translate(cx, "Open Local Folders"))
                                 .with_picker_style(cx)
                                 .height(ui::WorkbenchStyle::row_height(cx))
                                 .rounded()
-                                .child(Label::new("Open Local Folders"))
+                                .child(Label::new(translate(cx, "Open Local Folders")))
                                 .end_slot(KeyBinding::for_action_in(
                                     &workspace::Open {
                                         create_new_window: Some(create_new_window),
@@ -1727,11 +1728,11 @@ impl PickerDelegate for RecentProjectsDelegate {
                         .child(
                             ListItem::new("open_remote_folder")
                                 .aria_role(gpui::Role::Button)
-                                .aria_label("Open Remote Folder")
+                                .aria_label(translate(cx, "Open Remote Folder"))
                                 .with_picker_style(cx)
                                 .height(ui::WorkbenchStyle::row_height(cx))
                                 .rounded()
-                                .child(Label::new("Open Remote Folder"))
+                                .child(Label::new(translate(cx, "Open Remote Folder")))
                                 .end_slot(KeyBinding::for_action(
                                     &OpenRemote {
                                         from_existing_connection: false,
@@ -1767,7 +1768,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     .w_full()
                                     .gap_1()
                                     .justify_between()
-                                    .child(Label::new("Open Local Folders"))
+                                    .child(Label::new(translate(cx, "Open Local Folders")))
                                     .child(KeyBinding::for_action_in(
                                         &workspace::Open {
                                             create_new_window: Some(self.create_new_window),
@@ -1796,7 +1797,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     .w_full()
                                     .gap_1()
                                     .justify_between()
-                                    .child(Label::new("Open Remote Folder"))
+                                    .child(Label::new(translate(cx, "Open Remote Folder")))
                                     .child(KeyBinding::for_action(
                                         &OpenRemote {
                                             from_existing_connection: false,
@@ -1836,7 +1837,7 @@ impl PickerDelegate for RecentProjectsDelegate {
 
         let secondary_footer_actions: Option<AnyElement> = match selected_entry {
             Some(ProjectPickerEntry::OpenFolder { .. }) => Some(
-                Button::new("remove_selected", "Remove Folder")
+                Button::new("remove_selected", translate(cx, "Remove Folder"))
                     .key_binding(KeyBinding::for_action_in(
                         &RemoveSelected,
                         &focus_handle,
@@ -1848,7 +1849,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                     .into_any_element(),
             ),
             Some(ProjectPickerEntry::ProjectGroup(_)) if !is_current_workspace_entry => Some(
-                Button::new("remove_selected", "Remove from Window")
+                Button::new("remove_selected", translate(cx, "Remove from Window"))
                     .key_binding(KeyBinding::for_action_in(
                         &RemoveSelected,
                         &focus_handle,
@@ -1860,7 +1861,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                     .into_any_element(),
             ),
             Some(ProjectPickerEntry::RecentProject(_)) => Some(
-                Button::new("delete_recent", "Remove")
+                Button::new("delete_recent", translate(cx, "Remove"))
                     .key_binding(KeyBinding::for_action_in(
                         &RemoveSelected,
                         &focus_handle,
@@ -1892,7 +1893,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 let window_project_groups = self.window_project_groups.clone();
                                 let selected_index = self.selected_index;
                                 let filtered_entries = self.filtered_entries.clone();
-                                Button::new("move_to_new_window", "New Window")
+                                Button::new("move_to_new_window", translate(cx, "New Window"))
                                     .key_binding(KeyBinding::for_action_in(
                                         &menu::SecondaryConfirm,
                                         &focus_handle,
@@ -1912,7 +1913,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                             })
                         })
                         .child(
-                            Button::new("activate", "Activate")
+                            Button::new("activate", translate(cx, "Activate"))
                                 .key_binding(KeyBinding::for_action_in(
                                     &menu::Confirm,
                                     &focus_handle,
@@ -1924,7 +1925,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                         )
                     } else if self.create_new_window {
                         this.child(
-                            Button::new("open_here", "This Window")
+                            Button::new("open_here", translate(cx, "This Window"))
                                 .key_binding(KeyBinding::for_action_in(
                                     &menu::SecondaryConfirm,
                                     &focus_handle,
@@ -1935,7 +1936,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 }),
                         )
                         .child(
-                            Button::new("open_new_window", "Open")
+                            Button::new("open_new_window", translate(cx, "Open"))
                                 .key_binding(KeyBinding::for_action_in(
                                     &menu::Confirm,
                                     &focus_handle,
@@ -1947,7 +1948,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                         )
                     } else {
                         this.child(
-                            Button::new("open_new_window", "New Window")
+                            Button::new("open_new_window", translate(cx, "New Window"))
                                 .key_binding(KeyBinding::for_action_in(
                                     &menu::SecondaryConfirm,
                                     &focus_handle,
@@ -1958,7 +1959,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                 }),
                         )
                         .child(
-                            Button::new("open_here", "Open")
+                            Button::new("open_here", translate(cx, "Open"))
                                 .key_binding(KeyBinding::for_action_in(
                                     &menu::Confirm,
                                     &focus_handle,
@@ -1980,7 +1981,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                             y: px(-2.0),
                         })
                         .trigger(
-                            Button::new("actions-trigger", "Actions")
+                            Button::new("actions-trigger", translate(cx, "Actions"))
                                 .selected_style(ButtonStyle::Tinted(TintColor::Accent))
                                 .key_binding(KeyBinding::for_action_in(
                                     &ToggleActionsMenu,
@@ -2014,17 +2015,17 @@ impl PickerDelegate for RecentProjectsDelegate {
                                     let focus_handle = focus_handle.clone();
                                     let workspace_handle = workspace_handle.clone();
                                     let open_action = open_action.clone();
-                                    move |menu, _, _| {
+                                    move |menu, _, cx| {
                                         menu.context(focus_handle)
                                             .when(show_add_to_workspace, |menu| {
                                                 menu.action(
-                                                    "Add Folder to this Project",
+                                                    translate(cx, "Add Folder to this Project"),
                                                     AddToWorkspace.boxed_clone(),
                                                 )
                                                 .separator()
                                             })
                                             .entry(
-                                                "Open Local Folders",
+                                                translate(cx, "Open Local Folders"),
                                                 Some(open_action.boxed_clone()),
                                                 {
                                                     let workspace_handle = workspace_handle.clone();
@@ -2039,7 +2040,7 @@ impl PickerDelegate for RecentProjectsDelegate {
                                                 },
                                             )
                                             .action(
-                                                "Open Remote Folder",
+                                                translate(cx, "Open Remote Folder"),
                                                 OpenRemote {
                                                     from_existing_connection: false,
                                                     create_new_window: Some(create_new_window),

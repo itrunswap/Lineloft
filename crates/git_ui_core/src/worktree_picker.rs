@@ -5,6 +5,7 @@ use anyhow::Context as _;
 use collections::HashSet;
 use fuzzy::StringMatchCandidate;
 use git::repository::Worktree as GitWorktree;
+use gpui::i18n::translate;
 use gpui::{
     Action, AnyElement, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     InteractiveElement, IntoElement, Modifiers, ModifiersChangedEvent, ParentElement, PromptLevel,
@@ -331,7 +332,7 @@ fn remove_worktree_command(path: &Path, force: bool) -> String {
 
 struct WorktreeRemoveForceDeletePrompt {
     required_error_substrings: &'static [&'static str],
-    message: fn(&str) -> String,
+    message: &'static str,
 }
 
 impl WorktreeRemoveForceDeletePrompt {
@@ -348,22 +349,23 @@ const WORKTREE_REMOVE_FORCE_DELETE_PROMPTS: &[WorktreeRemoveForceDeletePrompt] =
             "contains modified or untracked files",
             "use --force to delete it",
         ],
-        message: dirty_worktree_force_delete_prompt,
+        message: "Worktree \"{}\" contains modified or untracked files. Force delete it?",
     }];
 
-fn dirty_worktree_force_delete_prompt(display_name: &str) -> String {
-    format!("Worktree \"{display_name}\" contains modified or untracked files. Force delete it?")
+fn display_worktree_name(worktree: &GitWorktree, anchor: Option<&Path>, cx: &App) -> String {
+    if worktree.is_main {
+        translate(cx, "main worktree").to_string()
+    } else {
+        worktree.directory_name(anchor)
+    }
 }
 
-fn force_delete_prompt_for_worktree_remove_error(
-    error: &anyhow::Error,
-    display_name: &str,
-) -> Option<String> {
+fn force_delete_prompt_for_worktree_remove_error(error: &anyhow::Error) -> Option<&'static str> {
     let normalized_error_message = error.to_string().to_lowercase();
     WORKTREE_REMOVE_FORCE_DELETE_PROMPTS
         .iter()
         .find(|prompt| prompt.matches(&normalized_error_message))
-        .map(|prompt| (prompt.message)(display_name))
+        .map(|prompt| prompt.message)
 }
 
 struct DeleteWorktreeTooltip {
@@ -403,7 +405,7 @@ impl Render for DeleteWorktreeTooltip {
 
         if force_delete {
             Tooltip::for_action_in(
-                "Force Delete Worktree",
+                translate(cx, "Force Delete Worktree"),
                 &ForceDeleteWorktree,
                 &self.focus_handle,
                 cx,
@@ -411,9 +413,9 @@ impl Render for DeleteWorktreeTooltip {
             .into_any_element()
         } else {
             Tooltip::with_meta_in(
-                "Delete Worktree",
+                translate(cx, "Delete Worktree"),
                 Some(&DeleteWorktree),
-                concat!("Hold ", ui::alt_key_name!(), " to force delete"),
+                translate(cx, "Hold {} to force delete").replace("{}", ui::alt_key_name!()),
                 &self.focus_handle,
                 cx,
             )
@@ -453,9 +455,15 @@ impl WorktreePickerDelegate {
     fn creation_blocked_reason(&self, cx: &App) -> Option<SharedString> {
         let project = self.project.read(cx);
         if project.is_via_collab() {
-            Some("Worktree creation is not supported in collaborative projects".into())
+            Some(
+                translate(
+                    cx,
+                    "Worktree creation is not supported in collaborative projects",
+                )
+                .into(),
+            )
         } else if project.repositories(cx).is_empty() {
-            Some("Requires a Git repository in the project".into())
+            Some(translate(cx, "Requires a Git repository in the project").into())
         } else {
             None
         }
@@ -549,9 +557,7 @@ impl WorktreePickerDelegate {
                     log::error!("Failed to remove worktree: {}", error);
 
                     let force_delete_prompt = (!force)
-                        .then(|| {
-                            force_delete_prompt_for_worktree_remove_error(&error, &display_name)
-                        })
+                        .then(|| force_delete_prompt_for_worktree_remove_error(&error))
                         .flatten();
 
                     if let Some(prompt_message) = force_delete_prompt {
@@ -564,9 +570,12 @@ impl WorktreePickerDelegate {
                         let answer = cx.update(|window, cx| {
                             window.prompt(
                                 PromptLevel::Warning,
-                                &prompt_message,
+                                &translate(cx, prompt_message).replace("{}", &display_name),
                                 None,
-                                &["Force Delete", "Cancel"],
+                                &[
+                                    gpui::PromptButton::new(translate(cx, "Force Delete")),
+                                    gpui::PromptButton::cancel(translate(cx, "Cancel")),
+                                ],
                                 cx,
                             )
                         })?;
@@ -761,8 +770,8 @@ impl PickerDelegate for WorktreePickerDelegate {
         "worktree picker"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Select or type to create a worktree…".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        translate(cx, "Select or type to create a worktree…").into()
     }
 
     fn editor_position(&self) -> PickerEditorPosition {
@@ -807,9 +816,15 @@ impl PickerDelegate for WorktreePickerDelegate {
             worktree.directory_name(worktree_name_anchor.as_deref()) == normalized_query
         });
         let create_named_disabled_reason: Option<String> = if self.has_multiple_repositories {
-            Some("Cannot create a named worktree in a project with multiple repositories".into())
+            Some(
+                translate(
+                    cx,
+                    "Cannot create a named worktree in a project with multiple repositories",
+                )
+                .into(),
+            )
         } else if has_named_worktree {
-            Some("A worktree with this name already exists".into())
+            Some(translate(cx, "A worktree with this name already exists").into())
         } else {
             None
         };
@@ -877,7 +892,7 @@ impl PickerDelegate for WorktreePickerDelegate {
             .map(|(ix, worktree)| {
                 StringMatchCandidate::new(
                     ix,
-                    &worktree.directory_name(worktree_name_anchor.as_deref()),
+                    &display_worktree_name(worktree, worktree_name_anchor.as_deref(), cx),
                 )
             })
             .collect();
@@ -1079,17 +1094,19 @@ impl PickerDelegate for WorktreePickerDelegate {
                     .into_any_element(),
             ),
             WorktreeEntry::SectionHeader(label) => Some(
-                ListSubHeader::new(label.clone())
+                ListSubHeader::new(translate(cx, label).to_owned())
                     .inset(true)
                     .into_any_element(),
             ),
             WorktreeEntry::CreateFromCurrentBranch => {
-                let branch_label = WorktreeCreateTarget::CurrentBranch.branch_label(
-                    self.has_multiple_repositories,
-                    self.current_branch_name.as_deref(),
-                );
+                let branch_label = if self.has_multiple_repositories {
+                    translate(cx, "current branches")
+                } else {
+                    self.current_branch_name.as_deref().unwrap_or("HEAD")
+                };
 
-                let label = format!("Create new worktree based on {branch_label}");
+                let label =
+                    translate(cx, "Create new worktree based on {}").replace("{}", branch_label);
 
                 let item = create_new_list_item(
                     SharedString::new_static("create-from-current"),
@@ -1107,7 +1124,8 @@ impl PickerDelegate for WorktreePickerDelegate {
                         self.has_multiple_repositories,
                         self.current_branch_name.as_deref(),
                     );
-                let label = format!("Create new worktree based on {branch_label}");
+                let label =
+                    translate(cx, "Create new worktree based on {}").replace("{}", &branch_label);
 
                 let item = create_new_list_item(
                     SharedString::new_static("create-from-main"),
@@ -1123,12 +1141,12 @@ impl PickerDelegate for WorktreePickerDelegate {
                 worktree,
                 positions,
             } => {
-                let display_name = worktree.directory_name(self.worktree_name_anchor());
+                let display_name = display_worktree_name(worktree, self.worktree_name_anchor(), cx);
                 let first_line = display_name.lines().next().unwrap_or(&display_name);
                 let positions: Vec<_> = positions
                     .iter()
                     .copied()
-                    .filter(|&pos| pos < first_line.len())
+                    .filter(|&pos| pos < first_line.len() && first_line.is_char_boundary(pos))
                     .collect();
                 let path = worktree.path.compact().to_string_lossy().to_string();
                 let sha = worktree.sha.chars().take(7).collect::<String>();
@@ -1228,7 +1246,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                                             .with_rotate_animation(2),
                                     )
                                     .child(
-                                        Label::new("Deleting…")
+                                        Label::new(translate(cx, "Deleting…"))
                                             .size(LabelSize::Small)
                                             .color(Color::Muted),
                                     ),
@@ -1238,7 +1256,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                             let open_in_new_window_button =
                                 IconButton::new(("open-new-window", ix), IconName::ArrowUpRight)
                                     .icon_size(IconSize::Small)
-                                    .tooltip(Tooltip::text("Open in New Window"))
+                                    .tooltip(Tooltip::localized("Open in New Window"))
                                     .on_click(cx.listener(move |picker, _, window, cx| {
                                         let Some(entry) = picker.delegate.matches.get(ix) else {
                                             return;
@@ -1306,7 +1324,9 @@ impl PickerDelegate for WorktreePickerDelegate {
                                                 IconName::Close,
                                             )
                                             .icon_size(IconSize::Small)
-                                            .tooltip(Tooltip::text("Remove Worktree from Window"))
+                                            .tooltip(Tooltip::localized(
+                                                "Remove Worktree from Window",
+                                            ))
                                             .on_click(
                                                 cx.listener(move |picker, _, window, cx| {
                                                     picker.delegate.remove_worktree_from_window(
@@ -1338,7 +1358,10 @@ impl PickerDelegate for WorktreePickerDelegate {
                             .clone()
                             .unwrap_or_else(|| "HEAD".to_string())
                     });
-                let label = format!("Create \"{name}\" based on {branch_label}");
+                let label = format!(
+                    "{} {branch_label}",
+                    translate(cx, "Create \"{}\" based on").replace("{}", name)
+                );
                 let element_id = match from_branch {
                     Some(branch) => format!("create-named-from-{}", branch.display_name()),
                     None => "create-named-from-current".to_string(),
@@ -1373,7 +1396,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                 .icon_size(IconSize::Small)
                 .tooltip(move |_window, cx| {
                     Tooltip::for_action_in(
-                        "Automate Worktree Setup",
+                        translate(cx, "Automate Worktree Setup"),
                         &OpenWorktreeSetupTasks,
                         &focus_handle,
                         cx,
@@ -1426,7 +1449,7 @@ impl PickerDelegate for WorktreePickerDelegate {
             .border_t_1()
             .border_color(cx.theme().colors().border_variant)
             .child(
-                Button::new("configure-worktree-tasks", "Automate Setup")
+                Button::new("configure-worktree-tasks", translate(cx, "Automate Setup"))
                     .key_binding(
                         KeyBinding::for_action_in(&OpenWorktreeSetupTasks, &focus_handle, cx)
                             .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -1440,7 +1463,7 @@ impl PickerDelegate for WorktreePickerDelegate {
             Some(
                 footer
                     .child(
-                        Button::new("create-worktree", "Create")
+                        Button::new("create-worktree", translate(cx, "Create"))
                             .key_binding(
                                 KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
                                     .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -1459,7 +1482,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                             .gap_0p5()
                             .when(is_deleting, |this| {
                                 this.child(
-                                    Button::new("delete-worktree", "Deleting…")
+                                    Button::new("delete-worktree", translate(cx, "Deleting…"))
                                         .loading(true)
                                         .disabled(true),
                                 )
@@ -1467,7 +1490,7 @@ impl PickerDelegate for WorktreePickerDelegate {
                             .when(!is_deleting && can_delete, |this| {
                                 let focus_handle = focus_handle.clone();
                                 this.child(
-                                    Button::new("delete-worktree", "Delete")
+                                    Button::new("delete-worktree", translate(cx, "Delete"))
                                         .key_binding(
                                             KeyBinding::for_action_in(
                                                 &DeleteWorktree,
@@ -1484,26 +1507,31 @@ impl PickerDelegate for WorktreePickerDelegate {
                             .when(!is_deleting && !is_current, |this| {
                                 let focus_handle = focus_handle.clone();
                                 this.child(
-                                    Button::new("open-in-new-window", "Open in New Window")
-                                        .key_binding(
-                                            KeyBinding::for_action_in(
-                                                &menu::SecondaryConfirm,
-                                                &focus_handle,
-                                                cx,
-                                            )
-                                            .map(|kb| kb.size(rems_from_px(12_f32))),
+                                    Button::new(
+                                        "open-in-new-window",
+                                        translate(cx, "Open in New Window"),
+                                    )
+                                    .key_binding(
+                                        KeyBinding::for_action_in(
+                                            &menu::SecondaryConfirm,
+                                            &focus_handle,
+                                            cx,
                                         )
-                                        .on_click(|_, window, cx| {
+                                        .map(|kb| kb.size(rems_from_px(12_f32))),
+                                    )
+                                    .on_click(
+                                        |_, window, cx| {
                                             window.dispatch_action(
                                                 menu::SecondaryConfirm.boxed_clone(),
                                                 cx,
                                             )
-                                        }),
+                                        },
+                                    ),
                                 )
                             })
                             .when(!is_deleting, |this| {
                                 this.child(
-                                    Button::new("open-worktree", "Open")
+                                    Button::new("open-worktree", translate(cx, "Open"))
                                         .key_binding(
                                             KeyBinding::for_action_in(
                                                 &menu::Confirm,
