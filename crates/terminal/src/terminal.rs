@@ -1710,12 +1710,11 @@ impl TaskState {
 /// A status of the current terminal tab's task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskStatus {
-    /// The task had been started, but got cancelled or somehow otherwise it did not
-    /// report its exit code before the terminal event loop was shut down.
+    /// The terminal closed without an exit status for the task.
     Unknown,
     /// The task is started and running currently.
     Running,
-    /// After the start, the task stopped running and reported its error code back.
+    /// The task finished and reported its exit status.
     Completed { success: bool },
 }
 
@@ -6461,34 +6460,37 @@ mod tests {
         );
     }
 
-    /// Test that kill_active_task properly terminates both the foreground process
-    /// and the shell, allowing wait_for_completed_task to complete and output to be captured.
     #[cfg(unix)]
     #[gpui::test]
     async fn test_kill_active_task_completes_and_captures_output(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
 
-        // Run a command that prints output then sleeps for a long time
-        // The echo ensures we have output to capture before killing
-        let terminal =
-            build_test_terminal(cx, "echo", &["test_output_before_kill; sleep 60"]).await;
+        let terminal = build_test_terminal_with_arguments(
+            cx,
+            "/bin/sh".into(),
+            vec![
+                "-c".into(),
+                "printf 'test_output_before_kill\\n'; exec sleep 60".into(),
+            ],
+        )
+        .await;
 
         assert_content_eventually(&terminal, "test_output_before_kill", cx).await;
 
-        let wait_for_completion =
-            terminal.read_with(cx, |terminal, cx| terminal.wait_for_completed_task(cx));
-
-        // Kill the active task
-        terminal.update(cx, |term, _cx| {
-            term.kill_active_task();
+        let wait_for_completion = terminal.update(cx, |terminal, cx| {
+            assert_eq!(
+                terminal.task().map(|task| task.status),
+                Some(TaskStatus::Running)
+            );
+            let completion = terminal.wait_for_completed_task(cx);
+            terminal.kill_active_task();
+            completion
         });
 
-        // The exit status should indicate the process was killed (not a clean exit)
-        let exit_status = wait_for_completion.await;
-        assert!(
-            exit_status.is_some(),
-            "Should have received an exit status after killing"
-        );
+        let exit_status = wait_for_completion
+            .await
+            .expect("task exit status after stop");
+        assert!(!exit_status.success());
         assert_eq!(
             terminal.read_with(cx, |terminal, _| terminal.task().map(|task| task.status)),
             Some(TaskStatus::Completed { success: false })

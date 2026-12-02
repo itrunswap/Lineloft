@@ -1,4 +1,4 @@
-# NovCode 1.27.9
+# NovCode 1.27.10
 
 本版提供简体中文界面。点击右上角齿轮，选择 **Display Language… → 简体中文**。也可以在 **Settings → Global → General → Display Language** 调整。
 
