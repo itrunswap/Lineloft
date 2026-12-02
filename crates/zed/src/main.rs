@@ -32,7 +32,9 @@ use fs::{Fs, RealFs};
 use futures::{FutureExt, StreamExt, channel::oneshot};
 use git::GitHostingProviderRegistry;
 use git_ui::clone::clone_and_open;
-use gpui::{App, AppContext, Application, AsyncApp, QuitMode, Task, TaskExt, block_on};
+use gpui::{
+    App, AppContext, Application, AsyncApp, QuitMode, Task, TaskExt, UpdateGlobal as _, block_on,
+};
 use gpui_platform;
 #[cfg(feature = "ai")]
 use {client::RefreshLlmTokenListener, zed::edit_prediction_registry};
@@ -347,10 +349,11 @@ fn main() {
         .with_restart_arguments(restart_arguments);
 
     let app_db = db::AppDatabase::new();
-    let system_id = app.background_executor().spawn(system_id());
-    let installation_id = app
-        .background_executor()
-        .spawn(installation_id(KeyValueStore::from_app_db(&app_db)));
+    let system_id = product_config::TELEMETRY.then(|| app.background_executor().spawn(system_id()));
+    let installation_id = (product_config::TELEMETRY || cfg!(feature = "ai")).then(|| {
+        app.background_executor()
+            .spawn(installation_id(KeyValueStore::from_app_db(&app_db)))
+    });
     let session_id = Uuid::new_v4().to_string();
     let session = app.background_executor().spawn(Session::new(
         session_id.clone(),
@@ -601,54 +604,50 @@ fn main() {
         client::init(&client, cx);
         feature_flags::FeatureFlagStore::init(cx);
 
-        let system_id = cx.foreground_executor().block_on(system_id).ok();
-        let installation_id = cx.foreground_executor().block_on(installation_id).ok();
+        let system_id = system_id.and_then(|task| cx.foreground_executor().block_on(task).ok());
+        let installation_id =
+            installation_id.and_then(|task| cx.foreground_executor().block_on(task).ok());
         let session = cx.foreground_executor().block_on(session);
 
-        let telemetry = client.telemetry();
-        telemetry.start(
-            system_id.as_ref().map(|id| id.to_string()),
-            installation_id.as_ref().map(|id| id.to_string()),
-            session.id().to_owned(),
-            cx,
-        );
-        cx.subscribe(&user_store, {
-            let telemetry = telemetry.clone();
-            move |_, evt: &client::user::Event, cx| match evt {
-                client::user::Event::PrivateUserInfoUpdated => {
-                    if let Some(crash_client) = cx.try_global::<CrashHandler>() {
-                        crashes::set_user_info(
-                            &crash_client.0,
-                            crashes::UserInfo {
-                                metrics_id: telemetry.metrics_id().map(|s| s.to_string()),
-                                is_staff: telemetry.is_staff(),
-                            },
-                        );
+        if product_config::TELEMETRY {
+            let telemetry = client.telemetry().clone();
+            telemetry.start(
+                system_id.as_ref().map(|id| id.to_string()),
+                installation_id.as_ref().map(|id| id.to_string()),
+                session.id().to_owned(),
+                cx,
+            );
+            cx.subscribe(&user_store, move |_, evt: &client::user::Event, cx| {
+                if matches!(evt, client::user::Event::PrivateUserInfoUpdated)
+                    && let Some(crash_client) = cx.try_global::<CrashHandler>()
+                {
+                    crashes::set_user_info(
+                        &crash_client.0,
+                        crashes::UserInfo {
+                            metrics_id: telemetry.metrics_id().map(|s| s.to_string()),
+                            is_staff: telemetry.is_staff(),
+                        },
+                    );
+                }
+            })
+            .detach();
+            if let (Some(system_id), Some(installation_id)) = (&system_id, &installation_id) {
+                match (&system_id, &installation_id) {
+                    (IdType::New(_), IdType::New(_)) => {
+                        telemetry::event!("App First Opened");
+                        telemetry::event!("App First Opened For Release Channel");
                     }
-                }
-                _ => {}
-            }
-        })
-        .detach();
-
-        #[cfg(feature = "ai")]
-        let is_new_install = matches!(&installation_id, Some(IdType::New(_)));
-
-        // We should rename these in the future to `first app open`, `first app open for release channel`, and `app open`
-        if let (Some(system_id), Some(installation_id)) = (&system_id, &installation_id) {
-            match (&system_id, &installation_id) {
-                (IdType::New(_), IdType::New(_)) => {
-                    telemetry::event!("App First Opened");
-                    telemetry::event!("App First Opened For Release Channel");
-                }
-                (IdType::Existing(_), IdType::New(_)) => {
-                    telemetry::event!("App First Opened For Release Channel");
-                }
-                (_, IdType::Existing(_)) => {
-                    telemetry::event!("App Opened");
+                    (IdType::Existing(_), IdType::New(_)) => {
+                        telemetry::event!("App First Opened For Release Channel");
+                    }
+                    (_, IdType::Existing(_)) => {
+                        telemetry::event!("App Opened");
+                    }
                 }
             }
         }
+        #[cfg(feature = "ai")]
+        let is_new_install = matches!(&installation_id, Some(IdType::New(_)));
         let app_session = cx.new(|cx| AppSession::new(session, cx));
 
         let app_state = Arc::new(AppState {
@@ -664,9 +663,12 @@ fn main() {
         AppState::set_global(app_state.clone(), cx);
 
         watcher_debug::init(app_state.clone(), cx);
-        auto_update::init(client.clone(), cx);
         dap_adapters::init(cx);
-        auto_update_ui::init(cx);
+        #[cfg(feature = "auto-update")]
+        if product_config::AUTOMATIC_UPDATES {
+            auto_update::init(client.clone(), cx);
+            auto_update_ui::init(cx);
+        }
         reliability::init(client.clone(), app_state.workspace_store.clone(), cx);
         extension_host::init(
             extension_host_proxy.clone(),
@@ -684,12 +686,12 @@ fn main() {
             cx.background_executor().clone(),
         );
         command_palette::init(cx);
-        language_model::init(cx);
         zed::telemetry_log::init(cx);
         zed::remote_debug::init(cx);
         snippet_provider::init(cx);
         #[cfg(feature = "ai")]
         {
+            language_model::init(cx);
             let copilot_chat_configuration = copilot_chat::CopilotChatConfiguration {
                 enterprise_uri: settings::CopilotSettings::get_global(cx)
                     .enterprise_uri
@@ -741,9 +743,8 @@ fn main() {
             repl::init(app_state.fs.clone(), cx);
         }
         recent_projects::init(cx);
-        if product_config::DEV_CONTAINERS {
-            dev_container::init(cx);
-        }
+        #[cfg(feature = "dev-containers")]
+        dev_container::init(cx);
 
         load_embedded_fonts(cx);
         #[cfg(target_os = "linux")]
@@ -757,6 +758,7 @@ fn main() {
         }
         diagnostics::init(cx);
 
+        #[cfg(any(feature = "ai", feature = "collaboration"))]
         audio::init(cx);
         workspace::init(app_state.clone(), cx);
         ui_prompt::init(cx);
@@ -802,6 +804,7 @@ fn main() {
         #[cfg(feature = "collaboration")]
         collab_ui::init(&app_state, cx);
         git_ui::init(cx);
+        #[cfg(feature = "cloud-feedback")]
         if product_config::CLOUD_ACCOUNTS {
             feedback::init(cx);
         }
@@ -876,7 +879,9 @@ fn main() {
             setting = "keymap",
             value = BaseKeymap::get_global(cx).to_string()
         );
-        telemetry.flush_events().detach();
+        if product_config::TELEMETRY {
+            client.telemetry().flush_events().detach();
+        }
 
         let fs = app_state.fs.clone();
         load_user_themes_in_background(fs.clone(), cx);
@@ -1110,6 +1115,7 @@ fn handle_open_request(request: OpenRequest, app_state: Arc<AppState>, cx: &mut 
                 })
                 .detach_and_log_err(cx);
             }
+            #[cfg(feature = "ai")]
             OpenRequestKind::InstallSkill { content } => {
                 cx.spawn(async move |cx| {
                     let multi_workspace =
@@ -1784,24 +1790,22 @@ struct Args {
     #[arg(long)]
     dev_container: bool,
 
-    /// Instructs zed to run as a dev server on this machine. (not implemented)
+    /// Requests local dev server mode. Reserved for future use.
     #[arg(long)]
     dev_server_token: Option<String>,
 
     /// Prints system specs.
     ///
-    /// Useful for submitting issues on GitHub when encountering a bug that
-    /// prevents Zed from starting, so you can't run `zed: copy system specs to
-    /// clipboard`
+    /// Useful for submitting GitHub issues when NovCode cannot open its window.
     #[arg(long)]
     system_specs: bool,
 
-    /// Used for recording minidumps on crashes by having Zed run a separate
+    /// Used for recording minidumps on crashes by having NovCode run a separate
     /// process communicating over a socket.
     #[arg(long, hide = true)]
     crash_handler: Option<PathBuf>,
 
-    /// Run zed in the foreground, only used on Windows, to match the behavior on macOS.
+    /// Run NovCode in the foreground on Windows.
     #[arg(long)]
     #[cfg(target_os = "windows")]
     #[arg(hide = true)]
@@ -1814,7 +1818,7 @@ struct Args {
     dock_action: Option<usize>,
 
     /// Used for SSH/Git password authentication, to remove the need for netcat as a dependency,
-    /// by having Zed act like netcat communicating over a Unix socket.
+    /// by having NovCode communicate over a Unix socket.
     #[arg(long)]
     #[cfg(not(target_os = "windows"))]
     #[arg(hide = true)]
@@ -1832,12 +1836,12 @@ struct Args {
     #[arg(long, hide = true)]
     record_etw_trace: bool,
 
-    /// The PID of the Zed process to trace for heap analysis.
+    /// The PID of the NovCode process to trace for heap analysis.
     #[cfg(target_os = "windows")]
     #[arg(long, hide = true)]
     etw_zed_pid: Option<u32>,
 
-    /// Unix socket path for IPC with the parent Zed process.
+    /// Unix socket path for IPC with the parent NovCode process.
     #[cfg(target_os = "windows")]
     #[arg(long, hide = true)]
     etw_socket: Option<PathBuf>,

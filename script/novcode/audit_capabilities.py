@@ -11,9 +11,19 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 OPTIONAL_PACKAGES = {
-    "collaboration": {"call", "collab_ui", "livekit_client", "libwebrtc", "webrtc-sys"},
-    "ai": {"agent_ui", "sidebar", "acp_tools", "language_models", "web_search_providers"},
+    "collaboration": {"call", "channel", "collab_ui", "livekit_client", "libwebrtc", "webrtc-sys"},
+    "ai": {
+        "acp_thread", "acp_tools", "agent", "agent-client-protocol", "agent_servers", "agent_skills",
+        "agent_ui", "ai_onboarding", "codestral", "copilot", "copilot_chat", "copilot_ui",
+        "edit_prediction", "edit_prediction_context", "edit_prediction_metrics",
+        "edit_prediction_ui", "language_models", "prompt_store", "sidebar", "web_search",
+        "web_search_providers",
+    },
     "notebooks": {"repl", "zeromq"},
+    "dev-containers": {"dev_container"},
+    "auto-update": {"auto_update_ui"},
+    "cloud-feedback": {"feedback"},
+    "hang-telemetry": {"hang_telemetry"},
 }
 PRODUCT_FEATURES = {"collaboration", "ai", "mcp", "notebooks", "dev-containers"}
 
@@ -21,8 +31,8 @@ PRODUCT_FEATURES = {"collaboration", "ai", "mcp", "notebooks", "dev-containers"}
 def capabilities(features):
     enabled = set(features)
     if "full" in enabled:
-        enabled.update(PRODUCT_FEATURES)
-    if "mcp" in enabled:
+        enabled.update(PRODUCT_FEATURES | OPTIONAL_PACKAGES.keys())
+    if enabled.intersection({"mcp", "visual-tests"}):
         enabled.add("ai")
     return enabled
 
@@ -47,6 +57,8 @@ def violations(packages, product_features, enabled):
     for capability, forbidden in OPTIONAL_PACKAGES.items():
         if capability not in enabled:
             errors.extend(f"{package} is present without {capability}" for package in sorted(packages & forbidden))
+    if "audio" in packages and not enabled.intersection({"ai", "collaboration"}):
+        errors.append("audio is present without ai or collaboration")
     for capability in sorted(PRODUCT_FEATURES):
         if (capability in enabled) != (capability in product_features):
             errors.append(f"product_config/{capability} does not match the requested profile")

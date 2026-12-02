@@ -1,3 +1,4 @@
+#[cfg(feature = "dev-containers")]
 mod dev_container_suggest;
 pub mod disconnected_overlay;
 mod remote_connections;
@@ -39,6 +40,7 @@ pub use remote_servers::RemoteServerProjects;
 use settings::{DefaultOpenBehavior, Settings, WorktreeId};
 use workspace::ProjectGroupKey;
 
+#[cfg(feature = "dev-containers")]
 use dev_container::{DevContainerContext, find_devcontainer_configs};
 use ui::{
     ButtonLike, ContextMenu, Divider, HighlightedLabel, KeyBinding, ListItem, ListItemSpacing,
@@ -50,7 +52,9 @@ use workspace::{
     SerializedWorkspaceLocation, Workspace, WorkspaceDb, WorkspaceId,
     notifications::DetachAndPromptErr, with_active_or_new_workspace,
 };
-use zed_actions::{OpenDevContainer, OpenRecent, OpenRemote};
+#[cfg(any(feature = "dev-containers", test))]
+use zed_actions::OpenDevContainer;
+use zed_actions::{OpenRecent, OpenRemote};
 
 actions!(
     recent_projects,
@@ -504,9 +508,12 @@ pub fn init(cx: &mut App) {
 
     cx.observe_new(DisconnectedOverlay::register).detach();
 
-    if !product_config::DEV_CONTAINERS {
-        return;
-    }
+    #[cfg(feature = "dev-containers")]
+    init_dev_containers(cx);
+}
+
+#[cfg(feature = "dev-containers")]
+fn init_dev_containers(cx: &mut App) {
     cx.on_action(|_: &OpenDevContainer, cx| {
         with_active_or_new_workspace(cx, move |workspace, window, cx| {
             if !workspace.project().read(cx).is_local() {

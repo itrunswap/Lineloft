@@ -14,7 +14,9 @@ doctest = false
 test = false
 
 [features]
+collaboration = ["dep:channel"]
 test-support = [
+    "collaboration",
     "channel/test-support",
 
     "gpui/test-support",
@@ -23,7 +25,7 @@ test-support = [
 
 [dependencies]
 anyhow.workspace = true
-channel.workspace = true
+channel = { workspace = true, optional = true }
 client.workspace = true
 futures-lite.workspace = true
 component.workspace = true

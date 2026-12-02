@@ -795,7 +795,8 @@ pub fn is_agents_skills_path(path: &Path) -> bool {
 }
 
 /// The `novcode://` scheme used by share links.
-const SKILL_SHARE_LINK_SCHEME: &str = "zed";
+const SKILL_SHARE_LINK_SCHEME: &str = product_config::URI_SCHEME;
+const LEGACY_SKILL_SHARE_LINK_SCHEME: &str = "zed";
 /// The host (the part after `novcode://`) that identifies a skill share link.
 const SKILL_SHARE_LINK_HOST: &str = "skill";
 /// The query parameter that carries the embedded `SKILL.md` payload.
@@ -805,6 +806,9 @@ const SKILL_SHARE_LINK_DATA_PARAM: &str = "data";
 /// prefix prompts the recipient to review and install the embedded skill.
 pub const SKILL_SHARE_LINK_PREFIX: &str =
     concatcp!(SKILL_SHARE_LINK_SCHEME, "://", SKILL_SHARE_LINK_HOST);
+
+pub const LEGACY_SKILL_SHARE_LINK_PREFIX: &str =
+    concatcp!(LEGACY_SKILL_SHARE_LINK_SCHEME, "://", SKILL_SHARE_LINK_HOST);
 
 /// Build a shareable `novcode://skill?data=…` link that fully embeds the given
 /// `SKILL.md` file contents.
@@ -828,7 +832,8 @@ pub fn decode_skill_share_link(link: &str) -> Result<String> {
     use base64::Engine as _;
     let url = Url::parse(link).context("skill share link is not a valid URL")?;
     anyhow::ensure!(
-        url.scheme() == SKILL_SHARE_LINK_SCHEME && url.host_str() == Some(SKILL_SHARE_LINK_HOST),
+        [SKILL_SHARE_LINK_SCHEME, LEGACY_SKILL_SHARE_LINK_SCHEME].contains(&url.scheme())
+            && url.host_str() == Some(SKILL_SHARE_LINK_HOST),
         "not a skill share link"
     );
     let data = url
@@ -2190,6 +2195,8 @@ description: A skill with no body content
         // base64url (no-pad) output must not require percent-encoding.
         assert!(!data.contains('+') && !data.contains('/') && !data.contains('='));
         assert_eq!(decode_skill_share_link(&link).unwrap(), content);
+        let legacy_link = format!("{LEGACY_SKILL_SHARE_LINK_PREFIX}?data={data}");
+        assert_eq!(decode_skill_share_link(&legacy_link).unwrap(), content);
     }
 
     #[test]

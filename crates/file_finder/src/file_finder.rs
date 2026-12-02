@@ -6,11 +6,14 @@ mod multi_select_tests;
 use futures::future::join_all;
 pub use open_path_prompt::OpenPathDelegate;
 
+#[cfg(feature = "collaboration")]
 use channel::ChannelStore;
+#[cfg(feature = "collaboration")]
 use client::ChannelId;
 use collections::{HashMap, HashSet};
 use editor::Editor;
 use file_icons::FileIcons;
+#[cfg(feature = "collaboration")]
 use fuzzy::{StringMatch, StringMatchCandidate};
 use fuzzy_nucleo::{PathMatch, PathMatchCandidate};
 use gpui::{
@@ -44,9 +47,11 @@ use util::{
     post_inc,
     rel_path::RelPath,
 };
+#[cfg(feature = "collaboration")]
+use workspace::OpenChannelNotesById;
 use workspace::{
-    MAX_RECENT_SELECTIONS, ModalView, OpenChannelNotesById, OpenOptions, OpenVisible,
-    SplitDirection, Workspace, item::PreviewTabsSettings, notifications::NotifyResultExt, pane,
+    MAX_RECENT_SELECTIONS, ModalView, OpenOptions, OpenVisible, SplitDirection, Workspace,
+    item::PreviewTabsSettings, notifications::NotifyResultExt, pane,
 };
 use zed_actions::search::ToggleIncludeIgnored;
 
@@ -342,6 +347,7 @@ impl FileFinder {
                     }
                     Match::Search(m) => project_path_for_search_match(&delegate.project, &m.0, cx),
                     Match::CreateNew(p) => p.clone(),
+                    #[cfg(feature = "collaboration")]
                     Match::Channel { .. } => return,
                 };
                 let open_task = workspace.update(cx, move |workspace, cx| {
@@ -408,6 +414,7 @@ pub struct FileFinderDelegate {
     file_finder: WeakEntity<FileFinder>,
     workspace: WeakEntity<Workspace>,
     project: Entity<Project>,
+    #[cfg(feature = "collaboration")]
     channel_store: Option<Entity<ChannelStore>>,
     search_count: usize,
     latest_search_id: usize,
@@ -476,6 +483,7 @@ enum Match {
         panel_match: Option<ProjectPanelOrdMatch>,
     },
     Search(ProjectPanelOrdMatch),
+    #[cfg(feature = "collaboration")]
     Channel {
         channel_id: ChannelId,
         channel_name: SharedString,
@@ -489,7 +497,7 @@ impl Match {
         match self {
             Match::History { path, .. } => Some(&path.project.path),
             Match::Search(panel_match) => Some(&panel_match.0.path),
-            Match::Channel { .. } | Match::CreateNew(_) => None,
+            _ => None,
         }
     }
 
@@ -503,7 +511,7 @@ impl Match {
                     .read(cx)
                     .absolutize(&path_match.path),
             ),
-            Match::Channel { .. } | Match::CreateNew(_) => None,
+            _ => None,
         }
     }
 
@@ -511,7 +519,7 @@ impl Match {
         match self {
             Match::History { panel_match, .. } => panel_match.as_ref(),
             Match::Search(panel_match) => Some(panel_match),
-            Match::Channel { .. } | Match::CreateNew(_) => None,
+            _ => None,
         }
     }
 }
@@ -524,7 +532,7 @@ impl SelectedMatch {
     fn new(m: Match) -> Option<Self> {
         match m {
             Match::History { .. } | Match::Search(_) => Some(Self(m)),
-            Match::Channel { .. } | Match::CreateNew(_) => None,
+            _ => None,
         }
     }
 }
@@ -717,6 +725,7 @@ impl Matches {
         match m {
             Match::History { panel_match, .. } => panel_match.as_ref().map_or(0.0, |pm| pm.0.score),
             Match::Search(pm) => pm.0.score,
+            #[cfg(feature = "collaboration")]
             Match::Channel { string_match, .. } => string_match.score,
             Match::CreateNew(_) => 0.0,
         }
@@ -1036,6 +1045,7 @@ impl FileFinderDelegate {
         cx: &mut Context<FileFinder>,
     ) -> Self {
         Self::subscribe_to_updates(&project, window, cx);
+        #[cfg(feature = "collaboration")]
         let channel_store = if FileFinderSettings::get_global(cx).include_channels {
             ChannelStore::try_global(cx)
         } else {
@@ -1045,6 +1055,7 @@ impl FileFinderDelegate {
             file_finder,
             workspace,
             project,
+            #[cfg(feature = "collaboration")]
             channel_store,
             search_count: 0,
             latest_search_id: 0,
@@ -1111,7 +1122,7 @@ impl FileFinderDelegate {
                             let absolute = project.absolute_path(&path, cx)?;
                             Some(FoundPath::new(path, absolute))
                         }
-                        Match::Channel { .. } | Match::CreateNew(_) => None,
+                        _ => None,
                     }),
             )
             .filter(|path| {
@@ -1168,7 +1179,7 @@ impl FileFinderDelegate {
             Match::Search(path_match) => {
                 retain_path(&project_path_for_search_match(project, &path_match.0, cx))
             }
-            Match::Channel { .. } | Match::CreateNew(_) => true,
+            _ => true,
         };
         self.selected_matches.retain(|entry| retain_match(&entry.0));
 
@@ -1305,6 +1316,7 @@ impl FileFinderDelegate {
             );
 
             // Add channel matches
+            #[cfg(feature = "collaboration")]
             if let Some(channel_store) = &self.channel_store {
                 let channel_store = channel_store.read(cx);
                 let channels: Vec<_> = channel_store.channels().cloned().collect();
@@ -1492,6 +1504,7 @@ impl FileFinderDelegate {
                     }
                 }
                 Match::Search(path_match) => self.labels_for_path_match(&path_match.0, path_style),
+                #[cfg(feature = "collaboration")]
                 Match::Channel {
                     channel_name,
                     string_match,
@@ -1751,6 +1764,7 @@ impl FileFinderDelegate {
         };
 
         // Channel matches always dismiss the finder.
+        #[cfg(feature = "collaboration")]
         if let Match::Channel { channel_id, .. } = &m {
             let channel_id = channel_id.0;
             let finder = self.file_finder.clone();
@@ -1835,6 +1849,7 @@ impl FileFinderDelegate {
                         project_path_for_search_match(workspace.project(), &path_match.0, cx);
                     split_or_open(workspace, project_path, window, cx)
                 }
+                #[cfg(feature = "collaboration")]
                 Match::Channel { .. } => unreachable!("handled above"),
             }
         });
@@ -1903,7 +1918,7 @@ impl FileFinderDelegate {
                     path: Arc::clone(&path.project.path),
                 }),
                 Match::Search(m) => Some(project_path_for_search_match(&self.project, &m.0, cx)),
-                Match::Channel { .. } | Match::CreateNew(_) => None,
+                _ => None,
             })
             .collect();
         if paths.is_empty() {
@@ -2302,6 +2317,7 @@ impl FileFinderDelegate {
 
         let start_icon = match path_match {
             Match::CreateNew(_) => Some(Icon::new(IconName::Plus).size(IconSize::Small)),
+            #[cfg(feature = "collaboration")]
             Match::Channel { .. } => Some(Icon::new(IconName::Hash).color(Color::Muted)),
             _ => maybe!({
                 if !settings.file_icons {
@@ -2315,7 +2331,7 @@ impl FileFinderDelegate {
         };
 
         let checkbox = checkbox.map(|checkbox| {
-            if matches!(path_match, Match::CreateNew(_) | Match::Channel { .. }) {
+            if !matches!(path_match, Match::History { .. } | Match::Search(_)) {
                 div()
                     .flex_none()
                     .size(Checkbox::container_size())
@@ -2343,13 +2359,13 @@ impl FileFinderDelegate {
                     .size(IconSize::Small)
                     .into_any_element(),
             ),
-            Match::Search(_) | Match::Channel { .. } => Some(
+            Match::CreateNew(_) => None,
+            _ => Some(
                 div()
                     .flex_none()
                     .size(IconSize::Small.rems())
                     .into_any_element(),
             ),
-            Match::CreateNew(_) => None,
         };
 
         Some(
@@ -2357,9 +2373,7 @@ impl FileFinderDelegate {
                 .spacing(ListItemSpacing::Sparse)
                 .inset(true)
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .start_slot::<AnyElement>(start_slot)
                 .child(
                     h_flex()

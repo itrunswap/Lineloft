@@ -491,6 +491,19 @@ pub fn devcontainer_dir() -> &'static PathBuf {
     DEVCONTAINER_DIR.get_or_init(|| data_dir().join("devcontainer"))
 }
 
+/// Files that may provide project-level instructions to an assistant.
+pub const PROJECT_AGENT_RULES_FILE_NAMES: &[&str] = &[
+    ".rules",
+    ".cursorrules",
+    ".windsurfrules",
+    ".clinerules",
+    ".github/copilot-instructions.md",
+    "AGENT.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+];
+
 /// Returns the relative path to the product settings folder within a project.
 pub fn local_settings_folder_name() -> &'static str {
     product_config::PROJECT_SETTINGS_DIRECTORY

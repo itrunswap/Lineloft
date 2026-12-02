@@ -327,6 +327,21 @@ pub fn init(cx: &mut App) {
             );
         });
     })
+    .on_action(|_: &zed_actions::ViewReleaseNotesLocally, cx| {
+        if cfg!(feature = "auto-update") && product_config::AUTOMATIC_UPDATES {
+            return;
+        }
+        with_active_or_new_workspace(cx, |workspace, window, cx| {
+            open_bundled_file(
+                workspace,
+                Cow::Borrowed(include_str!("../../../RELEASE_NOTES.md")),
+                "Release Notes",
+                "Markdown",
+                window,
+                cx,
+            );
+        });
+    })
     .on_action(|_: &zed_actions::OpenDefaultKeymap, cx| {
         with_active_or_new_workspace(cx, |workspace, window, cx| {
             open_bundled_file(
@@ -602,21 +617,23 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             }
         }
 
-        let edit_prediction_menu_handle = PopoverMenuHandle::default();
-        let edit_prediction_ui = cx.new(|cx| {
-            edit_prediction_ui::EditPredictionButton::new(
-                app_state.fs.clone(),
-                app_state.user_store.clone(),
-                edit_prediction_menu_handle.clone(),
-                workspace.project().clone(),
-                cx,
-            )
-        });
-        workspace.register_action({
-            move |_, _: &edit_prediction_ui::ToggleMenu, window, cx| {
+        #[cfg(feature = "ai")]
+        let edit_prediction_ui = {
+            let edit_prediction_menu_handle = PopoverMenuHandle::default();
+            let button = cx.new(|cx| {
+                edit_prediction_ui::EditPredictionButton::new(
+                    app_state.fs.clone(),
+                    app_state.user_store.clone(),
+                    edit_prediction_menu_handle.clone(),
+                    workspace.project().clone(),
+                    cx,
+                )
+            });
+            workspace.register_action(move |_, _: &edit_prediction_ui::ToggleMenu, window, cx| {
                 edit_prediction_menu_handle.toggle(window, cx);
-            }
-        });
+            });
+            button
+        };
 
         let search_button = cx.new(|_| search::search_status_button::SearchButton::new());
         let diagnostic_summary =
@@ -693,6 +710,7 @@ pub fn initialize_workspace(app_state: Arc<AppState>, cx: &mut App) {
             status_bar.add_left_item(git_blame_status, window, cx);
             status_bar.add_left_item(merge_conflict_indicator, window, cx);
             status_bar.add_left_item(activity_indicator, window, cx);
+            #[cfg(feature = "ai")]
             status_bar.add_right_item(edit_prediction_ui, window, cx);
             status_bar.add_right_item(active_buffer_encoding, window, cx);
             status_bar.add_right_item(active_buffer_language, window, cx);
@@ -7009,10 +7027,13 @@ mod tests {
             gpui_tokio::init(cx);
             AppState::set_global(app_state.clone(), cx);
             theme_settings::init(theme::LoadThemes::JustBase, cx);
+            #[cfg(any(feature = "ai", feature = "collaboration"))]
             audio::init(cx);
+            #[cfg(feature = "collaboration")]
             channel::init(&app_state.client, app_state.user_store.clone(), cx);
             #[cfg(feature = "collaboration")]
             call::init(app_state.client.clone(), app_state.user_store.clone(), cx);
+            #[cfg(feature = "collaboration")]
             notifications::init(app_state.client.clone(), app_state.user_store.clone(), cx);
             workspace::init(app_state.clone(), cx);
             release_channel::init(Version::new(0, 0, 0), cx);
@@ -7024,22 +7045,22 @@ mod tests {
             project_panel::init(cx);
             outline_panel::init(cx);
             terminal_view::init(cx);
-            let credentials_provider = zed_credentials_provider::global(cx);
-            copilot_chat::init(
-                app_state.client.http_client(),
-                credentials_provider,
-                copilot_chat::CopilotChatConfiguration::default(),
-                cx,
-            );
             image_viewer::init(cx);
-            language_model::init(cx);
-            client::RefreshLlmTokenListener::register(
-                app_state.client.clone(),
-                app_state.user_store.clone(),
-                cx,
-            );
             #[cfg(feature = "ai")]
             {
+                let credentials_provider = zed_credentials_provider::global(cx);
+                copilot_chat::init(
+                    app_state.client.http_client(),
+                    credentials_provider,
+                    copilot_chat::CopilotChatConfiguration::default(),
+                    cx,
+                );
+                language_model::init(cx);
+                client::RefreshLlmTokenListener::register(
+                    app_state.client.clone(),
+                    app_state.user_store.clone(),
+                    cx,
+                );
                 language_models::init(app_state.user_store.clone(), app_state.client.clone(), cx);
                 web_search::init(cx);
                 web_search_providers::init(

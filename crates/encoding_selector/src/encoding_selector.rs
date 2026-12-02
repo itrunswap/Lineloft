@@ -11,7 +11,7 @@ use gpui::{
 use language::Buffer;
 use picker::{Picker, PickerDelegate};
 use std::sync::Arc;
-use ui::{FluentBuilder, HighlightedLabel, ListItem, ListItemSpacing, Toggleable, v_flex};
+use ui::{HighlightedLabel, ListItem, ListItemSpacing, Toggleable, v_flex};
 use util::ResultExt;
 use workspace::{ModalView, Toast, Workspace, notifications::NotificationId};
 

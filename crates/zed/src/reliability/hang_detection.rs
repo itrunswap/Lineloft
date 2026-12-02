@@ -1,13 +1,8 @@
-use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use client::Client;
 use gpui::{AppContext, TasksIncluded, profiler};
-use hang_telemetry::HangTelemetry;
 use ui::App;
-
-use crate::STARTUP_TIME;
 
 mod logging;
 mod task_traces;
@@ -24,14 +19,18 @@ gpui::actions!(
     ]
 );
 
-pub(crate) fn start(client: Arc<Client>, cx: &mut App) {
-    let hang_time = hang_telemetry::hang_threshold();
+pub(crate) fn start(cx: &mut App) {
+    let hang_time = match (cfg!(debug_assertions), cfg!(windows)) {
+        (false, _) => Duration::from_millis(100),
+        (true, true) => Duration::from_secs(30),
+        (true, false) => Duration::from_secs(5),
+    };
 
     if cfg!(debug_assertions) {
         log::warn!("debug build, only reporting hangs longer then {hang_time:?}");
     }
 
-    start_hang_detection(hang_time, client, cx);
+    start_hang_logging(hang_time);
 
     cx.on_action(move |_: &HangAction, _| {
         log::warn!(
@@ -66,21 +65,24 @@ pub(crate) fn start(client: Arc<Client>, cx: &mut App) {
     });
 }
 
-fn start_hang_detection(report_longer_then: Duration, client: Arc<Client>, cx: &mut App) {
-    let foreground_thread = thread::current().id();
-    let monitor_interval = Duration::from_secs(1);
-    let started = Instant::now();
-    let startup = *STARTUP_TIME.get().unwrap_or(&started);
+#[cfg(feature = "hang-telemetry")]
+pub(super) fn start_telemetry(client: std::sync::Arc<client::Client>, cx: &mut App) {
+    let now = std::time::Instant::now();
+    let startup = *crate::STARTUP_TIME.get().unwrap_or(&now);
     // GPUI's final `Flush` poll runs during shutdown, concurrently with this
     // handler and within `SHUTDOWN_TIMEOUT`, so the last batch may miss this
     // flush.
-    match HangTelemetry::new(startup, telemetry::send_event).start(cx) {
+    match hang_telemetry::HangTelemetry::new(startup, telemetry::send_event).start(cx) {
         Ok(()) => cx
             .on_app_quit(move |_| client.telemetry().flush_events())
             .detach(),
         Err(error) => log::error!("failed to start hang reporting: {error}"),
     }
+}
 
+fn start_hang_logging(report_longer_then: Duration) {
+    let foreground_thread = thread::current().id();
+    let monitor_interval = Duration::from_secs(1);
     let mut log = logging::Reporter::new(monitor_interval, report_longer_then, foreground_thread);
     // An OS thread keeps the legacy hang logs and task traces working while
     // the foreground or background executors are hung.

@@ -2689,7 +2689,8 @@ impl ConversationView {
                 .update_in(cx, |terminal_panel, window, cx| {
                     terminal_panel.spawn_task(&task, window, cx)
                 })?
-                .await?;
+                .await?
+                .context("Login terminal did not start")?;
 
             let success_patterns = match method.0.as_ref() {
                 "claude-login" | GEMINI_TERMINAL_AUTH_METHOD_ID => vec![

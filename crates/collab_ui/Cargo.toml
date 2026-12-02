@@ -41,7 +41,7 @@ fuzzy.workspace = true
 gpui.workspace = true
 livekit_client.workspace = true
 menu.workspace = true
-notifications.workspace = true
+notifications = { workspace = true, features = ["collaboration"] }
 picker.workspace = true
 project.workspace = true
 release_channel.workspace = true

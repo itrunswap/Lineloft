@@ -63,6 +63,7 @@ use language_model::{
 use menu;
 use multi_buffer::ExcerptBoundaryInfo;
 use notifications::status_toast::StatusToast;
+use paths::PROJECT_AGENT_RULES_FILE_NAMES;
 use project::git_store::GitAccess;
 use project::{
     Fs, Project, ProjectPath,
@@ -71,7 +72,6 @@ use project::{
     },
     project_settings::{GitPathStyle, ProjectSettings},
 };
-use prompt_store::RULES_FILE_NAMES;
 
 use serde::{Deserialize, Serialize};
 use settings::{
@@ -1504,19 +1504,20 @@ impl GitPanel {
                 }
             });
 
-            let registry = LanguageModelRegistry::global(cx);
-            cx.subscribe(&registry, |_, _, event, cx| match event {
-                LanguageModelEvent::CommitMessageModelChanged
-                | LanguageModelEvent::DefaultModelChanged
-                | LanguageModelEvent::ProviderStateChanged(_)
-                | LanguageModelEvent::AddedProvider(_)
-                | LanguageModelEvent::RemovedProvider(_)
-                | LanguageModelEvent::ProvidersChanged => {
-                    cx.notify();
-                }
-                _ => {}
-            })
-            .detach();
+            if let Some(registry) = LanguageModelRegistry::try_global(cx) {
+                cx.subscribe(&registry, |_, _, event, cx| match event {
+                    LanguageModelEvent::CommitMessageModelChanged
+                    | LanguageModelEvent::DefaultModelChanged
+                    | LanguageModelEvent::ProviderStateChanged(_)
+                    | LanguageModelEvent::AddedProvider(_)
+                    | LanguageModelEvent::RemovedProvider(_)
+                    | LanguageModelEvent::ProvidersChanged => {
+                        cx.notify();
+                    }
+                    _ => {}
+                })
+                .detach();
+            }
 
             cx.subscribe_in(
                 &git_store,
@@ -4422,7 +4423,7 @@ impl GitPanel {
                 }
 
                 let worktree_snapshot = worktree.read(cx).snapshot();
-                for rules_name in RULES_FILE_NAMES {
+                for rules_name in PROJECT_AGENT_RULES_FILE_NAMES {
                     if let Ok(rel_path) = RelPath::from_unix_str(rules_name) {
                         if let Some(entry) = worktree_snapshot.entry_for_path(rel_path) {
                             if entry.is_file() {
@@ -4519,7 +4520,10 @@ impl GitPanel {
             return;
         }
 
-        let registry = LanguageModelRegistry::read_global(cx);
+        let Some(registry) = LanguageModelRegistry::try_global(cx) else {
+            return;
+        };
+        let registry = registry.read(cx);
         let Some(model) = registry.commit_message_model(cx) else {
             return;
         };
@@ -6613,7 +6617,8 @@ impl GitPanel {
             );
         }
 
-        let model_registry = LanguageModelRegistry::read_global(cx);
+        let model_registry = LanguageModelRegistry::try_global(cx)?;
+        let model_registry = model_registry.read(cx);
         let has_commit_model_configuration_error = model_registry
             .configuration_error(model_registry.commit_message_model(cx), cx)
             .is_some();
@@ -10466,7 +10471,6 @@ mod tests {
             let settings_store = SettingsStore::test(cx);
             cx.set_global(settings_store);
             theme_settings::init(LoadThemes::JustBase, cx);
-            language_model::init(cx);
             editor::init(cx);
             crate::init(cx);
         });

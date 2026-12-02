@@ -44,7 +44,9 @@ if __name__ == "__main__":
         test("settings", ["workbench_ui::tests", "interface_language_follows_user_settings_only"])
         test("settings_ui", ["workbench_font_picker_navigation_and_scaled_rows",
                              "display_language_is_global_and_searchable_in_both_languages",
-                             "language_changes_refresh_open_settings_without_clearing_search"])
+                             "language_changes_refresh_open_settings_without_clearing_search",
+                             "test_fleet_settings_open_in_workspace_and_reuse_tab",
+                             "test_skill_creator_actions_follow_product_capability"])
         test("editor", ["test_ime_composition"])
         test("workspace", ["workbench_layout::tests", "test_fleet_session_titles_only_qualify_conflicting_modules"])
         test("web_preview")

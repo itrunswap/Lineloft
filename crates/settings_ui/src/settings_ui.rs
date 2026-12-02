@@ -5,6 +5,7 @@ pub mod pages;
 mod shell_field;
 mod toolchain_field;
 
+#[cfg(feature = "ai")]
 use agent_skills::SkillIndex;
 use anyhow::{Context as _, Result};
 use cloud_api_types::OrganizationConfiguration;
@@ -22,7 +23,9 @@ use gpui::{
 
 use language::Buffer;
 use platform_title_bar::PlatformTitleBar;
-use project::{DisableAiSettings, Project, ProjectPath, Worktree, WorktreeId};
+#[cfg(feature = "ai")]
+use project::DisableAiSettings;
+use project::{Project, ProjectPath, Worktree, WorktreeId};
 use release_channel::ReleaseChannel;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -52,20 +55,18 @@ use workspace::{
     AppState, MultiWorkspace, OpenOptions, OpenVisible, Workspace, WorkspaceSettings,
     client_side_decorations,
 };
+#[cfg(feature = "ai")]
+use zed_actions::AGENT_SKILLS_SETTINGS_PATH;
 use zed_actions::{
-    AGENT_SKILLS_SETTINGS_PATH, OpenProjectSettings, OpenSettings, OpenSettingsAt,
-    OpenSettingsAtTarget, OpenSettingsPage,
+    OpenProjectSettings, OpenSettings, OpenSettingsAt, OpenSettingsAtTarget, OpenSettingsPage,
 };
 
 use crate::components::{
     EnumVariantDropdown, NumberField, NumberFieldMode, NumberFieldType, SettingsInputField,
-    SettingsSectionHeader, font_picker, icon_theme_picker, render_ollama_model_picker,
-    text_field_a11y_state, theme_picker,
+    SettingsSectionHeader, font_picker, icon_theme_picker, text_field_a11y_state, theme_picker,
 };
-use crate::pages::{
-    CustomAgentForm, LlmProviderForm, McpServerForm, render_input_audio_device_dropdown,
-    render_output_audio_device_dropdown,
-};
+#[cfg(feature = "ai")]
+use crate::pages::{CustomAgentForm, LlmProviderForm, McpServerForm};
 
 const NAVBAR_CONTAINER_TAB_INDEX: isize = 0;
 const NAVBAR_GROUP_TAB_INDEX: isize = 1;
@@ -501,7 +502,8 @@ pub fn init(cx: &mut App) {
             cx,
         );
     });
-    if product_config::AI {
+    #[cfg(feature = "ai")]
+    {
         cx.on_action(|_: &zed_actions::assistant::OpenSkillCreator, cx| {
             open_skill_creator(pages::SkillCreatorOpenMode::Form, None, cx);
         });
@@ -558,7 +560,8 @@ pub fn init(cx: &mut App) {
                     });
                 open_settings_editor(None, target_worktree_id, window_handle, cx);
             });
-        if product_config::AI {
+        #[cfg(feature = "ai")]
+        {
             workspace
                 .register_action(
                     |_, _: &zed_actions::assistant::OpenSkillCreator, window, cx| {
@@ -733,15 +736,23 @@ fn init_renderers(cx: &mut App) {
         .add_basic_renderer::<settings::WindowButtonLayoutContentDiscriminants>(render_dropdown)
         .add_basic_renderer::<settings::ScanSymlinksSetting>(render_dropdown)
         .add_basic_renderer::<settings::FontSize>(render_editable_number_field)
-        .add_basic_renderer::<settings::OllamaModelName>(render_ollama_model_picker)
         .add_basic_renderer::<settings::SemanticTokens>(render_dropdown)
         .add_basic_renderer::<settings::DocumentFoldingRanges>(render_dropdown)
         .add_basic_renderer::<settings::DocumentSymbols>(render_dropdown)
-        .add_basic_renderer::<settings::AudioInputDeviceName>(render_input_audio_device_dropdown)
-        .add_basic_renderer::<settings::AudioOutputDeviceName>(render_output_audio_device_dropdown)
         .add_basic_renderer::<settings::TerminalBell>(render_dropdown)
         // please semicolon stay on next line
         ;
+    #[cfg(feature = "ai")]
+    cx.default_global::<SettingFieldRenderer>()
+        .add_basic_renderer::<settings::OllamaModelName>(components::render_ollama_model_picker);
+    #[cfg(feature = "collaboration")]
+    cx.default_global::<SettingFieldRenderer>()
+        .add_basic_renderer::<settings::AudioInputDeviceName>(
+            pages::render_input_audio_device_dropdown,
+        )
+        .add_basic_renderer::<settings::AudioOutputDeviceName>(
+            pages::render_output_audio_device_dropdown,
+        );
 }
 
 #[derive(Clone)]
@@ -909,6 +920,7 @@ fn open_settings_editor_at_target(
     });
 }
 
+#[cfg(feature = "ai")]
 pub fn open_skill_creator(
     open_mode: pages::SkillCreatorOpenMode,
     workspace_handle: Option<WindowHandle<MultiWorkspace>>,
@@ -1113,6 +1125,7 @@ pub struct SettingsWindow {
     list_state: ListState,
     bottom_spacer_height: Pixels,
     shown_errors: HashSet<String>,
+    #[cfg(feature = "ai")]
     pub(crate) hidden_deleted_skill_directory_paths: HashSet<PathBuf>,
     pub(crate) regex_validation_error: Option<String>,
     environment_check: Option<(
@@ -1121,34 +1134,45 @@ pub struct SettingsWindow {
         Vec<String>,
     )>,
     development_projects: environment_page::DevelopmentProjects,
+    #[cfg(feature = "ai")]
     pub(crate) sandbox_host_validation_error: Option<String>,
     last_copied_link_path: Option<&'static str>,
     /// Cached configuration views per provider, created lazily.
+    #[cfg(feature = "ai")]
     pub(crate) provider_configuration_views:
         HashMap<language_model::LanguageModelProviderId, gpui::AnyView>,
     /// The provider whose configuration sub-page is currently open, if any.
+    #[cfg(feature = "ai")]
     pub(crate) configuring_provider: Option<language_model::LanguageModelProviderId>,
     /// Directory path of the skill whose share link was most recently copied,
     /// used to show a transient "copied" checkmark on its share button.
+    #[cfg(feature = "ai")]
     pub(crate) last_copied_skill_directory_path: Option<PathBuf>,
     /// State for the active "add OpenAI/Anthropic-compatible provider" form sub-page, if open.
+    #[cfg(feature = "ai")]
     pub(crate) llm_provider_form: Option<LlmProviderForm>,
     /// Stable focus handle for the LLM "Add Provider" button, so it can show a
     /// focus ring when the page auto-focuses it on open (which happens via mouse,
     /// where `focus_visible` styling would otherwise be suppressed).
+    #[cfg(feature = "ai")]
     pub(crate) llm_provider_add_focus_handle: FocusHandle,
     /// State for the active "add/edit custom MCP server" form sub-page, if open.
+    #[cfg(feature = "ai")]
     pub(crate) mcp_server_form: Option<McpServerForm>,
     /// Stable focus handle for the MCP "Add Server" button, so it can show a
     /// focus ring when the page auto-focuses it on open (which happens via mouse,
     /// where `focus_visible` styling would otherwise be suppressed).
+    #[cfg(feature = "ai")]
     pub(crate) mcp_add_server_focus_handle: FocusHandle,
     /// State for the active "add/edit custom external agent" form sub-page, if open.
+    #[cfg(feature = "ai")]
     pub(crate) custom_agent_form: Option<CustomAgentForm>,
     /// Stable focus handle for the external agents "Add Agent" button, so it can
     /// show a focus ring when the page auto-focuses it on open (which happens via
     /// mouse, where `focus_visible` styling would otherwise be suppressed).
+    #[cfg(feature = "ai")]
     pub(crate) external_agent_add_focus_handle: FocusHandle,
+    #[cfg(feature = "ai")]
     skill_creator_page: Option<(Entity<pages::SkillCreatorPage>, Subscription)>,
 }
 
@@ -1932,6 +1956,7 @@ impl PartialEq for SettingItem {
 #[derive(Clone, PartialEq, Default)]
 enum SubPageType {
     Language,
+    #[cfg(feature = "ai")]
     SkillCreator,
     #[default]
     Other,
@@ -2134,6 +2159,7 @@ impl SettingsWindow {
         })
         .detach();
 
+        #[cfg(feature = "ai")]
         cx.observe_global_in::<SkillIndex>(window, |this, _window, cx| {
             if let Some(skill_index) = cx.try_global::<SkillIndex>() {
                 this.hidden_deleted_skill_directory_paths
@@ -2156,11 +2182,11 @@ impl SettingsWindow {
         })
         .detach();
 
-        let language_model_registry = language_model::LanguageModelRegistry::global(cx);
-        cx.subscribe(&language_model_registry, |_, _, _event, cx| {
-            cx.notify();
-        })
-        .detach();
+        #[cfg(feature = "ai")]
+        if let Some(registry) = language_model::LanguageModelRegistry::try_global(cx) {
+            cx.subscribe(&registry, |_, _, _event, cx| cx.notify())
+                .detach();
+        }
 
         cx.on_window_closed(|cx, _window_id| {
             if let Some(existing_window) = cx
@@ -2313,23 +2339,35 @@ impl SettingsWindow {
                 .tab_stop(false),
             search_index: None,
             shown_errors: HashSet::default(),
+            #[cfg(feature = "ai")]
             hidden_deleted_skill_directory_paths: HashSet::default(),
             regex_validation_error: None,
             environment_check: None,
             development_projects: Default::default(),
+            #[cfg(feature = "ai")]
             sandbox_host_validation_error: None,
             list_state,
             bottom_spacer_height: px(0.),
             last_copied_link_path: None,
+            #[cfg(feature = "ai")]
             provider_configuration_views: HashMap::default(),
+            #[cfg(feature = "ai")]
             configuring_provider: None,
+            #[cfg(feature = "ai")]
             last_copied_skill_directory_path: None,
+            #[cfg(feature = "ai")]
             llm_provider_form: None,
+            #[cfg(feature = "ai")]
             llm_provider_add_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             mcp_server_form: None,
+            #[cfg(feature = "ai")]
             mcp_add_server_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             custom_agent_form: None,
+            #[cfg(feature = "ai")]
             external_agent_add_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             skill_creator_page: None,
         };
 
@@ -3015,7 +3053,10 @@ impl SettingsWindow {
     fn open_navbar_entry_page(&mut self, navbar_entry: usize) {
         // Navigating to another page dismisses the transient "copied share
         // link" checkmark shown on a Skills page row.
-        self.last_copied_skill_directory_path = None;
+        #[cfg(feature = "ai")]
+        {
+            self.last_copied_skill_directory_path = None;
+        }
 
         if !self.is_nav_entry_visible(navbar_entry) {
             self.open_first_nav_page();
@@ -3160,7 +3201,10 @@ impl SettingsWindow {
             telemetry::event!("Setting Project Clicked");
         }
 
-        self.last_copied_skill_directory_path = None;
+        #[cfg(feature = "ai")]
+        {
+            self.last_copied_skill_directory_path = None;
+        }
 
         let sub_page_stack = std::mem::take(&mut self.sub_page_stack);
         self.build_ui(window, cx);
@@ -4184,6 +4228,7 @@ impl SettingsWindow {
         self.render_sub_page_items_in(page_content, items, false, window, cx)
     }
 
+    #[cfg(feature = "ai")]
     fn render_sub_page_items_section<'a, Items>(
         &self,
         items: Items,
@@ -4279,12 +4324,56 @@ impl SettingsWindow {
         let page_content;
 
         if let Some(current_sub_page) = self.sub_page_stack.last() {
-            let is_skills_page =
-                current_sub_page.link.json_path == Some(AGENT_SKILLS_SETTINGS_PATH);
-            let is_llm_providers_page = current_sub_page.link.json_path == Some("llm_providers")
-                && current_sub_page.link.title.as_ref() == "LLM Providers";
-            let is_external_agents_page = current_sub_page.link.json_path == Some("agent_servers");
-            let is_mcp_servers_page = current_sub_page.link.json_path == Some("context_servers");
+            let header_actions =
+                div()
+                    .flex_shrink_0()
+                    .when(current_sub_page.link.in_json, |this| {
+                        this.child(
+                            Button::new(
+                                "open-in-settings-file",
+                                translate(cx, "Edit in settings.json"),
+                            )
+                            .tab_index(0_isize)
+                            .style(ButtonStyle::OutlinedGhost)
+                            .tooltip(Tooltip::for_action_title_in(
+                                translate(cx, "Edit in settings.json"),
+                                &OpenCurrentFile,
+                                &self.focus_handle,
+                            ))
+                            .on_click(cx.listener(
+                                |this, _, window, cx| {
+                                    this.open_current_settings_file(window, cx);
+                                },
+                            )),
+                        )
+                    });
+            #[cfg(feature = "ai")]
+            let header_actions = match current_sub_page.link.json_path {
+                Some("llm_providers")
+                    if current_sub_page.link.title.as_ref() == "LLM Providers" =>
+                {
+                    header_actions.child(pages::render_add_llm_provider_popover(self, window, cx))
+                }
+                Some(AGENT_SKILLS_SETTINGS_PATH) => header_actions.child(
+                    Button::new("open-skill-creator", "Create Skill")
+                        .tab_index(0_isize)
+                        .style(ButtonStyle::OutlinedGhost)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_skill_creator_sub_page(
+                                pages::SkillCreatorOpenMode::Form,
+                                window,
+                                cx,
+                            );
+                        })),
+                ),
+                Some("agent_servers") => {
+                    header_actions.child(pages::render_add_agent_popover(self, window, cx))
+                }
+                Some("context_servers") => {
+                    header_actions.child(pages::render_add_server_popover(self, window, cx))
+                }
+                _ => header_actions,
+            };
 
             page_header = h_flex()
                 .w_full()
@@ -4305,53 +4394,7 @@ impl SettingsWindow {
                         )
                         .child(self.render_sub_page_breadcrumbs(window, cx)),
                 )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .when(current_sub_page.link.in_json, |this| {
-                            this.child(
-                                Button::new(
-                                    "open-in-settings-file",
-                                    translate(cx, "Edit in settings.json"),
-                                )
-                                .tab_index(0_isize)
-                                .style(ButtonStyle::OutlinedGhost)
-                                .tooltip(Tooltip::for_action_title_in(
-                                    translate(cx, "Edit in settings.json"),
-                                    &OpenCurrentFile,
-                                    &self.focus_handle,
-                                ))
-                                .on_click(cx.listener(
-                                    |this, _, window, cx| {
-                                        this.open_current_settings_file(window, cx);
-                                    },
-                                )),
-                            )
-                        })
-                        .when(is_llm_providers_page, |this| {
-                            this.child(pages::render_add_llm_provider_popover(self, window, cx))
-                        })
-                        .when(is_skills_page, |this| {
-                            this.child(
-                                Button::new("open-skill-creator", "Create Skill")
-                                    .tab_index(0_isize)
-                                    .style(ButtonStyle::OutlinedGhost)
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.open_skill_creator_sub_page(
-                                            pages::SkillCreatorOpenMode::Form,
-                                            window,
-                                            cx,
-                                        );
-                                    })),
-                            )
-                        })
-                        .when(is_external_agents_page, |this| {
-                            this.child(pages::render_add_agent_popover(self, window, cx))
-                        })
-                        .when(is_mcp_servers_page, |this| {
-                            this.child(pages::render_add_server_popover(self, window, cx))
-                        }),
-                )
+                .child(header_actions)
                 .into_any_element();
 
             let active_page_render_fn = &current_sub_page.link.render;
@@ -4879,10 +4922,13 @@ impl SettingsWindow {
         window: &mut Window,
         cx: &mut Context<SettingsWindow>,
     ) {
-        self.sandbox_host_validation_error = None;
         self.sub_page_stack
             .push(SubPage::new(sub_page_link, section_header));
-        self.retry_llm_provider_authentication(cx);
+        #[cfg(feature = "ai")]
+        {
+            self.sandbox_host_validation_error = None;
+            self.retry_llm_provider_authentication(cx);
+        }
         self.content_focus_handle.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
@@ -4918,6 +4964,7 @@ impl SettingsWindow {
         self.push_sub_page(sub_page_link, section_header.into(), window, cx);
     }
 
+    #[cfg(feature = "ai")]
     pub(crate) fn skill_creator_page(&self) -> Option<Entity<pages::SkillCreatorPage>> {
         self.skill_creator_page
             .as_ref()
@@ -4926,6 +4973,7 @@ impl SettingsWindow {
 
     /// If the creator is already the active sub-page, the open mode is applied
     /// to the existing form instead
+    #[cfg(feature = "ai")]
     pub fn open_skill_creator_sub_page(
         &mut self,
         open_mode: pages::SkillCreatorOpenMode,
@@ -4989,6 +5037,7 @@ impl SettingsWindow {
         }
     }
 
+    #[cfg(feature = "ai")]
     pub fn navigate_to_skill_creator(
         &mut self,
         open_mode: pages::SkillCreatorOpenMode,
@@ -5093,28 +5142,34 @@ impl SettingsWindow {
 
     pub(crate) fn pop_sub_page(&mut self, window: &mut Window, cx: &mut Context<SettingsWindow>) {
         self.regex_validation_error = None;
-        self.sandbox_host_validation_error = None;
-        if let Some(popped) = self.sub_page_stack.pop()
-            && popped.link.r#type == SubPageType::SkillCreator
+        let popped = self.sub_page_stack.pop();
+        #[cfg(feature = "ai")]
         {
-            self.skill_creator_page = None;
+            self.sandbox_host_validation_error = None;
+            if popped.is_some_and(|sub_page| sub_page.link.r#type == SubPageType::SkillCreator) {
+                self.skill_creator_page = None;
+            }
+            self.retry_llm_provider_authentication(cx);
         }
-        self.retry_llm_provider_authentication(cx);
+        #[cfg(not(feature = "ai"))]
+        drop(popped);
         self.content_focus_handle.focus_handle(cx).focus(window, cx);
         cx.notify();
     }
 
+    #[cfg(feature = "ai")]
     fn retry_llm_provider_authentication(&self, cx: &mut Context<Self>) {
         if self.sub_page_stack.last().is_some_and(|sub_page| {
             sub_page.link.json_path == Some("llm_providers")
                 && sub_page.link.title.as_ref() == "LLM Providers"
         }) && !DisableAiSettings::get_global(cx).disable_ai
+            && let Some(registry) = language_model::LanguageModelRegistry::try_global(cx)
         {
-            language_model::LanguageModelRegistry::global(cx)
-                .update(cx, |registry, cx| registry.retry_authentication(cx));
+            registry.update(cx, |registry, cx| registry.retry_authentication(cx));
         }
     }
 
+    #[cfg(feature = "ai")]
     pub(crate) fn active_project(&self, cx: &App) -> Option<Entity<Project>> {
         if let Some(project) = &self.bound_project {
             return project.upgrade();
@@ -6463,9 +6518,6 @@ fn render_icon_theme_picker(
 pub mod test {
 
     use super::*;
-    use credentials_provider::test_support::FakeCredentialsProvider;
-    use language_model::{ApiKeyState, EnvVar, LanguageModelProviderState, LanguageModelRegistry};
-    use language_models::provider::open_ai_compatible::OpenAiCompatibleLanguageModelProvider;
 
     impl SettingsWindow {
         fn navbar_entry(&self) -> usize {
@@ -6518,21 +6570,33 @@ pub mod test {
                 list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
                 bottom_spacer_height: px(0.),
                 shown_errors: HashSet::default(),
+                #[cfg(feature = "ai")]
                 hidden_deleted_skill_directory_paths: HashSet::default(),
                 regex_validation_error: None,
                 environment_check: None,
                 development_projects: Default::default(),
+                #[cfg(feature = "ai")]
                 sandbox_host_validation_error: None,
                 last_copied_link_path: None,
+                #[cfg(feature = "ai")]
                 provider_configuration_views: HashMap::default(),
+                #[cfg(feature = "ai")]
                 configuring_provider: None,
+                #[cfg(feature = "ai")]
                 last_copied_skill_directory_path: None,
+                #[cfg(feature = "ai")]
                 llm_provider_form: None,
+                #[cfg(feature = "ai")]
                 llm_provider_add_focus_handle: cx.focus_handle(),
+                #[cfg(feature = "ai")]
                 mcp_server_form: None,
+                #[cfg(feature = "ai")]
                 mcp_add_server_focus_handle: cx.focus_handle(),
+                #[cfg(feature = "ai")]
                 custom_agent_form: None,
+                #[cfg(feature = "ai")]
                 external_agent_add_focus_handle: cx.focus_handle(),
+                #[cfg(feature = "ai")]
                 skill_creator_page: None,
             }
         }
@@ -6554,6 +6618,7 @@ pub mod test {
         theme_settings::init(theme::LoadThemes::JustBase, cx);
         editor::init(cx);
         menu::init();
+        #[cfg(feature = "ai")]
         language_model::init(cx);
     }
 
@@ -6662,21 +6727,33 @@ pub mod test {
             list_state: ListState::new(0, gpui::ListAlignment::Top, px(0.0)),
             bottom_spacer_height: px(0.),
             shown_errors: HashSet::default(),
+            #[cfg(feature = "ai")]
             hidden_deleted_skill_directory_paths: HashSet::default(),
             regex_validation_error: None,
             environment_check: None,
             development_projects: Default::default(),
+            #[cfg(feature = "ai")]
             sandbox_host_validation_error: None,
             last_copied_link_path: None,
+            #[cfg(feature = "ai")]
             provider_configuration_views: HashMap::default(),
+            #[cfg(feature = "ai")]
             configuring_provider: None,
+            #[cfg(feature = "ai")]
             last_copied_skill_directory_path: None,
+            #[cfg(feature = "ai")]
             llm_provider_form: None,
+            #[cfg(feature = "ai")]
             llm_provider_add_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             mcp_server_form: None,
+            #[cfg(feature = "ai")]
             mcp_add_server_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             custom_agent_form: None,
+            #[cfg(feature = "ai")]
             external_agent_add_focus_handle: cx.focus_handle(),
+            #[cfg(feature = "ai")]
             skill_creator_page: None,
         };
 
@@ -8365,6 +8442,7 @@ pub mod test {
         });
     }
 
+    #[cfg(feature = "ai")]
     #[gpui::test]
     async fn test_skills_page_scope_switch_updates_displayed_skills(cx: &mut gpui::TestAppContext) {
         use agent_skills::{
@@ -8549,6 +8627,7 @@ pub mod test {
         });
     }
 
+    #[cfg(feature = "ai")]
     #[gpui::test]
     async fn test_open_skill_creator_navigates_to_sub_page(cx: &mut gpui::TestAppContext) {
         use project::Project;
@@ -8727,6 +8806,7 @@ pub mod test {
         });
         if !product_config::AI {
             assert!(settings_window.is_none());
+            #[cfg(feature = "ai")]
             cx.update(|_, cx| {
                 open_skill_creator(pages::SkillCreatorOpenMode::Form, None, cx);
             });
@@ -8893,8 +8973,15 @@ pub mod test {
         }));
     }
 
+    #[cfg(feature = "ai")]
     #[gpui::test]
     fn test_llm_provider_authentication_and_settings_retry(cx: &mut gpui::TestAppContext) {
+        use credentials_provider::test_support::FakeCredentialsProvider;
+        use language_model::{
+            ApiKeyState, EnvVar, LanguageModelProviderState, LanguageModelRegistry,
+        };
+        use language_models::provider::open_ai_compatible::OpenAiCompatibleLanguageModelProvider;
+
         let url = "https://settings-provider.example/v1";
         let credentials = Arc::new(FakeCredentialsProvider::default());
         let release = credentials.defer_read(url);

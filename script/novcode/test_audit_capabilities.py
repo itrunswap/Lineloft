@@ -9,7 +9,11 @@ class CapabilityAuditTests(unittest.TestCase):
             "zed v1.0.0 (repo)|\nproduct_config v0.1.0 (repo)|default\n"
             "audio v0.1.0 (repo)|default\nlibwebrtc v0.3.26 (git)|default (*)\n"
         )
-        self.assertEqual(audit.violations(packages, features, set()), ["libwebrtc is present without collaboration"])
+        self.assertEqual(audit.violations(packages, features, set()), [
+            "libwebrtc is present without collaboration",
+            "audio is present without ai or collaboration",
+        ])
+        self.assertEqual(audit.violations({"audio"}, {"ai"}, {"ai"}), [])
 
     def test_runtime_capabilities_cannot_be_enabled_by_dependency_feature_unification(self):
         for feature in ("ai", "collaboration"):
@@ -19,6 +23,7 @@ class CapabilityAuditTests(unittest.TestCase):
 
     def test_full_profile_and_mcp_dependency_are_explicit(self):
         self.assertTrue({"ai", "mcp"}.issubset(audit.capabilities(["mcp"])))
+        self.assertIn("ai", audit.capabilities(["visual-tests"]))
         enabled = audit.capabilities(["full"])
         packages = set().union(*audit.OPTIONAL_PACKAGES.values())
         self.assertEqual(audit.violations(packages, audit.PRODUCT_FEATURES, enabled), [])

@@ -60,6 +60,7 @@ pub enum OpenRequestKind {
     AgentPanel {
         external_source_prompt: Option<ExternalSourcePrompt>,
     },
+    #[cfg(feature = "ai")]
     InstallSkill {
         /// Full `SKILL.md` contents embedded in a `novcode://skill` share link.
         content: String,
@@ -97,6 +98,7 @@ impl std::fmt::Debug for OpenRequestKind {
                 .debug_struct("AgentPanel")
                 .field("external_source_prompt", external_source_prompt)
                 .finish(),
+            #[cfg(feature = "ai")]
             Self::InstallSkill { content } => f
                 .debug_struct("InstallSkill")
                 .field("content_len", &content.len())
@@ -155,6 +157,14 @@ impl OpenRequest {
         }
 
         for url in request.urls {
+            #[cfg(feature = "ai")]
+            if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX)
+                || url.starts_with(agent_skills::LEGACY_SKILL_SHARE_LINK_PREFIX)
+            {
+                this.parse_skill_install_url(&url)?;
+                continue;
+            }
+
             if let Some(server_name) = url.strip_prefix(product_config::CLI_URL_PREFIX) {
                 this.kind = Some(OpenRequestKind::CliConnection(connect_to_cli(server_name)?));
             } else if let Some(action_index) =
@@ -174,8 +184,6 @@ impl OpenRequest {
                 this.kind = Some(OpenRequestKind::Extension {
                     extension_id: extension_id.to_string(),
                 });
-            } else if url.starts_with(agent_skills::SKILL_SHARE_LINK_PREFIX) {
-                this.parse_skill_install_url(&url)?
             } else if let Some(agent_path) = url.strip_prefix("novcode://agent") {
                 this.parse_agent_url(agent_path)
             } else if url == "novcode://" || url == "novcode://open" || url == "novcode://open/" {
@@ -235,6 +243,7 @@ impl OpenRequest {
         });
     }
 
+    #[cfg(feature = "ai")]
     fn parse_skill_install_url(&mut self, url: &str) -> Result<()> {
         // Format: novcode://skill?data=<base64url of SKILL.md contents>
         let content = agent_skills::decode_skill_share_link(url)?;
@@ -1500,6 +1509,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "ai")]
     #[gpui::test]
     fn test_parse_skill_install_url(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);
@@ -1529,6 +1539,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "ai")]
     #[gpui::test]
     fn test_parse_malformed_skill_install_url_errors(cx: &mut TestAppContext) {
         let _app_state = init_test(cx);

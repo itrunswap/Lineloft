@@ -13,12 +13,24 @@ workspace = true
 
 [features]
 default = []
-collaboration = ["product_config/collaboration", "dep:call", "dep:collab_ui", "title_bar/collaboration", "git_ui/call"]
-ai = ["project/ai", "dep:agent_ui", "dep:sidebar", "dep:acp_tools", "dep:language_models", "dep:web_search_providers"]
+collaboration = [
+    "product_config/collaboration", "dep:audio", "dep:call", "dep:channel", "dep:collab_ui",
+    "title_bar/collaboration", "git_ui/call", "file_finder/collaboration",
+    "notifications/collaboration", "settings_ui/collaboration",
+]
+ai = [
+    "project/ai", "settings_ui/ai", "language_tools/ai", "dep:agent_ui", "dep:agent_skills", "dep:sidebar", "dep:acp_tools",
+    "dep:audio", "dep:codestral", "dep:copilot", "dep:copilot_chat", "dep:copilot_ui",
+    "dep:edit_prediction", "dep:edit_prediction_ui", "dep:language_models", "dep:prompt_store",
+    "dep:web_search", "dep:web_search_providers",
+]
 mcp = ["ai", "project/mcp"]
 notebooks = ["product_config/notebooks", "dep:repl"]
-dev-containers = ["product_config/dev-containers"]
-full = ["collaboration", "ai", "mcp", "notebooks", "dev-containers"]
+dev-containers = ["product_config/dev-containers", "dep:dev_container", "recent_projects/dev-containers"]
+cloud-feedback = ["dep:feedback"]
+auto-update = ["dep:auto_update", "dep:auto_update_ui"]
+hang-telemetry = ["dep:hang_telemetry"]
+full = ["collaboration", "ai", "mcp", "notebooks", "dev-containers", "cloud-feedback", "auto-update", "hang-telemetry"]
 tracy = ["ztracing/tracy"]
 # LEAK_BACKTRACE=1 cargo run --features zed/track-project-leak --profile release-fast
 track-project-leak = ["gpui/leak-detection"]
@@ -45,6 +57,9 @@ visual-tests = [
     "dep:image",
     "dep:tempfile",
     "dep:action_log",
+    "dep:agent",
+    "dep:agent-client-protocol",
+    "dep:acp_thread",
     "dep:agent_servers",
     "dep:env_logger",
     "workspace/test-support",
@@ -75,46 +90,46 @@ required-features = ["visual-tests"]
 
 [dependencies]
 product_config.workspace = true
-acp_thread.workspace = true
+acp_thread = { workspace = true, optional = true }
 acp_tools = { workspace = true, optional = true }
 action_log = { workspace = true, optional = true }
 activity_indicator.workspace = true
-agent-client-protocol.workspace = true
-agent.workspace = true
+agent-client-protocol = { workspace = true, optional = true }
+agent = { workspace = true, optional = true }
 agent_servers = { workspace = true, optional = true }
 agent_settings.workspace = true
-agent_skills.workspace = true
+agent_skills = { workspace = true, optional = true }
 agent_ui = { workspace = true, optional = true, features = ["audio"] }
 anyhow.workspace = true
 askpass.workspace = true
 assets.workspace = true
-audio.workspace = true
-auto_update.workspace = true
-auto_update_ui.workspace = true
+audio = { workspace = true, optional = true }
+auto_update = { workspace = true, optional = true }
+auto_update_ui = { workspace = true, optional = true }
 breadcrumbs.workspace = true
 call = { workspace = true, optional = true }
 call_hierarchy.workspace = true
-channel.workspace = true
+channel = { workspace = true, optional = true }
 chrono.workspace = true
 clap.workspace = true
 cli.workspace = true
 client.workspace = true
 clock = { workspace = true, optional = true }
-codestral.workspace = true
+codestral = { workspace = true, optional = true }
 collab_ui = { workspace = true, optional = true }
 collections.workspace = true
 command_palette.workspace = true
 component_preview.workspace = true
-copilot.workspace = true
-copilot_chat.workspace = true
-copilot_ui.workspace = true
+copilot = { workspace = true, optional = true }
+copilot_chat = { workspace = true, optional = true }
+copilot_ui = { workspace = true, optional = true }
 crashes.workspace = true
 dap_adapters.workspace = true
 db.workspace = true
 debug_adapter_extension.workspace = true
 debugger_tools.workspace = true
 debugger_ui.workspace = true
-dev_container.workspace = true
+dev_container = { workspace = true, optional = true }
 diagnostics.workspace = true
 editor.workspace = true
 encoding_selector.workspace = true
@@ -123,7 +138,7 @@ extension.workspace = true
 extension_host.workspace = true
 extensions_ui.workspace = true
 feature_flags.workspace = true
-feedback.workspace = true
+feedback = { workspace = true, optional = true }
 file_finder.workspace = true
 fs.workspace = true
 futures.workspace = true
@@ -140,7 +155,7 @@ gpui_platform = { workspace = true, features = [
     "x11",
 ] }
 gpui_tokio.workspace = true
-hang_telemetry.workspace = true
+hang_telemetry = { workspace = true, optional = true }
 image = { workspace = true, optional = true }
 itertools.workspace = true
 rayon.workspace = true
@@ -149,8 +164,8 @@ system_specs.workspace = true
 tabular_data_preview.workspace = true
 tempfile = { workspace = true, optional = true }
 
-edit_prediction.workspace = true
-edit_prediction_ui.workspace = true
+edit_prediction = { workspace = true, optional = true }
+edit_prediction_ui = { workspace = true, optional = true }
 http_client.workspace = true
 image_viewer.workspace = true
 input_latency_ui.workspace = true
@@ -189,7 +204,7 @@ profiling.workspace = true
 project.workspace = true
 project_panel.workspace = true
 project_symbols.workspace = true
-prompt_store.workspace = true
+prompt_store = { workspace = true, optional = true }
 proto.workspace = true
 recent_projects.workspace = true
 release_channel.workspace = true
@@ -236,7 +251,7 @@ uuid.workspace = true
 vim.workspace = true
 vim_mode_setting.workspace = true
 watch.workspace = true
-web_search.workspace = true
+web_search = { workspace = true, optional = true }
 web_search_providers = { workspace = true, optional = true }
 which_key.workspace = true
 workspace.workspace = true
