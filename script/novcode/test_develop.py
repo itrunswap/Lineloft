@@ -113,6 +113,19 @@ class ToolCacheTests(unittest.TestCase):
 
 
 class BuildTests(unittest.TestCase):
+    def test_novcode_metadata_overrides_legacy_environment(self):
+        values = {
+            "NOVCODE_BUILD_ID": "42",
+            "ZED_BUILD_ID": "17",
+            "ZED_COMMIT_SHA": "legacy-source",
+            "ZED_BUNDLE": "true",
+        }
+        with patch.dict(develop.os.environ, values, clear=True), patch.object(develop.sys, "platform", "linux"):
+            environment = develop.build_environment(Path("unused"), True)
+        self.assertEqual(environment["NOVCODE_BUILD_ID"], "42")
+        self.assertEqual(environment["NOVCODE_COMMIT_SHA"], "legacy-source")
+        self.assertEqual(environment["NOVCODE_BUNDLE"], "true")
+
     def test_windows_build_reuses_identical_locked_runtime_but_rejects_changed_runtime(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

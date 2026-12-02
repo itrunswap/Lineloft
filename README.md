@@ -1,6 +1,3 @@
-> [!IMPORTANT]
-> Remove this line to confirm you've reviewed this PR before submitting.
-
 # NovCode
 
 NovCode 是基于 Rust、GPUI 和 Zed 内核的开源代码编辑器，提供 Fleet 风格工作台与经典工作台，支持 Java、TypeScript、Vue、Go、Python 等语言。项目设置、语言服务、运行任务与调试配置使用独立的 `.novcode` 命名空间。
@@ -24,7 +21,7 @@ macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文�
 
 语言服务及调试器会按需下载；JDK、Maven、Node.js、Python、Go 和项目依赖需要根据项目安装。下载完成、语言服务启动和项目导入是不同阶段，可在闪电菜单查看状态。
 
-全新配置默认使用 Classic。打开 Settings → Appearance → Workbench，选择 **Fleet Preview** 并重启即可切换布局。在 Theme 中可以选择 **NovCode Islands Dark / Light**、**IDEA Dark / Light** 或 **Darcula**。在 Appearance 中可以分别调整界面、编辑器、运行与调试控制台、终端的字体。Fleet 界面字号默认 13 个逻辑像素。
+全新配置默认使用 Fleet 工作台。打开 **Settings → Appearance → Workbench**，选择 **Classic** 并重启即可切换布局。在 Theme 中可以选择 **NovCode Islands Dark / Light**、**IDEA Dark / Light** 或 **Darcula**。在 Appearance 中可以分别调整界面、编辑器、运行与调试控制台、终端的字体。Fleet 界面字号默认 13 个逻辑像素。
 
 ## 已实现的功能
 
@@ -36,6 +33,12 @@ macOS 最低部署版本为 12.0。每个附件有对应的 `.sha256` 校验文�
 - 界面、编辑器、终端、运行／调试控制台的独立字体设置。
 
 网页 Preview 在输入网址并加载后才启动浏览器组件；支持多个独立页面，关闭标签释放对应视图。Windows 需要 WebView2 Runtime，macOS 使用 WKWebView，Linux 使用 WebKitGTK 4.1（目前支持 X11，原生 Wayland 可使用外部浏览器）。Markdown 文件使用单独的 Markdown Preview。Docker 需要本机 Docker CLI 和可用引擎；Solution 显示识别出的构建根，不是 IntelliJ 项目模型。语言导航和调试能力取决于对应语言服务／调试适配器。500 MB 是优化目标，不是所有项目和语言服务组合的内存保证。
+
+## Troubleshooting
+
+- 启动提示软件渲染时，Windows 检查 DirectX 显卡驱动，Linux 检查可用的 Vulkan 设备。若在远程桌面或虚拟机中运行，请检查该会话是否可访问 GPU。
+- Linux 无法启动文件监视时，运行 `sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches` 查看系统限制。可以先关闭闲置工作区，释放监视实例。
+- Windows 在网络共享或 WSL 路径上出现文件监视错误时，用本机磁盘上的项目复核。WSL 项目可通过 NovCode 的 WSL 远程入口打开。
 
 ## 从源码运行
 

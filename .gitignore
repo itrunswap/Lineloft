@@ -63,6 +63,7 @@ crates/docs_preprocessor/actions.json
 .local*
 .cache
 /.dev-data/
+/.tools/
 /fixtures/novcode/generated/
 /dist/novcode/
 

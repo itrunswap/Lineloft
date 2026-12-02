@@ -5,7 +5,7 @@ name = "zed"
 version = "1.27.7"
 publish.workspace = true
 license = "GPL-3.0-or-later"
-authors = ["Zed Team <hi@zed.dev>"]
+authors = ["NovCode contributors"]
 default-run = "novcode"
 
 [lints]

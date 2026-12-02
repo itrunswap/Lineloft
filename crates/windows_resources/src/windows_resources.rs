@@ -23,7 +23,10 @@ fn product_version() -> String {
     let commit_sha = git_sha();
     let pkg_version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let channel = std::env::var("RELEASE_CHANNEL").unwrap_or_else(|_| "dev".into());
-    let build_id = std::env::var("GITHUB_RUN_NUMBER").ok();
+    let build_id = std::env::var("NOVCODE_BUILD_ID")
+        .or_else(|_| std::env::var("ZED_BUILD_ID"))
+        .or_else(|_| std::env::var("GITHUB_RUN_NUMBER"))
+        .ok();
 
     let mut metadata = channel;
     if let Some(build_id) = &build_id {

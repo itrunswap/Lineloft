@@ -10,28 +10,36 @@ fn main() {
         println!("cargo:rustc-env=MACOSX_DEPLOYMENT_TARGET=12.0");
     }
 
-    // Populate git sha environment variable if git is available
-    println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
-    if let Some(output) = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-    {
-        let git_sha = String::from_utf8_lossy(&output.stdout);
-        let git_sha = git_sha.trim();
-
-        println!("cargo:rustc-env=ZED_COMMIT_SHA={git_sha}");
+    for name in [
+        "NOVCODE_COMMIT_SHA",
+        "ZED_COMMIT_SHA",
+        "NOVCODE_BUILD_ID",
+        "ZED_BUILD_ID",
+        "GITHUB_RUN_NUMBER",
+    ] {
+        println!("cargo:rerun-if-env-changed={name}");
     }
-    if let Some(build_identifier) = option_env!("GITHUB_RUN_NUMBER") {
-        println!("cargo:rustc-env=ZED_BUILD_ID={build_identifier}");
+    println!("cargo:rerun-if-changed=../../.git/logs/HEAD");
+    let git_sha = std::env::var("NOVCODE_COMMIT_SHA")
+        .or_else(|_| std::env::var("ZED_COMMIT_SHA"))
+        .ok()
+        .or_else(|| {
+            let output = Command::new("git")
+                .args(["rev-parse", "HEAD"])
+                .output()
+                .ok()?;
+            output
+                .status
+                .success()
+                .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+        });
+    if let Some(git_sha) = git_sha {
+        println!("cargo:rustc-env=NOVCODE_COMMIT_SHA={git_sha}");
     }
 
     #[cfg(all(windows, feature = "cli"))]
     {
         println!("cargo:rerun-if-env-changed=RELEASE_CHANNEL");
-        println!("cargo:rerun-if-env-changed=GITHUB_RUN_NUMBER");
-
         windows_resources::compile(false).expect("failed to compile Windows resources");
     }
 }

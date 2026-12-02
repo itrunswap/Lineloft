@@ -208,6 +208,15 @@ def requested_features(features, command=()):
 
 def build_environment(cache, offline, features=frozenset()):
     environment = dict(os.environ)
+    for name, aliases in {
+        "NOVCODE_COMMIT_SHA": ("ZED_COMMIT_SHA",),
+        "NOVCODE_BUILD_ID": ("ZED_BUILD_ID", "GITHUB_RUN_NUMBER"),
+        "NOVCODE_BUNDLE": ("ZED_BUNDLE",),
+    }.items():
+        for alias in aliases:
+            if alias in environment:
+                environment.setdefault(name, environment[alias])
+                break
     if sys.platform != "win32":
         return environment
     if platform.machine().lower() not in ("amd64", "x86_64"):
@@ -313,7 +322,7 @@ def source_revision(root):
 def build(arguments, environment):
     starting_revision = source_revision(arguments.source)
     if starting_revision["source_commit"]:
-        environment["ZED_COMMIT_SHA"] = starting_revision["source_commit"]
+        environment["NOVCODE_COMMIT_SHA"] = starting_revision["source_commit"]
     channel = (arguments.source / "crates/zed/RELEASE_CHANNEL").read_text(encoding="utf-8").strip()
     environment["RELEASE_CHANNEL"] = channel
     environment["ZED_RELEASE_CHANNEL"] = channel

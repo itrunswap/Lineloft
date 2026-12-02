@@ -32,9 +32,7 @@ use fs::{Fs, RealFs};
 use futures::{FutureExt, StreamExt, channel::oneshot};
 use git::GitHostingProviderRegistry;
 use git_ui::clone::clone_and_open;
-use gpui::{
-    App, AppContext, Application, AsyncApp, QuitMode, Task, TaskExt, UpdateGlobal as _, block_on,
-};
+use gpui::{App, AppContext, Application, AsyncApp, QuitMode, Task, TaskExt, block_on};
 use gpui_platform;
 #[cfg(feature = "ai")]
 use {client::RefreshLlmTokenListener, zed::edit_prediction_registry};
@@ -91,7 +89,9 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn build_application() -> Application {
     let platform = gpui_platform::current_platform(false);
-    if std::env::var("ZED_EXPERIMENTAL_A11Y").as_deref() == Ok("1") {
+    let accessibility = std::env::var("NOVCODE_EXPERIMENTAL_A11Y")
+        .or_else(|_| std::env::var("ZED_EXPERIMENTAL_A11Y"));
+    if accessibility.as_deref() == Ok("1") {
         Application::with_platform(platform)
     } else {
         Application::new_inaccessible(platform)
@@ -160,9 +160,8 @@ fn fail_to_open_window_async(e: anyhow::Error, cx: &mut AsyncApp) {
 }
 
 fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
-    eprintln!(
-        "NovCode failed to open a window: {e:?}. See the upstream troubleshooting guide at https://zed.dev/docs/linux."
-    );
+    let troubleshooting = zed::STARTUP_TROUBLESHOOTING_URL;
+    eprintln!("NovCode failed to open a window: {e:?}. See {troubleshooting}.");
     #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]
     {
         process::exit(1);
@@ -183,10 +182,8 @@ fn fail_to_open_window(e: anyhow::Error, _cx: &mut App) {
                     notification_id,
                     Notification::new("NovCode failed to launch")
                         .body(Some(
-                            format!(
-                                "{e:?}. See https://zed.dev/docs/linux for troubleshooting steps."
-                            )
-                            .as_str(),
+                            format!("{e:?}. See {troubleshooting} for troubleshooting steps.")
+                                .as_str(),
                         ))
                         .priority(Priority::High)
                         .icon(ashpd::desktop::Icon::with_names(&[
@@ -230,6 +227,7 @@ fn main() {
         return;
     }
 
+    let bundle = option_env!("NOVCODE_BUNDLE").or(option_env!("ZED_BUNDLE"));
     #[cfg(target_os = "windows")]
     if args.record_etw_trace {
         let Some(etw_socket) = args.etw_socket else {
@@ -279,7 +277,7 @@ fn main() {
         Ok(path) => askpass::set_askpass_program(path),
         Err(err) => {
             eprintln!("Error: {}", err);
-            if std::option_env!("ZED_BUNDLE").is_some() {
+            if bundle.is_some() {
                 process::exit(1);
             }
         }
@@ -307,9 +305,9 @@ fn main() {
     #[cfg(unix)]
     util::increase_open_file_limit().log_err();
 
-    let version = option_env!("ZED_BUILD_ID");
-    let app_commit_sha =
-        option_env!("ZED_COMMIT_SHA").map(|commit_sha| AppCommitSha::new(commit_sha.to_string()));
+    let version = option_env!("NOVCODE_BUILD_ID");
+    let app_commit_sha = option_env!("NOVCODE_COMMIT_SHA")
+        .map(|commit_sha| AppCommitSha::new(commit_sha.to_string()));
     let app_version = AppVersion::load(env!("CARGO_PKG_VERSION"), version, app_commit_sha.clone());
 
     if args.system_specs {
@@ -403,7 +401,7 @@ fn main() {
                         app_version.patch,
                     )
                     .to_string(),
-                    binary: "zed".to_string(),
+                    binary: product_config::BINARY_NAME.to_owned(),
                     release_channel: release_channel::RELEASE_CHANNEL_NAME.clone(),
                     commit_sha: app_commit_sha
                         .as_ref()
@@ -416,7 +414,12 @@ fn main() {
                         background_executor1.spawn(task).detach();
                     }
                 },
-                |pid| paths::temp_dir().join(format!("zed-crash-handler-{pid}")),
+                |pid| {
+                    paths::temp_dir().join(format!(
+                        "{}-crash-handler-{pid}",
+                        product_config::BINARY_NAME
+                    ))
+                },
                 move |duration| background_executor.timer(duration),
             )),
         )
@@ -426,14 +429,13 @@ fn main() {
     };
 
     let git_hosting_provider_registry = Arc::new(GitHostingProviderRegistry::new());
-    let git_binary_path =
-        if cfg!(target_os = "macos") && option_env!("ZED_BUNDLE").as_deref() == Some("true") {
-            app.path_for_auxiliary_executable("git")
-                .context("could not find git binary path")
-                .log_err()
-        } else {
-            None
-        };
+    let git_binary_path = if cfg!(target_os = "macos") && bundle == Some("true") {
+        app.path_for_auxiliary_executable("git")
+            .context("could not find git binary path")
+            .log_err()
+    } else {
+        None
+    };
     if let Some(git_binary_path) = &git_binary_path {
         log::info!("Using git binary path: {:?}", git_binary_path);
     }
@@ -500,16 +502,6 @@ fn main() {
             AppCommitSha::set_global(app_commit_sha, cx);
         }
         settings::init(cx);
-        SettingsStore::update_global(cx, |store, cx| {
-            store.update_default_settings(cx, |settings| {
-                settings.workbench_ui = Some(settings::WorkbenchUi::Fleet);
-                settings.theme.theme = Some(settings::ThemeSelection::Dynamic {
-                    mode: settings::ThemeAppearanceMode::System,
-                    light: settings::ThemeName("NovCode Islands Light".into()),
-                    dark: settings::ThemeName("NovCode Islands Dark".into()),
-                });
-            });
-        });
         zlog_settings::init(cx);
         zed::watch_settings_files(fs.clone(), cx);
         settings::ActiveWorkbenchUi::init(cx);
@@ -1755,7 +1747,7 @@ struct Args {
     /// Use `path:line:row` syntax to open a file at a specific location.
     /// Non-existing paths and directories will ignore `:line:row` suffix.
     ///
-    /// URLs can either be `file://` or `novcode://` scheme, or relative to <https://zed.dev>.
+    /// Use the `file://` or `novcode://` scheme for URLs.
     paths_or_urls: Vec<String>,
 
     /// Pairs of file paths to diff. Can be specified multiple times.

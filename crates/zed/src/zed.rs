@@ -117,7 +117,10 @@ use zed_actions::{
     OpenSettingsFile, OpenZedUrl, Quit,
 };
 
-const DOCS_URL: &str = "https://zed.dev/docs/";
+const DOCS_URL: &str =
+    "https://github.com/itrunswap/novcode/blob/main/docs/novcode/USER_GUIDE.zh-CN.md";
+pub(crate) const STARTUP_TROUBLESHOOTING_URL: &str =
+    "https://github.com/itrunswap/novcode#troubleshooting";
 
 pub struct CrashHandler(pub Arc<crashes::Client>);
 
@@ -721,9 +724,9 @@ fn initialize_file_watcher(fs: &dyn Fs, window: &mut Window, cx: &mut Context<Wo
             db::indoc! {r#"
             inotify_init returned {}
 
-            This may be due to system-wide limits on inotify instances. For troubleshooting see: https://zed.dev/docs/linux
+            Check the system's inotify limits. See {} for NovCode troubleshooting.
             "#},
-            e
+            e, STARTUP_TROUBLESHOOTING_URL
         );
         let prompt = window.prompt(
             PromptLevel::Critical,
@@ -735,7 +738,7 @@ fn initialize_file_watcher(fs: &dyn Fs, window: &mut Window, cx: &mut Context<Wo
         cx.spawn(async move |_, cx| {
             if prompt.await == Ok(0) {
                 cx.update(|cx| {
-                    cx.open_url("https://zed.dev/docs/linux#could-not-start-inotify");
+                    cx.open_url(STARTUP_TROUBLESHOOTING_URL);
                     cx.quit();
                 });
             }
@@ -752,9 +755,9 @@ fn initialize_file_watcher(fs: &dyn Fs, window: &mut Window, cx: &mut Context<Wo
             db::indoc! {r#"
             ReadDirectoryChangesW initialization failed: {}
 
-            This may occur on network filesystems and WSL paths. For troubleshooting see: https://zed.dev/docs/windows
+            This may occur on network filesystems and WSL paths. See {} for NovCode troubleshooting.
             "#},
-            e
+            e, STARTUP_TROUBLESHOOTING_URL
         );
         let prompt = window.prompt(
             PromptLevel::Critical,
@@ -766,7 +769,7 @@ fn initialize_file_watcher(fs: &dyn Fs, window: &mut Window, cx: &mut Context<Wo
         cx.spawn(async move |_, cx| {
             if prompt.await == Ok(0) {
                 cx.update(|cx| {
-                    cx.open_url("https://zed.dev/docs/windows");
+                    cx.open_url(STARTUP_TROUBLESHOOTING_URL);
                     cx.quit()
                 });
             }
@@ -780,31 +783,25 @@ fn show_software_emulation_warning_if_needed(
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
-    if specs.is_software_emulated && std::env::var("ZED_ALLOW_EMULATED_GPU").is_err() {
-        let (graphics_api, docs_url, open_url) = if cfg!(target_os = "windows") {
-            (
-                "DirectX",
-                "https://zed.dev/docs/windows",
-                "https://zed.dev/docs/windows",
-            )
+    let allow_emulated_gpu = std::env::var("NOVCODE_ALLOW_EMULATED_GPU")
+        .or_else(|_| std::env::var("ZED_ALLOW_EMULATED_GPU"));
+    if specs.is_software_emulated && allow_emulated_gpu.is_err() {
+        let graphics_api = if cfg!(target_os = "windows") {
+            "DirectX"
         } else {
-            (
-                "Vulkan",
-                "https://zed.dev/docs/linux",
-                "https://zed.dev/docs/linux#zed-fails-to-open-windows",
-            )
+            "Vulkan"
         };
         let message = format!(
             db::indoc! {r#"
-            Zed uses {} for rendering and requires a compatible GPU.
+            NovCode uses {} for rendering and requires a compatible GPU.
 
             Currently you are using a software emulated GPU ({}) which
             will result in awful performance.
 
             For troubleshooting see: {}
-            Set ZED_ALLOW_EMULATED_GPU=1 env var to permanently override.
+            Set NOVCODE_ALLOW_EMULATED_GPU=1 to continue with software rendering.
             "#},
-            graphics_api, specs.device_name, docs_url
+            graphics_api, specs.device_name, STARTUP_TROUBLESHOOTING_URL
         );
         let prompt = window.prompt(
             PromptLevel::Critical,
@@ -816,7 +813,7 @@ fn show_software_emulation_warning_if_needed(
         cx.spawn(async move |_, cx| {
             if prompt.await == Ok(1) {
                 cx.update(|cx| {
-                    cx.open_url(open_url);
+                    cx.open_url(STARTUP_TROUBLESHOOTING_URL);
                     cx.quit();
                 });
             }
