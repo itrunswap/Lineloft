@@ -1719,20 +1719,6 @@ pub enum TaskStatus {
     Completed { success: bool },
 }
 
-impl TaskStatus {
-    fn register_terminal_exit(&mut self) {
-        if self == &Self::Running {
-            *self = Self::Unknown;
-        }
-    }
-
-    fn register_task_exit(&mut self, error_code: i32) {
-        *self = TaskStatus::Completed {
-            success: error_code == 0,
-        };
-    }
-}
-
 const FIND_HYPERLINK_THROTTLE_PX: Pixels = px(5.0);
 const FIND_HYPERLINK_THROTTLE: Duration = Duration::from_millis(100);
 
@@ -3381,14 +3367,10 @@ impl Terminal {
         if task.status != TaskStatus::Running {
             return;
         }
-        match exit_status.and_then(|e| e.code()) {
-            Some(error_code) => {
-                task.status.register_task_exit(error_code);
-            }
-            None => {
-                task.status.register_terminal_exit();
-            }
-        };
+        // A signal termination has a wait status even when it has no numeric exit code.
+        task.status = exit_status.map_or(TaskStatus::Unknown, |status| TaskStatus::Completed {
+            success: status.success(),
+        });
 
         let (finished_successfully, task_line) =
             task_summary(task, exit_status, gpui::i18n::InterfaceLocale::current(cx));
@@ -6506,6 +6488,10 @@ mod tests {
         assert!(
             exit_status.is_some(),
             "Should have received an exit status after killing"
+        );
+        assert_eq!(
+            terminal.read_with(cx, |terminal, _| terminal.task().map(|task| task.status)),
+            Some(TaskStatus::Completed { success: false })
         );
 
         // Verify that output captured before killing is still available
