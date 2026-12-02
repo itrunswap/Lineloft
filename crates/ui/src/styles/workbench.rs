@@ -1,6 +1,8 @@
 use gpui::{App, Hsla, Pixels, Rems, px};
 use theme::ActiveTheme;
 
+use crate::{ButtonSize, LabelSize};
+
 pub struct WorkbenchStyle;
 
 impl WorkbenchStyle {
@@ -14,6 +16,49 @@ impl WorkbenchStyle {
     pub fn label_size(cx: &App) -> Rems {
         crate::TextSize::Default.rems(cx)
     }
+
+    pub fn label_size_or(classic_size: LabelSize, cx: &App) -> LabelSize {
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            LabelSize::Custom(Self::label_size(cx))
+        } else {
+            classic_size
+        }
+    }
+
+    pub fn title_bar_button_size(cx: &App) -> ButtonSize {
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            ButtonSize::Medium
+        } else {
+            ButtonSize::Default
+        }
+    }
+
+    pub fn outlined_border(cx: &App) -> Hsla {
+        let colors = cx.theme().colors();
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            colors.border
+        } else {
+            colors.border_variant
+        }
+    }
+
+    pub fn collapsed_path_separator(platform_separator: &'static str, cx: &App) -> &'static str {
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            "/"
+        } else {
+            platform_separator
+        }
+    }
+
+    pub fn selected_result_background(cx: &App) -> Hsla {
+        let colors = cx.theme().colors();
+        if settings::ActiveWorkbenchUi::is_fleet(cx) {
+            colors.element_selection_background
+        } else {
+            colors.ghost_element_selected
+        }
+    }
+
     pub fn row_height(cx: &App) -> Pixels {
         Self::scaled(px(28.), cx)
     }

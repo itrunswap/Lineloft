@@ -11,11 +11,7 @@ use util::ResultExt;
 use crate::{DockData, DockStructure, WorkspaceId};
 
 pub fn status_label_size(cx: &App) -> ui::LabelSize {
-    if ActiveWorkbenchUi::is_fleet(cx) {
-        ui::LabelSize::Custom(WorkbenchTokens::label_size(cx))
-    } else {
-        ui::LabelSize::Small
-    }
+    ui::WorkbenchStyle::label_size_or(ui::LabelSize::Small, cx)
 }
 
 pub fn selection_tab(
@@ -236,6 +232,10 @@ impl WorkbenchTokens {
 
     pub fn navigation_width(window: &gpui::Window) -> Pixels {
         px(680.).min((window.viewport_size().width - px(32.)).max(px(1.)))
+    }
+
+    pub fn navigation_width_override(window: &gpui::Window, cx: &App) -> Option<Pixels> {
+        ActiveWorkbenchUi::is_fleet(cx).then(|| Self::navigation_width(window))
     }
 
     pub fn fleet(cx: &App) -> Self {

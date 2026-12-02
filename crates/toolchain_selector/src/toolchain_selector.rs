@@ -131,13 +131,9 @@ impl AddToolchainState {
             let (lister, rx) = Self::create_path_browser_delegate(project.clone(), cx);
             let path_style = project.read(cx).path_style(cx);
             let picker = cx.new(|cx| {
-                let picker = Picker::uniform_list(lister, window, cx).when(
-                    settings::ActiveWorkbenchUi::is_fleet(cx),
-                    |picker| {
-                        picker.initial_width(rems(
-                            WorkbenchTokens::navigation_width(window) / window.rem_size(),
-                        ))
-                    },
+                let picker = Picker::uniform_list(lister, window, cx).when_some(
+                    WorkbenchTokens::navigation_width_override(window, cx),
+                    |picker, width| picker.initial_width(rems(width / window.rem_size())),
                 );
                 let mut worktree_root = worktree_root_path.to_string_lossy().into_owned();
                 worktree_root.push_str(path_style.primary_separator());
@@ -369,13 +365,10 @@ impl AddToolchainState {
                             let (delegate, rx) =
                                 Self::create_path_browser_delegate(this.project.clone(), cx);
                             picker.update(cx, |picker, cx| {
-                                *picker = Picker::uniform_list(delegate, window, cx).when(
-                                    settings::ActiveWorkbenchUi::is_fleet(cx),
-                                    |picker| {
-                                        picker.initial_width(rems(
-                                            WorkbenchTokens::navigation_width(window)
-                                                / window.rem_size(),
-                                        ))
+                                *picker = Picker::uniform_list(delegate, window, cx).when_some(
+                                    WorkbenchTokens::navigation_width_override(window, cx),
+                                    |picker, width| {
+                                        picker.initial_width(rems(width / window.rem_size()))
                                     },
                                 );
                                 picker.set_query(path.to_string_lossy().as_ref(), window, cx);
@@ -837,13 +830,9 @@ impl ToolchainSelector {
                     window,
                     cx,
                 );
-                Picker::uniform_list(delegate, window, cx).when(
-                    settings::ActiveWorkbenchUi::is_fleet(cx),
-                    |picker| {
-                        picker.initial_width(rems(
-                            WorkbenchTokens::navigation_width(window) / window.rem_size(),
-                        ))
-                    },
+                Picker::uniform_list(delegate, window, cx).when_some(
+                    WorkbenchTokens::navigation_width_override(window, cx),
+                    |picker, width| picker.initial_width(rems(width / window.rem_size())),
                 )
             });
             let picker_focus_handle = picker.focus_handle(cx);
@@ -901,9 +890,10 @@ impl Render for ToolchainSelector {
         v_flex()
             .key_context(key_context)
             .w(rems(34.))
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                this.w(WorkbenchTokens::navigation_width(window))
-            })
+            .when_some(
+                WorkbenchTokens::navigation_width_override(window, cx),
+                |this, width| this.w(width),
+            )
             .debug_selector(|| "toolchain-selector".into())
             .on_action(cx.listener(Self::handle_add_toolchain))
             .child(self.state.clone().render(window, cx))

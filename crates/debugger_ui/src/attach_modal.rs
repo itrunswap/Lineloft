@@ -101,12 +101,10 @@ impl AttachModal {
                 window,
                 cx,
             )
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |picker| {
-                picker.initial_width(gpui::rems(
-                    workspace::workbench_layout::WorkbenchTokens::navigation_width(window)
-                        / window.rem_size(),
-                ))
-            })
+            .when_some(
+                workspace::workbench_layout::WorkbenchTokens::navigation_width_override(window, cx),
+                |picker, width| picker.initial_width(gpui::rems(width / window.rem_size())),
+            )
             .when(!modal, |picker| picker.embedded())
         });
         Self {

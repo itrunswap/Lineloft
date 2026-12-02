@@ -55,9 +55,10 @@ impl Render for IconThemeSelector {
         v_flex()
             .key_context("IconThemeSelector")
             .w(rems(34.))
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                this.w(workspace::workbench_layout::WorkbenchTokens::navigation_width(window))
-            })
+            .when_some(
+                workspace::workbench_layout::WorkbenchTokens::navigation_width_override(window, cx),
+                |this, width| this.w(width),
+            )
             .child(self.picker.clone())
     }
 }

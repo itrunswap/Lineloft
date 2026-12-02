@@ -1158,11 +1158,7 @@ impl Delegate {
                                 .gap_1p5()
                                 .rounded_sm()
                                 .when(selected, |this| {
-                                    this.bg(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                                        cx.theme().colors().element_selection_background
-                                    } else {
-                                        cx.theme().colors().ghost_element_selected
-                                    })
+                                    this.bg(ui::WorkbenchStyle::selected_result_background(cx))
                                 })
                                 .child(
                                     h_flex()
@@ -1235,11 +1231,7 @@ impl Delegate {
                         .spacing(ListItemSpacing::Sparse)
                         .inset(true)
                         .toggle_state(selected)
-                        .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                            this.selection_background(
-                                cx.theme().colors().element_selection_background,
-                            )
-                        })
+                        .with_picker_style(cx)
                         .when_some(checkbox, |this, checkbox| this.start_slot(checkbox))
                         .child(
                             h_flex()

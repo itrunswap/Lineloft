@@ -184,9 +184,7 @@ impl PickerDelegate for LineEndingSelectorDelegate {
             .inset(true)
             .spacing(ListItemSpacing::Sparse)
             .toggle_state(selected)
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                this.selection_background(cx.theme().colors().element_selection_background)
-            })
+            .with_picker_style(cx)
             .child(Label::new(label));
 
         if &self.line_ending == line_ending {

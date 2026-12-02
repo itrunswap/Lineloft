@@ -87,7 +87,7 @@ python3 script/novcode/develop.py build --jobs 2
 python3 script/novcode/develop.py run
 ```
 
-Linux 打包依赖宿主系统的动态库；本次 Releases 主要提供 Windows 和 macOS。
+Ubuntu CI 包含 Linux 原生编译检查。GitHub Releases 提供 Windows x64、macOS Apple Silicon 和 macOS Intel 安装包，Linux 使用上述源码构建入口。
 
 ## 构建发布包
 
@@ -144,6 +144,8 @@ CI 使用优化的 `release` 配置，并关闭调试符号与跨 crate LTO、�
 | `docs/`              | 使用说明及架构／开发参考                             |
 
 构建缓存、安装包、用户配置、临时五语言验收工程、运行日志、截图和本机测量报告不进入源码仓库。正式单元／回归测试与源文件一起维护，不随安装包分发。
+
+产品默认配置在 `assets/settings/default.json`。Classic 工作台的预设在设置加载时应用，用户显式设置优先于预设。Classic 的退场以五语言核心流程、三平台输入与窗口、主题、工作区恢复和资源验收为前提，还需完成两个 Beta 迭代及旧配置和布局迁移验证。
 
 ## 来源与许可证
 

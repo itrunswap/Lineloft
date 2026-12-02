@@ -229,21 +229,13 @@ impl ButtonStyle {
             ButtonStyle::Tinted(tint) => tint.button_like_style(cx),
             ButtonStyle::Outlined => ButtonLikeStyles {
                 background: element_bg_from_elevation(elevation, cx),
-                border_color: if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                    cx.theme().colors().border
-                } else {
-                    cx.theme().colors().border_variant
-                },
+                border_color: crate::WorkbenchStyle::outlined_border(cx),
                 label_color: Color::Default.color(cx),
                 icon_color: Color::Default.color(cx),
             },
             ButtonStyle::OutlinedGhost => ButtonLikeStyles {
                 background: transparent_black(),
-                border_color: if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                    cx.theme().colors().border
-                } else {
-                    cx.theme().colors().border_variant
-                },
+                border_color: crate::WorkbenchStyle::outlined_border(cx),
                 label_color: Color::Default.color(cx),
                 icon_color: Color::Default.color(cx),
             },

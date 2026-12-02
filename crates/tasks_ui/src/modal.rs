@@ -149,12 +149,10 @@ impl TasksModal {
                 window,
                 cx,
             )
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |picker| {
-                picker.initial_width(gpui::rems(
-                    workspace::workbench_layout::WorkbenchTokens::navigation_width(window)
-                        / window.rem_size(),
-                ))
-            })
+            .when_some(
+                workspace::workbench_layout::WorkbenchTokens::navigation_width_override(window, cx),
+                |picker, width| picker.initial_width(gpui::rems(width / window.rem_size())),
+            )
             .when(!is_modal, |picker| picker.embedded())
         });
         let mut _subscriptions = [
@@ -586,9 +584,7 @@ impl PickerDelegate for TasksModalDelegate {
                     }
                 })
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .child(highlighted_location.render(window, cx)),
         )
     }

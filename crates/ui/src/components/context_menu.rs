@@ -1681,13 +1681,11 @@ impl ContextMenu {
                                                 .color(icon_color.unwrap_or(Color::Muted)),
                                         )
                                     })
-                                    .child(Label::new(label).color(Color::Default).when(
-                                        settings::ActiveWorkbenchUi::is_fleet(cx),
-                                        |this| {
-                                            this.size(LabelSize::Custom(
-                                                crate::WorkbenchStyle::label_size(cx),
-                                            ))
-                                        },
+                                    .child(Label::new(label).color(Color::Default).size(
+                                        crate::WorkbenchStyle::label_size_or(
+                                            LabelSize::Default,
+                                            cx,
+                                        ),
                                     )),
                             )
                             .child(
@@ -1835,11 +1833,7 @@ impl ContextMenu {
         } else {
             Color::Default
         };
-        let label_size = if settings::ActiveWorkbenchUi::is_fleet(cx) {
-            LabelSize::Custom(crate::WorkbenchStyle::label_size(cx))
-        } else {
-            LabelSize::Default
-        };
+        let label_size = crate::WorkbenchStyle::label_size_or(LabelSize::Default, cx);
 
         let label_element = if let Some(custom_path) = custom_icon_path {
             h_flex()

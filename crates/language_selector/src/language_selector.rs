@@ -327,9 +327,7 @@ impl PickerDelegate for LanguageSelectorDelegate {
                 .inset(true)
                 .spacing(ListItemSpacing::Sparse)
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .start_slot::<Icon>(language_icon)
                 .child(HighlightedLabel::new(label, mat.positions.clone())),
         )

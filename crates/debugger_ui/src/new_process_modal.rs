@@ -111,15 +111,10 @@ impl NewProcessModal {
                         let delegate =
                             DebugDelegate::new(debug_panel.downgrade(), task_store.clone());
                         Picker::list(delegate, window, cx)
-                            .initial_width(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                                rems(
-                                    workspace::workbench_layout::WorkbenchTokens::navigation_width(
-                                        window,
-                                    ) / window.rem_size(),
-                                )
-                            } else {
-                                picker::DEFAULT_MODAL_WIDTH
-                            })
+                            .initial_width(
+                                workspace::workbench_layout::WorkbenchTokens::navigation_width_override(window, cx)
+                                    .map_or(picker::DEFAULT_MODAL_WIDTH, |width| rems(width / window.rem_size())),
+                            )
                             .embedded()
                             .list_measure_all()
                     });
@@ -312,9 +307,12 @@ impl NewProcessModal {
             }),
             NewProcessMode::Debug => v_flex()
                 .w(rems(34.))
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.w(workspace::workbench_layout::WorkbenchTokens::navigation_width(window))
-                })
+                .when_some(
+                    workspace::workbench_layout::WorkbenchTokens::navigation_width_override(
+                        window, cx,
+                    ),
+                    |this, width| this.w(width),
+                )
                 .child(self.debug_picker.clone())
                 .into_any_element(),
         }
@@ -592,9 +590,10 @@ impl Render for NewProcessModal {
             })
             .size_full()
             .w(rems(34.))
-            .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                this.w(workspace::workbench_layout::WorkbenchTokens::navigation_width(window))
-            })
+            .when_some(
+                workspace::workbench_layout::WorkbenchTokens::navigation_width_override(window, cx),
+                |this, width| this.w(width),
+            )
             .elevation_3(cx)
             .overflow_hidden()
             .on_action(cx.listener(|_, _: &menu::Cancel, _, cx| {
@@ -1681,9 +1680,7 @@ impl PickerDelegate for DebugDelegate {
                 .start_slot::<IconWithIndicator>(icon)
                 .spacing(ListItemSpacing::Sparse)
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .child(
                     v_flex()
                         .w_full()

@@ -1080,9 +1080,7 @@ impl TitleBar {
                 .trigger_with_tooltip(
                     ButtonLike::new("remote_project")
                         .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                        .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                            this.size(ButtonSize::Medium)
-                        })
+                        .size(ui::WorkbenchStyle::title_bar_button_size(cx))
                         .child(
                             h_flex()
                                 .gap_2()
@@ -1122,11 +1120,7 @@ impl TitleBar {
 
         let button = Button::new("restricted_mode_trigger", translate(cx, "Restricted Mode"))
             .style(ButtonStyle::Tinted(TintColor::Warning))
-            .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                LabelSize::Custom(WorkbenchTokens::label_size(cx))
-            } else {
-                LabelSize::Small
-            })
+            .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
             .color(Color::Warning)
             .start_icon(
                 Icon::new(IconName::Warning)
@@ -1169,11 +1163,7 @@ impl TitleBar {
                 Button::new("disconnected", translate(cx, "Disconnected"))
                     .disabled(true)
                     .color(Color::Disabled)
-                    .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                    } else {
-                        LabelSize::Small
-                    })
+                    .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                     .into_any_element(),
             );
         }
@@ -1189,11 +1179,7 @@ impl TitleBar {
         Some(
             Button::new("project_owner_trigger", host_user.username.clone())
                 .color(Color::Player(participant_index.0))
-                .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                    LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                } else {
-                    LabelSize::Small
-                })
+                .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                 .tab_index(0isize)
                 .tooltip(move |_, cx| {
                     let tooltip_title =
@@ -1278,11 +1264,7 @@ impl TitleBar {
             })
             .trigger_with_tooltip(
                 Button::new("project_name_trigger", display_name)
-                    .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                    } else {
-                        LabelSize::Small
-                    })
+                    .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                     .tab_index(0isize)
                     .when(self.worktree_count(cx) > 1, |this| {
                         this.end_icon(
@@ -1292,9 +1274,7 @@ impl TitleBar {
                         )
                     })
                     .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                    .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                        this.size(ButtonSize::Medium)
-                    })
+                    .size(ui::WorkbenchStyle::title_bar_button_size(cx))
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {
                     Tooltip::for_action(
@@ -1341,11 +1321,7 @@ impl TitleBar {
             })
             .trigger_with_tooltip(
                 Button::new("project_name_trigger", display_name)
-                    .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                        LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                    } else {
-                        LabelSize::Small
-                    })
+                    .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                     .tab_index(0isize)
                     .when(self.worktree_count(cx) > 1, |this| {
                         this.end_icon(
@@ -1355,9 +1331,7 @@ impl TitleBar {
                         )
                     })
                     .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                    .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                        this.size(ButtonSize::Medium)
-                    })
+                    .size(ui::WorkbenchStyle::title_bar_button_size(cx))
                     .when(!is_project_selected, |s| s.color(Color::Muted)),
                 move |_window, cx| {
                     Tooltip::for_action(
@@ -1455,14 +1429,8 @@ impl TitleBar {
                 .trigger_with_tooltip(
                     Button::new("worktree_picker_trigger", display_label)
                         .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                        .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                            this.size(ButtonSize::Medium)
-                        })
-                        .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                        } else {
-                            LabelSize::Small
-                        })
+                        .size(ui::WorkbenchStyle::title_bar_button_size(cx))
+                        .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                         .color(Color::Muted)
                         .tab_index(0isize)
                         .loading(is_creating)
@@ -1495,14 +1463,8 @@ impl TitleBar {
                 let trigger = if is_detached_head {
                     Button::new("project_branch_trigger", translate(cx, "Create Branch"))
                         .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                        .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                            this.size(ButtonSize::Medium)
-                        })
-                        .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                        } else {
-                            LabelSize::Small
-                        })
+                        .size(ui::WorkbenchStyle::title_bar_button_size(cx))
+                        .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                         .tab_index(0isize)
                         .start_icon(
                             Icon::new(IconName::GitBranchPlus)
@@ -1512,14 +1474,8 @@ impl TitleBar {
                 } else {
                     Button::new("project_branch_trigger", branch_name)
                         .selected_style(ButtonStyle::Tinted(TintColor::Accent))
-                        .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                            this.size(ButtonSize::Medium)
-                        })
-                        .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                        } else {
-                            LabelSize::Small
-                        })
+                        .size(ui::WorkbenchStyle::title_bar_button_size(cx))
+                        .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                         .color(Color::Muted)
                         .tab_index(0isize)
                         .start_icon(
@@ -1648,11 +1604,7 @@ impl TitleBar {
 
                 Some(
                     Button::new("connection-status", label)
-                        .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                            LabelSize::Custom(WorkbenchTokens::label_size(cx))
-                        } else {
-                            LabelSize::Small
-                        })
+                        .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
                         .on_click(|_, window, cx| {
                             if let Some(auto_updater) = auto_update::AutoUpdater::get(cx)
                                 && auto_updater.read(cx).status().is_updated()
@@ -1673,11 +1625,7 @@ impl TitleBar {
         let client = self.client.clone();
         let workspace = self.workspace.clone();
         Button::new("sign_in", "Sign In")
-            .label_size(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-                LabelSize::Custom(WorkbenchTokens::label_size(cx))
-            } else {
-                LabelSize::Small
-            })
+            .label_size(ui::WorkbenchStyle::label_size_or(LabelSize::Small, cx))
             .tab_index(0isize)
             .on_click(move |_, window, cx| {
                 let client = client.clone();

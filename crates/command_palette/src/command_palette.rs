@@ -949,9 +949,7 @@ impl PickerDelegate for CommandPaletteDelegate {
                 .inset(true)
                 .spacing(ListItemSpacing::Sparse)
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .child(
                     h_flex()
                         .w_full()

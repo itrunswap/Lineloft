@@ -11,9 +11,7 @@ use gpui::{
 use language::Buffer;
 use picker::{Picker, PickerDelegate};
 use std::sync::Arc;
-use ui::{
-    ActiveTheme, FluentBuilder, HighlightedLabel, ListItem, ListItemSpacing, Toggleable, v_flex,
-};
+use ui::{FluentBuilder, HighlightedLabel, ListItem, ListItemSpacing, Toggleable, v_flex};
 use util::ResultExt;
 use workspace::{ModalView, Toast, Workspace, notifications::NotificationId};
 
@@ -326,9 +324,7 @@ impl PickerDelegate for EncodingSelectorDelegate {
                 .inset(true)
                 .spacing(ListItemSpacing::Sparse)
                 .toggle_state(selected)
-                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                    this.selection_background(cx.theme().colors().element_selection_background)
-                })
+                .with_picker_style(cx)
                 .child(HighlightedLabel::new(label, mat.positions.clone())),
         )
     }

@@ -7149,11 +7149,10 @@ impl ProjectPanel {
             .collect::<Vec<_>>();
         let active_index = folded_ancestors.active_index();
         let components_len = components.len();
-        let delimiter = SharedString::new(if settings::ActiveWorkbenchUi::is_fleet(cx) {
-            "/"
-        } else {
-            path_style.primary_separator()
-        });
+        let delimiter = SharedString::new(ui::WorkbenchStyle::collapsed_path_separator(
+            path_style.primary_separator(),
+            cx,
+        ));
 
         let path_component_elements =
             components
@@ -7261,9 +7260,7 @@ impl ProjectPanel {
                             Label::new(component)
                                 .single_line()
                                 .color(filename_text_color)
-                                .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
-                                    this.size(LabelSize::Custom(WorkbenchTokens::label_size(cx)))
-                                })
+                                .size(ui::WorkbenchStyle::label_size_or(LabelSize::Default, cx))
                                 .when(bold_folder_labels && !is_file, |this| {
                                     this.weight(FontWeight::SEMIBOLD)
                                 })
