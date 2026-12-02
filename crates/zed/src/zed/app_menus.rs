@@ -313,12 +313,7 @@ pub fn app_menus(cx: &mut App) -> Vec<Menu> {
                 MenuItem::action("View Dependency Licenses", zed_actions::OpenLicenses),
                 MenuItem::action("Show Welcome", onboarding::ShowWelcome),
                 MenuItem::separator(),
-                MenuItem::action(
-                    "Zed Compatibility Documentation",
-                    super::OpenBrowser {
-                        url: "https://zed.dev/docs".into(),
-                    },
-                ),
+                MenuItem::action("NovCode Documentation", zed_actions::OpenDocs),
                 MenuItem::action(
                     "Original Zed Source",
                     super::OpenBrowser {

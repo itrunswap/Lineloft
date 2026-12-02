@@ -17,8 +17,8 @@ on:
       arm_runner:
         description: Apple Silicon runner image
         type: choice
-        options: [macos-26, macos-15]
-        default: macos-26
+        options: [macos-15, macos-26]
+        default: macos-15
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
           RELEASE_PLATFORM: ${{ inputs.platform || 'all' }}
-          ARM_RUNNER: ${{ inputs.arm_runner || 'macos-26' }}
+          ARM_RUNNER: ${{ inputs.arm_runner || 'macos-15' }}
         run: |
           python3 - <<'PY'
           import json, os, re

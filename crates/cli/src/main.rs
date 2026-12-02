@@ -115,8 +115,7 @@ struct Args {
     /// Custom path to NovCode.app or the NovCode binary
     #[arg(long = "app", visible_alias = "zed")]
     zed: Option<PathBuf>,
-    /// Run NovCode in dev-server mode
-    #[arg(long)]
+    #[arg(long, hide = true)]
     dev_server_token: Option<String>,
     /// The username and WSL distribution to use when opening paths. If not specified,
     /// NovCode will attempt to open the paths directly.
@@ -686,7 +685,8 @@ fn run() -> Result<()> {
 
     anyhow::ensure!(
         args.dev_server_token.is_none(),
-        "Dev servers were removed in v0.157.x please upgrade to SSH remoting: https://zed.dev/docs/remote-development"
+        "Legacy dev servers were retired. Open the project over SSH. See {}#ssh-remote-development",
+        product_config::USER_GUIDE_URL
     );
 
     rayon::ThreadPoolBuilder::new()

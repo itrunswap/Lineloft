@@ -117,8 +117,6 @@ use zed_actions::{
     OpenSettingsFile, OpenZedUrl, Quit,
 };
 
-const DOCS_URL: &str =
-    "https://github.com/itrunswap/novcode/blob/main/docs/novcode/USER_GUIDE.zh-CN.md";
 pub(crate) const STARTUP_TROUBLESHOOTING_URL: &str =
     "https://github.com/itrunswap/novcode#troubleshooting";
 
@@ -1092,7 +1090,7 @@ fn register_actions(
         },
     );
     workspace
-        .register_action(|_, _: &OpenDocs, _, cx| cx.open_url(DOCS_URL))
+        .register_action(|_, _: &OpenDocs, _, cx| cx.open_url(product_config::USER_GUIDE_URL))
         .register_action(
             |workspace: &mut Workspace,
              _: &input_latency_ui::DumpInputLatencyHistogram,

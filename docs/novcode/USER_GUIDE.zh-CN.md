@@ -1,7 +1,6 @@
 # NovCode 完整使用手册
 
-适用版本为 NovCode `1.27.2-stable`。下文的路径和命令示例以 Windows x64 为主。
-核对日期：2026-11-16。全新配置默认使用 Classic 工作台；在 Settings → Appearance → Workbench 中选择 Fleet Preview 并重启即可切换。升级保留已有的工作台选择。
+下文的路径和命令示例以 Windows x64 为主。全新配置默认使用 Fleet 工作台。打开 Settings → Appearance → Workbench，可在 Fleet Preview 与 Classic 之间切换，重启后生效。升级保留已有的工作台选择。
 
 本手册面向使用 NovCode 开发项目的用户，覆盖从安装、环境选择，到运行、调试、测试和 Git 提交的完整流程。配置格式已经按当前 NovCode 源码核对。示例是可按项目修改的模板，不表示已在你的业务项目中执行过。
 
@@ -2314,6 +2313,16 @@ Results 所需报告。
 - Java 依赖未解析、Python 解释器选错或 TypeScript
   workspace 根不正确时，先修复环境，再判断跳转是否异常。
 
+<a name="multibuffers"></a>
+
+#### 从搜索结果编辑多个文件
+
+1. 打开 **Text Search**，搜索要修改的文本。
+2. 在项目搜索结果的编辑区展开文件，像编辑普通文件一样修改匹配片段。
+3. 保存后，修改写入对应的源文件。可以在 Git 面板逐个核对文件差异。
+
+只需查看其中一处的完整上下文时，可以使用 **Open Excerpts** 打开当前片段所在的文件。
+
 ### 18.4 格式化、保存与字体
 
 通过 Actions 搜索格式化操作。希望保存时格式化，可在设置页启用，或合并：
@@ -2583,3 +2592,19 @@ JDK 的目录结构、浏览器可执行文件和系统快捷键也不同。项�
 
 Maven、Spring
 Boot、Python、uv、Conda、npm/pnpm、Vite/Vitest、Go 和调试器的官方资料已在对应章节给出链接。以仓库自身的版本声明和当前工具输出为准；更换工具大版本后应重新核对其参数和兼容性。
+
+<a name="ssh-remote-development"></a>
+
+### 22.5 通过 SSH 打开远程项目
+
+1. 先在本机终端用 `ssh developer@server.example` 确认可以登录。使用非默认端口时加上 `-p` 和端口号。
+2. 在 NovCode 选择 **File → Open Remote… → Connect SSH Server**，输入 SSH 命令，连接后选择项目目录。
+3. 已安装并配置 NovCode 命令行入口时，也可以直接打开远程路径。
+
+```sh
+novcode "ssh://developer@server.example/home/developer/project"
+```
+
+连接需要在远程主机上运行与客户端版本和远程主机架构匹配的 NovCode 服务程序。当前 GitHub Releases 提供桌面安装包，远程程序需从同一源码提交构建。可在远程主机执行 `cargo build --locked --release -p remote_server`，将产物放入远程用户的 `~/.novcode_server/` 目录，命名为 `zed-remote-server-<发行通道>-<客户端完整版本>`。Windows 远程主机的文件名还需带 `.exe`。
+
+出现 `NovCode remote server packages are not available yet` 时，检查远程程序的文件名、执行权限和目标架构。对照客户端的 `novcode --version` 输出选择版本。旧的 `--dev-server-token` 启动方式已停止使用。

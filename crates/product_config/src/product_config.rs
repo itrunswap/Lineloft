@@ -7,6 +7,9 @@ pub struct ChannelIdentity {
 
 include!(concat!(env!("OUT_DIR"), "/identity.rs"));
 
+pub const USER_GUIDE_URL: &str =
+    "https://github.com/itrunswap/novcode/blob/main/docs/novcode/USER_GUIDE.zh-CN.md";
+
 pub const AI: bool = cfg!(feature = "ai");
 pub const COLLABORATION: bool = cfg!(feature = "collaboration");
 pub const MCP: bool = cfg!(feature = "mcp");

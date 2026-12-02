@@ -166,8 +166,11 @@ impl Render for MultibufferHint {
                                     .size(IconSize::Small)
                                     .color(Color::Muted),
                             )
-                            .on_click(move |_event, _, cx| {
-                                cx.open_url("https://zed.dev/docs/multibuffers")
+                            .on_click(|_event, _, cx| {
+                                cx.open_url(&format!(
+                                    "{}#multibuffers",
+                                    product_config::USER_GUIDE_URL
+                                ))
                             }),
                     ),
             )
