@@ -91,6 +91,10 @@
     "java": "6.8.30",
     "vue": "0.4.1"
   },
+  "managed_extension_versions": {
+    "java": "~6.8.30",
+    "vue": "~0.4.1"
+  },
   "delve": {
     "version": "1.25.2",
     "module": "github.com/go-delve/delve/cmd/dlv",
@@ -261,6 +265,7 @@
   "java": {
     "jdtls": {
       "version": "1.60.0-202606262232",
+      "minimum_java_version": 21,
       "filename": "jdt-language-server-1.60.0-202606262232.tar.gz",
       "url": "https://download.eclipse.org/jdtls/milestones/1.60.0/jdt-language-server-1.60.0-202606262232.tar.gz",
       "sha256": "e94c303d8198f977930803582738771fd18c52c5492878410bf222b1aa81ef1d",

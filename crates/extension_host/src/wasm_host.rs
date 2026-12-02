@@ -28,7 +28,6 @@ use language::LanguageName;
 use lsp::LanguageServerName;
 use moka::sync::Cache;
 use node_runtime::NodeRuntime;
-use project::service_resources::VUE_LANGUAGE_SERVER_NAME;
 use release_channel::ReleaseChannel;
 use semver::Version;
 use settings::Settings;
@@ -46,6 +45,8 @@ use wasmtime::{
 };
 use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use wit::Extension;
+
+use self::managed_lsp::ManagedServer;
 
 pub struct WasmHost {
     engine: Engine,
@@ -97,18 +98,15 @@ impl extension::Extension for WasmExtension {
         let extension_work_dir = self.work_dir.clone();
         self.call_with_language_server_status_source(status_source, move |extension, store| {
             async move {
-                if managed_lsp::managed(store.data(), "vue", "0.4.1")
-                    && language_server_id
-                        == LanguageServerName::new_static(VUE_LANGUAGE_SERVER_NAME)
-                {
-                    return managed_lsp::vue_command(store.data_mut()).await;
-                }
-                let java = if managed_lsp::managed(store.data(), "java", "6.8.30")
-                    && language_server_id == LanguageServerName::new_static("jdtls")
-                {
-                    managed_lsp::prepare_java(store.data_mut(), &worktree).await?
-                } else {
-                    None
+                let java = match ManagedServer::find(store.data(), language_server_id.as_ref()) {
+                    Some(ManagedServer::Vue) => {
+                        ManagedServer::Vue.require_compatible(store.data())?;
+                        return managed_lsp::vue_command(store.data_mut()).await;
+                    }
+                    Some(ManagedServer::Java) => {
+                        managed_lsp::prepare_java(store.data_mut(), &worktree).await?
+                    }
+                    None => None,
                 };
                 if let Some(java) = &java {
                     let settings = &mut store.data_mut().managed_java_settings;
@@ -153,6 +151,11 @@ impl extension::Extension for WasmExtension {
     ) -> Result<Option<String>> {
         self.call_with_language_server_status_source(status_source, move |extension, store| {
             async move {
+                let managed_vue = ManagedServer::find(store.data(), language_server_id.as_ref())
+                    == Some(ManagedServer::Vue);
+                if managed_vue {
+                    ManagedServer::Vue.require_compatible(store.data())?;
+                }
                 let resource = store.data_mut().table.push(worktree)?;
                 let options = extension
                     .call_language_server_initialization_options(
@@ -163,10 +166,7 @@ impl extension::Extension for WasmExtension {
                     )
                     .await?
                     .map_err(|err| store.data().extension_error(err))?;
-                if managed_lsp::managed(store.data(), "vue", "0.4.1")
-                    && language_server_id
-                        == LanguageServerName::new_static(VUE_LANGUAGE_SERVER_NAME)
-                {
+                if managed_vue {
                     return managed_lsp::vue_options(store.data_mut(), options).await;
                 }
                 anyhow::Ok(options)
@@ -255,10 +255,13 @@ impl extension::Extension for WasmExtension {
     ) -> Result<Option<String>> {
         self.call_with_language_server_status_source(status_source, move |extension, store| {
             async move {
-                if managed_lsp::managed(store.data(), "vue", "0.4.1")
-                    && language_server_id
-                        == LanguageServerName::new_static(VUE_LANGUAGE_SERVER_NAME)
+                if ManagedServer::find(store.data(), language_server_id.as_ref())
+                    == Some(ManagedServer::Vue)
                 {
+                    // The Vue server reports its own error. A rejected plugin must not block TypeScript.
+                    if ManagedServer::Vue.require_compatible(store.data()).is_err() {
+                        return Ok(None);
+                    }
                     return managed_lsp::vue_plugin(
                         store.data_mut(),
                         target_language_server_id.as_ref(),
@@ -292,10 +295,12 @@ impl extension::Extension for WasmExtension {
     ) -> Result<Option<String>> {
         self.call_with_language_server_status_source(status_source, move |extension, store| {
             async move {
-                if managed_lsp::managed(store.data(), "vue", "0.4.1")
-                    && language_server_id
-                        == LanguageServerName::new_static(VUE_LANGUAGE_SERVER_NAME)
+                if ManagedServer::find(store.data(), language_server_id.as_ref())
+                    == Some(ManagedServer::Vue)
                 {
+                    if ManagedServer::Vue.require_compatible(store.data()).is_err() {
+                        return Ok(None);
+                    }
                     return managed_lsp::vue_plugin(
                         store.data_mut(),
                         target_language_server_id.as_ref(),

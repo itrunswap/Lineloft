@@ -5,6 +5,8 @@ use gpui::{
     Subscription, Task, Window, canvas,
 };
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+#[cfg(target_os = "linux")]
+use std::cell::Cell;
 use std::{cell::RefCell, rc::Rc};
 use ui::{Tooltip, prelude::*};
 use ui_input::InputField;
@@ -19,6 +21,19 @@ use wry::{
 };
 
 struct PreviewParent(RawWindowHandle);
+
+fn embedding_problem(handle: RawWindowHandle) -> Option<&'static str> {
+    match handle {
+        RawWindowHandle::Win32(_)
+        | RawWindowHandle::AppKit(_)
+        | RawWindowHandle::Xlib(_)
+        | RawWindowHandle::Xcb(_) => None,
+        RawWindowHandle::Wayland(_) => Some(
+            "Embedded preview on Linux requires an X11 session. Use Open in Browser on Wayland.",
+        ),
+        _ => Some("Embedded preview is unavailable in this window. Use Open in Browser."),
+    }
+}
 
 impl HasWindowHandle for PreviewParent {
     fn window_handle(
@@ -39,7 +54,30 @@ impl HasWindowHandle for PreviewParent {
 
 #[cfg(target_os = "linux")]
 struct GtkEventLoop {
+    visible_surfaces: Rc<Cell<usize>>,
     _task: Task<()>,
+}
+
+#[cfg(any(target_os = "linux", test))]
+#[derive(Default)]
+struct GtkPollInterval {
+    idle_ticks: u8,
+}
+
+#[cfg(any(target_os = "linux", test))]
+impl GtkPollInterval {
+    fn next(&mut self, visible: bool, processed_events: bool) -> std::time::Duration {
+        if !visible {
+            self.idle_ticks = 0;
+            return std::time::Duration::from_millis(200);
+        }
+        self.idle_ticks = if processed_events {
+            0
+        } else {
+            self.idle_ticks.saturating_add(1)
+        };
+        std::time::Duration::from_millis(if self.idle_ticks >= 8 { 100 } else { 16 })
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -52,17 +90,23 @@ impl GtkEventLoop {
             if let Some(runtime) = shared.borrow().upgrade() {
                 return runtime;
             }
+            let visible_surfaces = Rc::new(Cell::new(0));
+            let visible_count = visible_surfaces.clone();
             let runtime = Rc::new(Self {
+                visible_surfaces,
                 _task: cx.spawn(async move |cx| {
+                    let mut interval = GtkPollInterval::default();
                     loop {
+                        let mut processed_events = false;
                         for _ in 0..32 {
                             if !gtk::events_pending() {
                                 break;
                             }
                             gtk::main_iteration_do(false);
+                            processed_events = true;
                         }
                         cx.background_executor()
-                            .timer(std::time::Duration::from_millis(16))
+                            .timer(interval.next(visible_count.get() > 0, processed_events))
                             .await;
                     }
                 }),
@@ -200,20 +244,41 @@ impl NativeSurface {
         let visible = bounds.is_some();
         if self.visible != visible {
             webview.set_visible(visible)?;
-            self.visible = visible;
+            self.update_visibility(visible);
         }
         Ok(())
     }
 
+    fn update_visibility(&mut self, visible: bool) {
+        #[cfg(target_os = "linux")]
+        if self.visible != visible
+            && let Some(runtime) = &self.gtk_loop
+        {
+            let count = runtime.visible_surfaces.get();
+            runtime.visible_surfaces.set(if visible {
+                count + 1
+            } else {
+                count.saturating_sub(1)
+            });
+        }
+        self.visible = visible;
+    }
+
     fn release(&mut self) {
+        self.update_visibility(false);
         self.webview = None;
         self.context = None;
-        self.visible = false;
         self.bounds = None;
         #[cfg(target_os = "linux")]
         {
             self.gtk_loop = None;
         }
+    }
+}
+
+impl Drop for NativeSurface {
+    fn drop(&mut self) {
+        self.release();
     }
 }
 
@@ -224,6 +289,7 @@ struct WebPreview {
     loading: bool,
     creating: bool,
     error: Option<String>,
+    embedding_problem: Option<&'static str>,
     notice: Option<String>,
     current_url: Option<String>,
     submitted_address: Option<String>,
@@ -288,6 +354,9 @@ impl WebPreview {
             loading: false,
             creating: false,
             error: None,
+            embedding_problem: HasWindowHandle::window_handle(window)
+                .ok()
+                .and_then(|handle| embedding_problem(handle.as_raw())),
             notice: None,
             current_url: None,
             submitted_address: None,
@@ -339,6 +408,9 @@ impl WebPreview {
     }
 
     fn navigate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.embedding_problem.is_some() {
+            return;
+        }
         let address = match preview_url(&self.address.read(cx).text(cx)) {
             Ok(address) => address,
             Err(error) => {
@@ -415,17 +487,9 @@ impl WebPreview {
         address: &str,
         sender: &mpsc::UnboundedSender<BrowserEvent>,
     ) -> Result<(WebView, WebContext)> {
-        let handle = parent.0;
-        anyhow::ensure!(
-            matches!(
-                handle,
-                RawWindowHandle::Win32(_)
-                    | RawWindowHandle::AppKit(_)
-                    | RawWindowHandle::Xlib(_)
-                    | RawWindowHandle::Xcb(_)
-            ),
-            "Embedded preview requires X11 on Linux. Start NovCode in an X11 session, or use Open in Browser."
-        );
+        if let Some(problem) = embedding_problem(parent.0) {
+            bail!("{problem}");
+        }
         #[cfg(target_os = "linux")]
         {
             if !gtk::is_initialized() {
@@ -512,6 +576,17 @@ impl WebPreview {
             if let Err(error) = action(browser) {
                 self.error = Some(error.to_string());
             }
+        }
+        cx.notify();
+    }
+
+    fn open_in_browser(&mut self, cx: &mut Context<Self>) {
+        match preview_url(&self.address.read(cx).text(cx)) {
+            Ok(address) => {
+                self.error = None;
+                cx.open_url(&address);
+            }
+            Err(error) => self.error = Some(error.to_string()),
         }
         cx.notify();
     }
@@ -612,6 +687,7 @@ impl Render for WebPreview {
                     .child(div().flex_1().min_w_0().child(self.address.clone()))
                     .child(
                         IconButton::new("preview-reload", IconName::ArrowCircle)
+                            .disabled(self.embedding_problem.is_some())
                             .tooltip(Tooltip::localized(if loaded {
                                 "Reload"
                             } else {
@@ -628,15 +704,7 @@ impl Render for WebPreview {
                     .child(
                         IconButton::new("preview-open-browser", IconName::ArrowUpRight)
                             .tooltip(Tooltip::localized("Open in Browser"))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                match preview_url(&this.address.read(cx).text(cx)) {
-                                    Ok(address) => cx.open_url(&address),
-                                    Err(error) => {
-                                        this.error = Some(error.to_string());
-                                        cx.notify();
-                                    }
-                                }
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.open_in_browser(cx))),
                     ),
             )
             .when(self.loading, |this| {
@@ -674,18 +742,40 @@ impl Render for WebPreview {
                             IconName::Eye,
                             gpui::i18n::translate(cx, "Preview unavailable"),
                             error,
-                            Some(
+                            self.embedding_problem.is_none().then(|| {
                                 Button::new("preview-retry", gpui::i18n::translate(cx, "Reload"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.surface.borrow_mut().release();
                                         this.navigate(window, cx);
                                     }))
-                                    .into_any_element(),
-                            ),
+                                    .into_any_element()
+                            }),
                         ))
                     })
-                    .when(self.error.is_none() && !loaded, |this| {
-                        this.child(tool_empty_state(
+                    .when_some(
+                        self.embedding_problem.filter(|_| self.error.is_none()),
+                        |this, problem| {
+                            this.child(tool_empty_state(
+                                IconName::Eye,
+                                gpui::i18n::translate(cx, "Preview unavailable"),
+                                gpui::i18n::translate(cx, problem),
+                                Some(
+                                    Button::new(
+                                        "preview-external",
+                                        gpui::i18n::translate(cx, "Open in Browser"),
+                                    )
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.open_in_browser(cx)),
+                                    )
+                                    .into_any_element(),
+                                ),
+                            ))
+                        },
+                    )
+                    .when(
+                        self.error.is_none() && self.embedding_problem.is_none() && !loaded,
+                        |this| {
+                            this.child(tool_empty_state(
                             IconName::Eye,
                             gpui::i18n::translate(cx, "Preview"),
                             gpui::i18n::translate(
@@ -694,7 +784,8 @@ impl Render for WebPreview {
                             ),
                             None,
                         ))
-                    })
+                        },
+                    )
                     .when(loaded && self.error.is_none(), |this| {
                         this.child(
                             canvas(
@@ -729,6 +820,11 @@ mod tests {
             preview_url("https://example.com/a").expect("https"),
             "https://example.com/a"
         );
+        assert_eq!(
+            preview_url("example.com/a").unwrap(),
+            "http://example.com/a"
+        );
+        assert_eq!(preview_url("about:blank").unwrap(), "about:blank");
     }
 
     #[test]
@@ -739,6 +835,8 @@ mod tests {
             "data:text/html,hello",
             "novcode://open",
             "https://user:secret@example.com",
+            "http://",
+            "about:config",
             "",
         ] {
             assert!(preview_url(address).is_err(), "{address}");
@@ -749,8 +847,41 @@ mod tests {
 
     #[test]
     fn fleet_preview_starts_without_a_browser() {
-        let surface = NativeSurface::default();
+        let mut surface = NativeSurface::default();
+        surface.update_visibility(true);
+        surface.release();
+        surface.release();
         assert!(surface.webview.is_none());
         assert!(surface.context.is_none());
+        assert!(!surface.visible);
+    }
+
+    #[test]
+    fn wayland_selects_the_external_browser_action() {
+        use raw_window_handle::{WaylandWindowHandle, XlibWindowHandle};
+        use std::ptr::NonNull;
+        let wayland = RawWindowHandle::Wayland(WaylandWindowHandle::new(NonNull::dangling()));
+        assert!(
+            embedding_problem(wayland)
+                .unwrap()
+                .contains("Open in Browser")
+        );
+        assert_eq!(
+            embedding_problem(RawWindowHandle::Xlib(XlibWindowHandle::new(1))),
+            None
+        );
+    }
+
+    #[test]
+    fn gtk_polling_backs_off_and_resumes_for_activity() {
+        let mut interval = GtkPollInterval::default();
+        for _ in 0..7 {
+            assert_eq!(interval.next(true, false).as_millis(), 16);
+        }
+        assert_eq!(interval.next(true, false).as_millis(), 100);
+        assert_eq!(interval.next(true, true).as_millis(), 16);
+        assert_eq!(interval.next(false, false).as_millis(), 200);
+        assert_eq!(interval.next(false, true).as_millis(), 200);
+        assert_eq!(interval.next(true, false).as_millis(), 16);
     }
 }

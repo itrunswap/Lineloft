@@ -5,9 +5,11 @@ import subprocess
 import sys
 
 
-def test(crate, filters=(), integration=False):
-    target = ["--features", "test-support", "--test", "integration"] if integration else ["--lib"]
-    command = ["cargo", "test", "--locked", "-p", crate, *target, "--", "--test-threads=1", *filters]
+def test(crate, filters=(), target=None, features=None):
+    target_args = ["--test", target] if target else ["--lib"]
+    if features:
+        target_args += ["--features", features]
+    command = ["cargo", "test", "--locked", "-p", crate, *target_args, "--", "--test-threads=1", *filters]
     print(" ".join(command), flush=True)
     # Keep compiler diagnostics live; require a nonempty test run even after a test is renamed.
     found = 0
@@ -22,22 +24,37 @@ def test(crate, filters=(), integration=False):
             raise SystemExit(f"Rust regression suite failed or matched no tests: {crate} {filters}")
 
 
+def check_desktop():
+    subprocess.run(["cargo", "check", "--locked", "-p", "zed", "-p", "cli"], check=True)
+    subprocess.run([sys.executable, "script/novcode/audit_capabilities.py"], check=True)
+    test("product_config")
+    test("paths", target="product_paths")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=("workbench", "services"))
-    if parser.parse_args().suite == "workbench":
-        subprocess.run(["cargo", "check", "--locked", "-p", "zed"], check=True)
+    parser.add_argument("suite", choices=("workbench", "services", "platform"))
+    suite = parser.parse_args().suite
+    if suite == "platform":
+        check_desktop()
+        test("web_preview")
+    elif suite == "workbench":
+        check_desktop()
         test("theme_settings")
         test("settings", ["workbench_ui::tests", "interface_language_follows_user_settings_only"])
         test("settings_ui", ["workbench_font_picker_navigation_and_scaled_rows",
                              "display_language_is_global_and_searchable_in_both_languages",
                              "language_changes_refresh_open_settings_without_clearing_search"])
         test("editor", ["test_ime_composition"])
+        test("workspace", ["workbench_layout::tests", "test_fleet_session_titles_only_qualify_conflicting_modules"])
+        test("web_preview")
         test("debugger_ui", ["test_active_debug_line_setting", "unified_console_layout_preserves",
                              "test_fleet_debug_tools_share_session_but_not_views",
-                             "run_menu_mouse_and_keyboard_preserve_user_label_after_language_change"])
+                             "run_menu::tests", "run_configuration::tests"])
     else:
-        test("project", ["service_resources::tests", "task_discovery::tests"])
-        test("project", ["test_service_lifecycle_"], integration=True)
+        test("project", ["service_resources::tests", "task_discovery::tests", "java_launch::tests",
+                         "maven_sync::tests", "launch_preparation::tests"])
+        test("project", ["test_service_lifecycle_"], target="integration", features="test-support")
+        test("extension_host", ["managed_lsp::tests"])
         test("task", ["test_report::tests"])
         test("terminal", ["test_fleet_task_output", "test_kill_active_task"])

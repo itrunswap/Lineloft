@@ -483,10 +483,7 @@ Run & Debug 中：
 | Java 语言服务 JDK | 运行补全、分析和导入服务 JDTLS  | 当前版本默认托管；手动配置 `lsp.jdtls.settings.java_home` |
 | 调试应用 JDK      | 启动被调试的业务进程            | 状态栏选择，或 `debug.json` 的 `javaExec`                 |
 
-**当前托管 JDTLS 要求服务 JDK 25 或更新版本。**
-默认会准备独立的服务 JDK；你的 Spring Boot 项目仍可使用合适的 JDK
-17 或 21。不能把“服务需要 25”理解成“项目必须升级到 Java 25”，也不要把本机 JDK
-21 填进服务的 `java_home`。
+当前托管的 JDTLS 1.60.0 最低支持 JDK 21。自动模式会准备独立的服务 JDK 25。手动模式可以使用本机 JDK 21 或更新版本，项目仍按自己的 Java 版本要求编译和运行。
 
 ### 6.2 在界面选择本地 JDK
 
@@ -549,15 +546,14 @@ Run & Debug 中：
 
 ### 6.4 手动指定语言服务 JDK
 
-默认托管方式可用时不需要这一节。离线或公司统一管理服务 JDK 时，先准备 JDK
-25 或更新版本，再配置实际路径，例如：
+离线或公司统一管理服务 JDK 时，准备 JDK 21 或更新版本，并将 `java_home` 指向实际安装目录。关闭自动下载且未设置 `java_home` 时，服务尝试使用工作区环境里的 `JAVA_HOME`。
 
 ```json
 {
   "lsp": {
     "jdtls": {
       "settings": {
-        "java_home": "D:/SDK/jdk-25",
+        "java_home": "D:/SDK/jdk-21",
         "jdk_auto_download": false,
         "min_memory": "128m",
         "max_memory": "512m"
@@ -567,8 +563,7 @@ Run & Debug 中：
 }
 ```
 
-这里的 `D:/SDK/jdk-25` 是示例，不是已经检查存在的本机目录。`max_memory`
-只限制 JDTLS 的 JVM 堆，不限制整个 NovCode、Maven 或业务进程。
+`D:/SDK/jdk-21` 用于示例，请替换为实际目录。 `max_memory` 控制 JDTLS 进程的 JVM 堆上限。
 
 ## 7. Maven：项目 Wrapper、本地 Maven 与仓库配置
 
@@ -2438,7 +2433,7 @@ Boot、浏览器和测试全部加起来都不超过 500 MB”。JDTLS 的
 | Wrapper 第一次启动失败                                     | 下载网络、JDK、Wrapper 文件是否完整 | 检查 `.mvn/wrapper` 和版本输出，不把它当作已离线安装的 Maven |
 | Maven 使用错 JDK                                           | `mvn -version` 中的 Java home       | 修改当前任务的 `JAVA_HOME`，新建终端后复核                   |
 | 终端 Maven 成功，编辑器大量依赖报红                        | JDTLS 的 Maven 设置、项目导入       | 同步 `userSettings`，打开根 POM 所在项目，等待/重启导入      |
-| Java 服务提示需要 JDK 25                                   | 把项目 JDK 当成服务 JDK             | 保留项目 JDK，使用托管服务 JDK 或配置独立 JDK 25+            |
+| Java 服务提示 JDK 版本过低                                | 服务 JDK 低于该 JDTLS 版本的要求    | 选择托管服务 JDK，或为 JDTLS 1.60.0 指定本地 JDK 21 或更新版本 |
 | `invalid target release` / `release version not supported` | 构建 JDK 与编译目标                 | 选择支持目标 release 的编译 JDK或项目 toolchain              |
 | 多模块启动提示找不到 main class                            | 公共库是否被当作应用启动            | 先 `-pl api -am install`，再仅启动 api                       |
 | Java 调试找不到主类                                        | 主类全名、projectName、构建结果     | 核对 Java 导入名，成功构建对应模块，必要时使用 JDWP 附加     |

@@ -47,6 +47,8 @@
   "Edit Condition Breakpoint": "编辑条件断点",
   "Edit Hit Condition Breakpoint": "编辑命中次数条件",
   "Edit Log Breakpoint": "编辑日志断点",
+  "Embedded preview is unavailable in this window. Use Open in Browser.": "此窗口无法嵌入网页预览。请使用「在浏览器中打开」。",
+  "Embedded preview on Linux requires an X11 session. Use Open in Browser on Wayland.": "Linux 的内嵌网页预览需要 X11 会话。在 Wayland 中请使用「在浏览器中打开」。",
   "Empty Diff": "空白差异视图",
   "Enter a web address and press Enter to preview your application": "输入网址后按 Enter 预览应用",
   "Evaluate Selection": "计算选中表达式",

@@ -7,16 +7,69 @@ use anyhow::{Context as _, Result, ensure};
 use extension::{Command, WorktreeDelegate};
 use futures::FutureExt as _;
 use node_runtime::ManagedToolset;
+use semver::{Version, VersionReq};
 use serde_json::{Value, json};
 use settings::Settings as _;
 use sha2::{Digest as _, Sha256};
 use std::{
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, LazyLock},
 };
 
-pub(super) fn managed(state: &WasmState, extension: &str, version: &str) -> bool {
-    state.manifest.id.as_ref() == extension && state.manifest.version.as_ref() == version
+static TOOL_MANIFEST: LazyLock<Result<Value, serde_json::Error>> = LazyLock::new(|| {
+    serde_json::from_slice(include_bytes!(
+        "../../../../assets/language_tools/manifest.json"
+    ))
+});
+
+fn tool_manifest() -> Result<&'static Value> {
+    TOOL_MANIFEST
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("Invalid language tools manifest: {error}"))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ManagedServer {
+    Java,
+    Vue,
+}
+
+impl ManagedServer {
+    pub fn find(state: &WasmState, server: &str) -> Option<Self> {
+        Self::for_extension(&state.manifest.id, server)
+    }
+
+    fn for_extension(extension: &str, server: &str) -> Option<Self> {
+        match (extension, server) {
+            ("java", "jdtls") => Some(Self::Java),
+            ("vue", project::service_resources::VUE_LANGUAGE_SERVER_NAME) => Some(Self::Vue),
+            _ => None,
+        }
+    }
+
+    pub fn require_compatible(self, state: &WasmState) -> Result<()> {
+        let result = self.check_version(&state.manifest.version);
+        if let Err(error) = &result {
+            log::warn!("{error}");
+        }
+        result
+    }
+
+    fn check_version(self, installed: &str) -> Result<()> {
+        let extension = match self {
+            Self::Java => "java",
+            Self::Vue => "vue",
+        };
+        let requirement = tool_manifest()?["managed_extension_versions"][extension]
+            .as_str()
+            .context("Managed extension version requirement is missing")?;
+        let compatible = VersionReq::parse(requirement)?;
+        ensure!(
+            Version::parse(installed).is_ok_and(|version| compatible.matches(&version)),
+            "NovCode does not manage {extension} extension version {installed}. Install a compatible version ({requirement}) or configure an explicit language server command."
+        );
+        Ok(())
+    }
 }
 
 pub(super) async fn web_tools(state: &mut WasmState) -> Result<PathBuf> {
@@ -128,27 +181,29 @@ pub(super) async fn prepare_java(
         .await;
     // An explicit launcher selects a user-managed distribution. Do not mix its
     // VM arguments or plugin versions with the product-managed distribution.
-    if config.get("jdtls_launcher").is_some() {
+    if has_custom_java_launcher(&config) {
         return Ok(None);
     }
-    let manifest: Value = serde_json::from_str(include_str!(
-        "../../../../assets/language_tools/manifest.json"
-    ))?;
-    let manifest = &manifest["java"];
+    ManagedServer::Java.require_compatible(state)?;
+    let manifest = &tool_manifest()?["java"];
+    let minimum_java_version = manifest["jdtls"]["minimum_java_version"]
+        .as_u64()
+        .context("The JDTLS manifest is missing the minimum Java runtime version")?;
     let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
     let root = paths::languages_dir().join("novcode-java");
-    let jdtls = install_asset(state, &root.join("jdtls"), &manifest["jdtls"]).await?;
     let java_home = if let Some(home) = config["java_home"].as_str() {
         configured_path(home, worktree.as_ref())
     } else if config["jdk_auto_download"] == false {
         let environment = worktree.shell_env().await;
-        environment.iter().find(|(key, _)| key.eq_ignore_ascii_case("JAVA_HOME")).map(|(_, value)| PathBuf::from(value))
-            .context("Automatic service JDK download is disabled. Configure lsp.jdtls.settings.java_home with JDK 25 or newer")?
+        environment.iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case("JAVA_HOME"))
+            .map(|(_, value)| PathBuf::from(value))
+            .with_context(|| format!("Automatic service JDK download is disabled. Configure lsp.jdtls.settings.java_home or JAVA_HOME with JDK {minimum_java_version} or newer"))?
     } else {
         let artifact = &manifest["service_jdk"]["assets"][&platform];
         ensure!(
             !artifact.is_null(),
-            "No managed JDK 25 for {platform}; configure lsp.jdtls.settings.java_home"
+            "No managed JDK for {platform}; configure lsp.jdtls.settings.java_home with JDK {minimum_java_version} or newer"
         );
         install_asset(state, &root.join("jdk"), artifact)
             .await?
@@ -161,15 +216,7 @@ pub(super) async fn prepare_java(
     let release = smol::fs::read_to_string(java_home.join("release"))
         .await
         .context("Cannot read service JDK release file")?;
-    let major = release
-        .lines()
-        .find_map(|line| line.strip_prefix("JAVA_VERSION=\""))
-        .and_then(|version| version.split(['.', '"', '-']).next())
-        .and_then(|value| value.parse::<u32>().ok());
-    ensure!(
-        major.is_some_and(|major| major >= 25),
-        "Managed JDTLS requires a service JDK >=25; the selected project JDK remains independent"
-    );
+    validate_java_release(&release, minimum_java_version)?;
     let java = java_home
         .join("bin")
         .join(if cfg!(windows) { "java.exe" } else { "java" });
@@ -177,6 +224,7 @@ pub(super) async fn prepare_java(
         smol::fs::metadata(&java).await?.is_file(),
         "Service Java executable is missing"
     );
+    let jdtls = install_asset(state, &root.join("jdtls"), &manifest["jdtls"]).await?;
     let proxy = if let Some(path) = config["lsp_proxy_path"].as_str() {
         configured_path(path, worktree.as_ref())
     } else {
@@ -287,6 +335,25 @@ pub(super) async fn prepare_java(
         proxy,
         settings,
     }))
+}
+
+fn has_custom_java_launcher(config: &Value) -> bool {
+    config["jdtls_launcher"]
+        .as_str()
+        .is_some_and(|path| !path.trim().is_empty())
+}
+
+fn validate_java_release(release: &str, minimum_version: u64) -> Result<()> {
+    let major = release
+        .lines()
+        .find_map(|line| line.strip_prefix("JAVA_VERSION=\""))
+        .and_then(|version| version.split(['.', '"', '-', '+']).next())
+        .and_then(|value| value.parse::<u64>().ok());
+    ensure!(
+        major.is_some_and(|major| major >= minimum_version),
+        "Managed JDTLS requires a service JDK {minimum_version} or newer. Project JDK is configured separately."
+    );
+    Ok(())
 }
 
 fn configured_path(value: &str, worktree: &dyn WorktreeDelegate) -> PathBuf {
@@ -418,6 +485,62 @@ async fn artifact_complete(directory: &Path, artifact: &Value) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn managed_server_accepts_compatible_patches_and_rejects_other_versions() {
+        let manifest = tool_manifest().unwrap();
+        for (server, extension, server_name, newer_patch, next_minor) in [
+            (ManagedServer::Java, "java", "jdtls", "6.8.31", "6.9.0"),
+            (
+                ManagedServer::Vue,
+                "vue",
+                project::service_resources::VUE_LANGUAGE_SERVER_NAME,
+                "0.4.2",
+                "0.5.0",
+            ),
+        ] {
+            assert_eq!(
+                ManagedServer::for_extension(extension, server_name),
+                Some(server)
+            );
+            assert_eq!(
+                ManagedServer::for_extension(extension, "other-server"),
+                None
+            );
+            assert_eq!(
+                ManagedServer::for_extension("other-extension", server_name),
+                None
+            );
+            let pinned = manifest["extensions"][extension].as_str().unwrap();
+            server.check_version(pinned).unwrap();
+            server.check_version(newer_patch).unwrap();
+            for unsupported in [next_minor, "0.0.1", "999.0.0", "invalid"] {
+                let error = server.check_version(unsupported).unwrap_err().to_string();
+                assert!(error.contains(unsupported) && error.contains("NovCode does not manage"));
+            }
+        }
+    }
+
+    #[test]
+    fn local_service_jdk_uses_the_distribution_minimum() {
+        let minimum = tool_manifest().unwrap()["java"]["jdtls"]["minimum_java_version"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(minimum, 21);
+        validate_java_release("JAVA_VERSION=\"21.0.11\"", minimum).unwrap();
+        validate_java_release("JAVA_VERSION=\"25+8\"", minimum).unwrap();
+        assert!(validate_java_release("JAVA_VERSION=\"17.0.18\"", minimum).is_err());
+        assert!(validate_java_release("", minimum).is_err());
+        assert!(has_custom_java_launcher(&json!({"jdtls_launcher": "java"})));
+        for config in [
+            json!({}),
+            json!({"jdtls_launcher": null}),
+            json!({"jdtls_launcher": " "}),
+        ] {
+            assert!(!has_custom_java_launcher(&config));
+        }
+    }
+
     #[test]
     fn heap_values_reject_flags_zero_and_overflow() {
         assert_eq!(heap_bytes("128m"), Some(128 * 1024 * 1024));
