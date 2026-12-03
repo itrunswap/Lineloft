@@ -7,7 +7,7 @@
 use std::process::Command;
 
 fn git_sha() -> Option<String> {
-    if let Ok(sha) = std::env::var("ZED_COMMIT_SHA") {
+    if let Ok(sha) = std::env::var("LINELOFT_COMMIT_SHA") {
         return Some(sha);
     }
 
@@ -23,8 +23,7 @@ fn product_version() -> String {
     let commit_sha = git_sha();
     let pkg_version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let channel = std::env::var("RELEASE_CHANNEL").unwrap_or_else(|_| "dev".into());
-    let build_id = std::env::var("NOVCODE_BUILD_ID")
-        .or_else(|_| std::env::var("ZED_BUILD_ID"))
+    let build_id = std::env::var("LINELOFT_BUILD_ID")
         .or_else(|_| std::env::var("GITHUB_RUN_NUMBER"))
         .ok();
 
@@ -41,7 +40,10 @@ fn product_version() -> String {
     format!("{pkg_version}+{metadata}")
 }
 
-const ICON_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../zed/resources/novcode");
+const ICON_DIR: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../lineloft/resources/branding"
+);
 const MANIFEST_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/resources/manifest.xml");
 
 pub fn compile(manifest: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -105,7 +107,7 @@ BEGIN
             VALUE "ProductName", "{product_name}\0"
             VALUE "ProductVersion", "{product_version}\0"
             VALUE "CompanyName", "{publisher}\0"
-            VALUE "LegalCopyright", "Copyright Zed Industries, Inc. and NovCode contributors\0"
+            VALUE "LegalCopyright", "Copyright Zed Industries, Inc. and Lineloft contributors\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -117,10 +119,10 @@ END
     );
 
     let out_dir = std::path::PathBuf::from(std::env::var("OUT_DIR")?);
-    let rc_path = out_dir.join("zed_resources.rc");
+    let rc_path = out_dir.join("lineloft_resources.rc");
     std::fs::write(&rc_path, rc_content)?;
 
-    if let Ok(toolkit_path) = std::env::var("ZED_RC_TOOLKIT_PATH") {
+    if let Ok(toolkit_path) = std::env::var("LINELOFT_RC_TOOLKIT_PATH") {
         let rc_exe = std::path::Path::new(&toolkit_path).join("rc.exe");
         unsafe {
             std::env::set_var("RC", rc_exe);

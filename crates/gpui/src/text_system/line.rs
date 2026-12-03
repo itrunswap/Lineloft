@@ -1684,7 +1684,7 @@ mod tests {
             px(16.),
             &[TextRun {
                 len: text.len(),
-                font: font(".ZedMono"),
+                font: font(".LineloftMono"),
                 color: black(),
                 ..TextRun::default()
             }],

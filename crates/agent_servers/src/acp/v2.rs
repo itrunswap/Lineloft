@@ -257,11 +257,14 @@ impl AcpV2Connection {
             })
             .shared();
         let info = cx.update(|cx| {
-            acp::Implementation::new("zed", release_channel::AppVersion::global(cx).to_string())
-                .title(
-                    release_channel::ReleaseChannel::try_global(cx)
-                        .map(|channel| channel.display_name().to_owned()),
-                )
+            acp::Implementation::new(
+                "lineloft",
+                release_channel::AppVersion::global(cx).to_string(),
+            )
+            .title(
+                release_channel::ReleaseChannel::try_global(cx)
+                    .map(|channel| channel.display_name().to_owned()),
+            )
         });
         // Keep cleanup from killing the child before startup error arbitration can
         // distinguish a protocol rejection from a natural process exit.
@@ -358,7 +361,7 @@ impl AcpV2Connection {
         let (sender, received) = futures::channel::oneshot::channel();
         let cleanup = runtime::disconnect_cleanup(dispatch_tx.clone());
         let connection_future =
-            with_v2_client_ingress(Client.v2().name("zed-v2"), dispatch_tx.clone())
+            with_v2_client_ingress(Client.v2().name("lineloft-v2"), dispatch_tx.clone())
                 .on_close({
                     let cleanup = cleanup.clone();
                     async move |_connection: V2ConnectionTo<Agent>| cleanup.await

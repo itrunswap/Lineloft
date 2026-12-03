@@ -9,8 +9,8 @@ use crate::tasks::workflow_checks::{self};
 
 mod after_release;
 mod autofix_pr;
+mod bump_lineloft_version;
 mod bump_patch_version;
-mod bump_zed_version;
 mod cherry_pick;
 mod compliance_check;
 mod danger;
@@ -102,10 +102,10 @@ struct WorkflowFile {
 }
 
 impl WorkflowFile {
-    fn zed(f: fn() -> Workflow) -> WorkflowFile {
+    fn lineloft(f: fn() -> Workflow) -> WorkflowFile {
         WorkflowFile {
             source: WorkflowSource::Contextless(f),
-            r#type: WorkflowType::Zed,
+            r#type: WorkflowType::UpstreamReference,
         }
     }
 
@@ -158,8 +158,10 @@ impl WorkflowFile {
 
 #[derive(PartialEq, Eq, strum::EnumIter)]
 pub enum WorkflowType {
-    /// Workflows living in the Zed repository
-    Zed,
+    /// Lineloft's checked-in CI and release workflows.
+    Lineloft,
+    /// Upstream pipeline templates kept for local inspection.
+    UpstreamReference,
     /// Workflows living in the `zed-extensions/workflows` repository that are
     /// required workflows for PRs to the extension organization
     ExtensionCi,
@@ -179,15 +181,16 @@ impl WorkflowType {
             ),
             preamble = Self::PREAMBLE,
             workflow_name = workflow_name,
-            external_disclaimer = (*self != WorkflowType::Zed)
-                .then_some(" within the Zed repository.")
+            external_disclaimer = (*self != WorkflowType::Lineloft)
+                .then_some(" within the Lineloft repository.")
                 .unwrap_or_default(),
         )
     }
 
     pub fn folder_path(&self) -> PathBuf {
         match self {
-            WorkflowType::Zed => PathBuf::from(".github/workflows"),
+            WorkflowType::Lineloft => PathBuf::from(".github/workflows"),
+            WorkflowType::UpstreamReference => PathBuf::from(".cache/lineloft/upstream-workflows"),
             WorkflowType::ExtensionCi => PathBuf::from("extensions/workflows"),
             WorkflowType::ExtensionsShared => PathBuf::from("extensions/workflows/shared"),
         }
@@ -195,7 +198,15 @@ impl WorkflowType {
 
     fn remove_generated_workflows() -> Result<()> {
         for workflow_type in Self::iter() {
-            for path in fs::read_dir(workflow_type.folder_path())? {
+            if workflow_type == Self::Lineloft {
+                continue;
+            }
+            let entries = match fs::read_dir(workflow_type.folder_path()) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(error.into()),
+            };
+            for path in entries {
                 let entry = path?;
                 if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
                     continue;
@@ -215,7 +226,7 @@ impl WorkflowType {
 }
 
 pub fn run_workflows(args: GenerateWorkflowArgs) -> Result<()> {
-    if !Path::new("crates/zed/").is_dir() {
+    if !Path::new("crates/lineloft/").is_dir() {
         anyhow::bail!("xtask workflows must be ran from the project root");
     }
 
@@ -223,26 +234,26 @@ pub fn run_workflows(args: GenerateWorkflowArgs) -> Result<()> {
     WorkflowType::remove_generated_workflows()?;
 
     let workflows = [
-        WorkflowFile::zed(after_release::after_release),
-        WorkflowFile::zed(autofix_pr::autofix_pr),
-        WorkflowFile::zed(bump_patch_version::bump_patch_version),
-        WorkflowFile::zed(bump_zed_version::bump_zed_version),
-        WorkflowFile::zed(cherry_pick::cherry_pick),
-        WorkflowFile::zed(compliance_check::compliance_check),
-        WorkflowFile::zed(danger::danger),
-        WorkflowFile::zed(deploy_collab::deploy_collab),
-        WorkflowFile::zed(deploy_docs::deploy_docs),
-        WorkflowFile::zed(deploy_docs::deploy_nightly_docs),
-        WorkflowFile::zed(extension_bump::extension_bump),
-        WorkflowFile::zed(extension_auto_bump::extension_auto_bump),
-        WorkflowFile::zed(extension_tests::extension_tests),
-        WorkflowFile::zed(extension_workflow_rollout::extension_workflow_rollout),
-        WorkflowFile::zed(nix_build::nix_build),
-        WorkflowFile::zed(publish_extension_cli::publish_extension_cli),
-        WorkflowFile::zed(release::release),
-        WorkflowFile::zed(release_nightly::release_nightly),
-        WorkflowFile::zed(run_bundling::run_bundling),
-        WorkflowFile::zed(run_tests::run_tests),
+        WorkflowFile::lineloft(after_release::after_release),
+        WorkflowFile::lineloft(autofix_pr::autofix_pr),
+        WorkflowFile::lineloft(bump_patch_version::bump_patch_version),
+        WorkflowFile::lineloft(bump_lineloft_version::bump_lineloft_version),
+        WorkflowFile::lineloft(cherry_pick::cherry_pick),
+        WorkflowFile::lineloft(compliance_check::compliance_check),
+        WorkflowFile::lineloft(danger::danger),
+        WorkflowFile::lineloft(deploy_collab::deploy_collab),
+        WorkflowFile::lineloft(deploy_docs::deploy_docs),
+        WorkflowFile::lineloft(deploy_docs::deploy_nightly_docs),
+        WorkflowFile::lineloft(extension_bump::extension_bump),
+        WorkflowFile::lineloft(extension_auto_bump::extension_auto_bump),
+        WorkflowFile::lineloft(extension_tests::extension_tests),
+        WorkflowFile::lineloft(extension_workflow_rollout::extension_workflow_rollout),
+        WorkflowFile::lineloft(nix_build::nix_build),
+        WorkflowFile::lineloft(publish_extension_cli::publish_extension_cli),
+        WorkflowFile::lineloft(release::release),
+        WorkflowFile::lineloft(release_nightly::release_nightly),
+        WorkflowFile::lineloft(run_bundling::run_bundling),
+        WorkflowFile::lineloft(run_tests::run_tests),
         /* workflows used for CI/CD in extension repositories */
         WorkflowFile::extension(extensions::run_tests::run_tests),
         WorkflowFile::extension_shared(extensions::bump_version::bump_version),

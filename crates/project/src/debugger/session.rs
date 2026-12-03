@@ -294,19 +294,17 @@ impl RunningMode {
         let breakpoint_store = breakpoint_store.downgrade();
         cx.spawn(async move |cx| match cx.background_spawn(task).await {
             Ok(breakpoints) => {
-                let breakpoints =
-                    breakpoints
-                        .into_iter()
-                        .zip(raw_breakpoints)
-                        .filter_map(|(dap_bp, zed_bp)| {
-                            Some((
-                                zed_bp,
-                                BreakpointSessionState {
-                                    id: dap_bp.id?,
-                                    verified: dap_bp.verified,
-                                },
-                            ))
-                        });
+                let breakpoints = breakpoints.into_iter().zip(raw_breakpoints).filter_map(
+                    |(dap_bp, lineloft_bp)| {
+                        Some((
+                            lineloft_bp,
+                            BreakpointSessionState {
+                                id: dap_bp.id?,
+                                verified: dap_bp.verified,
+                            },
+                        ))
+                    },
+                );
                 breakpoint_store
                     .update(cx, |this, _| {
                         this.mark_breakpoints_verified(session_id, &abs_path, breakpoints);
@@ -383,9 +381,9 @@ impl RunningMode {
                     let breakpoints = cx.background_spawn(send_request).await?;
 
                     let breakpoints = breakpoints.into_iter().zip(raw_breakpoints).filter_map(
-                        |(dap_bp, zed_bp)| {
+                        |(dap_bp, lineloft_bp)| {
                             Some((
-                                zed_bp,
+                                lineloft_bp,
                                 BreakpointSessionState {
                                     id: dap_bp.id?,
                                     verified: dap_bp.verified,

@@ -62,7 +62,7 @@ impl Repository {
 
     pub fn name(&self) -> String {
         match self {
-            Self::Workspace => "zed-industries/zed".to_owned(),
+            Self::Workspace => "itrunswap/Lineloft".to_owned(),
             Self::Git(repository) => format!(
                 "{owner}/{repo}",
                 owner = repository.owner,
@@ -83,10 +83,10 @@ impl Repository {
                 }
             }
             Self::Git(_) => {
-                if name.starts_with("zed-") {
+                if name.starts_with("lineloft-") {
                     name.to_owned()
                 } else {
-                    format!("zed-{name}")
+                    format!("lineloft-{name}")
                 }
             }
         }
@@ -195,11 +195,11 @@ mod tests {
     }
 
     #[test]
-    fn fork_names_have_a_single_zed_prefix() -> Result<()> {
+    fn fork_names_have_a_single_lineloft_prefix() -> Result<()> {
         let repository = Repository::fork("https://github.com/zed-industries/fork", REVISION)?;
         for (original, target) in [
-            ("calloop", "zed-calloop"),
-            ("wasm_thread", "zed-wasm_thread"),
+            ("calloop", "lineloft-calloop"),
+            ("wasm_thread", "lineloft-wasm_thread"),
             ("zed-font-kit", "zed-font-kit"),
             ("zed-scap", "zed-scap"),
         ] {
@@ -217,14 +217,14 @@ mod tests {
     fn workspace_repository_uses_the_argument_sha() -> Result<()> {
         let repository = Repository::Workspace;
         let package = repository.publish_info("gpui");
-        assert_eq!(package.repository.name(), "zed-industries/zed");
+        assert_eq!(package.repository.name(), "itrunswap/Lineloft");
         for revision in [REVISION, WORKSPACE_REVISION] {
             let args = GpuiArgs {
                 sha: revision.parse().map_err(anyhow::Error::msg)?,
             };
             assert_eq!(
                 package.repository.display(&args).to_string(),
-                format!("zed-industries/zed@{revision}")
+                format!("itrunswap/Lineloft@{revision}")
             );
         }
         Ok(())

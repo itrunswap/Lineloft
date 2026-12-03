@@ -402,7 +402,7 @@ pub fn mercury_api_token(cx: &mut App) -> Entity<ApiKeyState> {
 }
 
 pub fn load_mercury_api_token(cx: &mut App) -> Task<Result<(), language_model::AuthenticateError>> {
-    let credentials_provider = zed_credentials_provider::global(cx);
+    let credentials_provider = lineloft_credentials_provider::global(cx);
     mercury_api_token(cx).update(cx, |key_state, cx| {
         key_state.load_cached(
             MERCURY_CREDENTIALS_URL,
@@ -468,7 +468,7 @@ fn send_feedback(
     cx.background_spawn(async move {
         let body = FeedbackRequest {
             request_id,
-            provider_name: "zed",
+            provider_name: "lineloft",
             user_action: action,
             provider_version: app_version.to_string(),
         };

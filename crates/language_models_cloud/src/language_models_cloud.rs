@@ -4,8 +4,8 @@ use cloud_api_client::ClientApiError;
 use cloud_llm_client::{
     CLIENT_SUPPORTS_STATUS_MESSAGES_HEADER_NAME, CLIENT_SUPPORTS_STATUS_STREAM_ENDED_HEADER_NAME,
     CLIENT_SUPPORTS_X_AI_HEADER_NAME, CompletionBody, CompletionEvent, CompletionRequestStatus,
-    EXPIRED_LLM_TOKEN_HEADER_NAME, ListModelsResponse, OUTDATED_LLM_TOKEN_HEADER_NAME,
-    SERVER_SUPPORTS_STATUS_MESSAGES_HEADER_NAME, ZED_VERSION_HEADER_NAME,
+    EXPIRED_LLM_TOKEN_HEADER_NAME, LINELOFT_VERSION_HEADER_NAME, ListModelsResponse,
+    OUTDATED_LLM_TOKEN_HEADER_NAME, SERVER_SUPPORTS_STATUS_MESSAGES_HEADER_NAME,
 };
 use futures::{
     AsyncBufReadExt, AsyncReadExt as _, FutureExt, Stream, StreamExt, future::BoxFuture,
@@ -19,12 +19,13 @@ use http_client::{
 };
 use language_model::{
     ANTHROPIC_PROVIDER_ID, ANTHROPIC_PROVIDER_NAME, CompactionResult, DisabledReason,
-    GOOGLE_PROVIDER_ID, GOOGLE_PROVIDER_NAME, LanguageModel, LanguageModelCompletionError,
+    GOOGLE_PROVIDER_ID, GOOGLE_PROVIDER_NAME, LINELOFT_CLOUD_PROVIDER_ID,
+    LINELOFT_CLOUD_PROVIDER_NAME, LanguageModel, LanguageModelCompletionError,
     LanguageModelCompletionEvent, LanguageModelCompletionStream, LanguageModelEffortLevel,
     LanguageModelId, LanguageModelName, LanguageModelProviderId, LanguageModelProviderName,
     LanguageModelRequest, LanguageModelToolChoiceSupport, ModelRateLimiters, OPEN_AI_PROVIDER_ID,
     OPEN_AI_PROVIDER_NAME, ProviderErrorCategory, RateLimiter, X_AI_PROVIDER_ID,
-    X_AI_PROVIDER_NAME, ZED_CLOUD_PROVIDER_ID, ZED_CLOUD_PROVIDER_NAME, unavailable_error,
+    X_AI_PROVIDER_NAME, unavailable_error,
 };
 
 use schemars::JsonSchema;
@@ -48,8 +49,8 @@ use open_ai::completion::{
     into_open_ai_response, token_usage_from_response_usage,
 };
 
-const PROVIDER_ID: LanguageModelProviderId = ZED_CLOUD_PROVIDER_ID;
-const PROVIDER_NAME: LanguageModelProviderName = ZED_CLOUD_PROVIDER_NAME;
+const PROVIDER_ID: LanguageModelProviderId = LINELOFT_CLOUD_PROVIDER_ID;
+const PROVIDER_NAME: LanguageModelProviderName = LINELOFT_CLOUD_PROVIDER_NAME;
 
 /// Trait for acquiring and refreshing LLM authentication tokens.
 pub trait CloudLlmTokenProvider: Send + Sync {
@@ -71,7 +72,7 @@ pub trait CloudLlmTokenProvider: Send + Sync {
     fn has_data_retention_consent(&self, cx: &impl AppContext) -> bool;
 }
 
-/// Why an authenticated request to the Zed LLM service failed before a
+/// Why an authenticated request to the Lineloft LLM service failed before a
 /// response arrived.
 #[derive(Debug, Error)]
 pub enum LlmRequestError {
@@ -96,7 +97,7 @@ impl LlmRequestError {
                     PROVIDER_NAME,
                     Some(StatusCode::UNAUTHORIZED),
                     None,
-                    "Zed rejected the credentials for this request.".to_string(),
+                    "Lineloft rejected the credentials for this request.".to_string(),
                     None,
                     ProviderErrorCategory::Authentication,
                 )
@@ -106,7 +107,7 @@ impl LlmRequestError {
                     PROVIDER_NAME,
                     None,
                     None,
-                    "Not signed in to Zed.".to_string(),
+                    "Not signed in to Lineloft.".to_string(),
                     None,
                     ProviderErrorCategory::Authentication,
                 )
@@ -150,7 +151,7 @@ fn payment_required_error(status: StatusCode) -> LanguageModelCompletionError {
     )
 }
 
-/// Sends an authenticated request to the Zed LLM service, retrying once with
+/// Sends an authenticated request to the Lineloft LLM service, retrying once with
 /// a refreshed token if the server signals that the cached LLM token is
 /// expired or otherwise rejected. Returns the raw response so callers can
 /// inspect headers and stream the body.
@@ -257,7 +258,7 @@ impl<TP: CloudLlmTokenProvider> CloudModelProvider<TP> {
         body: CompletionBody,
     ) -> Result<PerformLlmCompletionResponse, LanguageModelCompletionError> {
         let url = http_client
-            .build_zed_llm_url(path, &[])
+            .build_lineloft_llm_url(path, &[])
             .map_err(LanguageModelCompletionError::Other)?;
         let host = url.host_str().unwrap_or(url.as_str()).to_owned();
         let body = serde_json::to_string(&body).map_err(|error| {
@@ -272,7 +273,7 @@ impl<TP: CloudLlmTokenProvider> CloudModelProvider<TP> {
                     .method(Method::POST)
                     .uri(url.as_ref())
                     .when_some(app_version.as_ref(), |builder, app_version| {
-                        builder.header(ZED_VERSION_HEADER_NAME, app_version.to_string())
+                        builder.header(LINELOFT_VERSION_HEADER_NAME, app_version.to_string())
                     })
                     .header("Content-Type", "application/json")
                     .header("Authorization", format!("Bearer {token}"));
@@ -407,7 +408,7 @@ struct ApiError {
     headers: HeaderMap<HeaderValue>,
 }
 
-/// Represents error responses from Zed's cloud API.
+/// Represents error responses from Lineloft's cloud API.
 ///
 /// Example JSON for an upstream HTTP error:
 /// ```json
@@ -489,7 +490,7 @@ impl From<ApiError> for LanguageModelCompletionError {
     }
 }
 
-/// Describes a model from the Zed cloud model list.
+/// Describes a model from the Lineloft cloud model list.
 pub fn language_model(model: &cloud_llm_client::LanguageModel) -> LanguageModel {
     use cloud_llm_client::LanguageModelProvider::*;
     let supports_explicit_compaction = supports_explicit_compaction(model);
@@ -553,7 +554,7 @@ pub fn language_model(model: &cloud_llm_client::LanguageModel) -> LanguageModel 
             LanguageModelName::from(model.display_name.clone()),
             PROVIDER_ID,
             PROVIDER_NAME,
-            format!("zed.dev/{}", model.id),
+            format!("lineloft-cloud/{}", model.id),
             model.max_token_count as u64,
         )
     }
@@ -620,7 +621,7 @@ impl<TP: CloudLlmTokenProvider + 'static> CloudModelProvider<TP> {
         token_provider: &TP,
         auth_context: TP::AuthContext,
     ) -> Result<ListModelsResponse> {
-        let url = http_client.build_zed_llm_url("/models", &[])?;
+        let url = http_client.build_lineloft_llm_url("/models", &[])?;
         let mut response =
             authenticated_llm_request(http_client, token_provider, auth_context, |token| {
                 Ok(http_client::Request::builder()
@@ -1900,7 +1901,7 @@ mod tests {
             ),
         }
 
-        // Regular 500 error without upstream_http_error should preserve the Zed rejection
+        // Regular 500 error without upstream_http_error should preserve the Lineloft rejection
         let error_body = "Regular internal server error";
 
         let api_error = ApiError {

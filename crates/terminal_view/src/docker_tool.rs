@@ -15,7 +15,7 @@ use workspace::{
     workbench_tools::{ToolView, ToolViewKind, tool_empty_state},
 };
 
-const DOCKER_EXECUTABLE_KEY: &str = "novcode.docker.executable";
+const DOCKER_EXECUTABLE_KEY: &str = "lineloft.docker.executable";
 
 struct DockerKind;
 impl ToolViewKind for DockerKind {

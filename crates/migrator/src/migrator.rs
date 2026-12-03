@@ -147,6 +147,10 @@ pub fn migrate_keymap(text: &str) -> Result<Option<String>> {
             migrations::m_2026_03_23::KEYMAP_PATTERNS,
             &KEYMAP_QUERY_2026_03_23,
         ),
+        MigrationType::TreeSitter(
+            migrations::m_2026_12_03::KEYMAP_PATTERNS,
+            &KEYMAP_QUERY_2026_12_03,
+        ),
     ];
     run_migrations(text, migrations)
 }
@@ -258,6 +262,7 @@ pub fn migrate_settings(text: &str) -> Result<Option<String>> {
         MigrationType::Json(migrations::m_2026_08_30::nest_markdown_preview_settings),
         MigrationType::Json(migrations::m_2026_09_16::nest_agent_threads_sidebar_settings),
         MigrationType::Json(migrations::m_2026_09_29::move_copilot_enterprise_uri),
+        MigrationType::Json(migrations::m_2026_12_03::rename_prediction_provider),
     ];
     run_migrations(text, migrations)
 }
@@ -294,6 +299,10 @@ macro_rules! define_query {
 }
 
 // keymap
+define_query!(
+    KEYMAP_QUERY_2026_12_03,
+    migrations::m_2026_12_03::KEYMAP_PATTERNS
+);
 define_query!(
     KEYMAP_QUERY_2025_01_29,
     migrations::m_2025_01_29::KEYMAP_PATTERNS
@@ -719,14 +728,14 @@ mod tests {
             indoc! {r#"
                 {
                     "features": {
-                        "inline_completion_provider": "zed"
+                        "inline_completion_provider": "lineloft"
                     },
                 }
             "#},
             Some(indoc! {r#"
                 {
                     "edit_predictions": {
-                        "provider": "zed"
+                        "provider": "lineloft"
                     }
                 }
             "#}),
@@ -926,6 +935,60 @@ mod tests {
     }
 
     #[test]
+    fn test_migrate_product_setting_after_historical_migration() {
+        assert_migrate_settings(
+            indoc! {r#"
+                {
+                    "edit_predictions": {
+                        "provider": { "experimental": "zeta2" }
+                    }
+                }
+            "#},
+            Some(indoc! {r#"
+                {
+                    "edit_predictions": {
+                        "provider": "lineloft"
+                    }
+                }
+            "#}),
+        );
+    }
+
+    #[test]
+    fn test_migrate_product_keymap_actions() {
+        assert_migrate_keymap(
+            indoc! {r#"
+                [
+                    {
+                        // Existing custom bindings.
+                        "bindings": {
+                            "ctrl-1": "zed::About",
+                            "ctrl-2": ["zed::OpenZedUrl", { "url": "lineloft://docs" }],
+                            "ctrl-3": "install_cli::RegisterZedScheme",
+                            "ctrl-4": "feedback::EmailZed",
+                            "ctrl-5": "workspace::NewFile"
+                        }
+                    }
+                ]
+            "#},
+            Some(indoc! {r#"
+                [
+                    {
+                        // Existing custom bindings.
+                        "bindings": {
+                            "ctrl-1": "lineloft::About",
+                            "ctrl-2": ["lineloft::OpenLineloftUrl", { "url": "lineloft://docs" }],
+                            "ctrl-3": "install_cli::RegisterLineloftScheme",
+                            "ctrl-4": "feedback::OpenSupport",
+                            "ctrl-5": "workspace::NewFile"
+                        }
+                    }
+                ]
+            "#}),
+        );
+    }
+
+    #[test]
     fn test_rename_path_search_to_find_path() {
         assert_migrate_settings(
             r#"
@@ -1098,7 +1161,7 @@ mod tests {
         "default_width": 640,
         "default_height": 320,
         "default_model": {
-            "provider": "zed.dev",
+            "provider": "lineloft-cloud",
             "model": "claude-sonnet-4"
         }
     }
@@ -1120,7 +1183,7 @@ mod tests {
         "default_width": 640,
         "default_height": 320,
         "default_model": {
-            "provider": "zed.dev",
+            "provider": "lineloft-cloud",
             "model": "claude-sonnet-4"
         }
     }
@@ -2648,7 +2711,7 @@ mod tests {
             indoc! {r#"
                 {
                     "features": {
-                        "edit_prediction_provider": "zed"
+                        "edit_prediction_provider": "lineloft"
                     },
                     "edit_predictions": {
                         "mode": "eager"
@@ -2658,7 +2721,7 @@ mod tests {
             Some(indoc! {r#"
                 {
                     "edit_predictions": {
-                        "provider": "zed",
+                        "provider": "lineloft",
                         "mode": "eager"
                     }
                 }
@@ -2695,7 +2758,7 @@ mod tests {
             indoc! {r#"
                 {
                     "edit_predictions": {
-                        "provider": "zed"
+                        "provider": "lineloft"
                     }
                 }
             "#},
@@ -2789,7 +2852,7 @@ mod tests {
                     },
                     "macos": {
                         "features": {
-                            "edit_prediction_provider": "zed"
+                            "edit_prediction_provider": "lineloft"
                         }
                     },
                     "profiles": {
@@ -2808,7 +2871,7 @@ mod tests {
                     },
                     "macos": {
                         "edit_predictions": {
-                            "provider": "zed"
+                            "provider": "lineloft"
                         }
                     },
                     "profiles": {
@@ -2906,7 +2969,7 @@ mod tests {
             indoc! {r#"
                 {
                     "edit_predictions": {
-                        "provider": "zed"
+                        "provider": "lineloft"
                     }
                 }
             "#},
@@ -3534,7 +3597,7 @@ mod tests {
             Some(&"{\n    \"agent\": {\n        \n    }\n}\n"),
         );
 
-        // Project-local settings (.novcode/settings.json) with always_allow_tool_actions
+        // Project-local settings (.lineloft/settings.json) with always_allow_tool_actions
         // These files have no platform/channel overrides or root-level profiles.
         assert_migrate_with_migrations(
             &[MigrationType::Json(
@@ -5305,8 +5368,8 @@ mod tests {
             indoc! {r#"
                 {
                     "markdown_preview_font_size": 15,
-                    "markdown_preview_font_family": "Zed Sans",
-                    "markdown_preview_code_font_family": "Zed Mono",
+                    "markdown_preview_font_family": "Lineloft Sans",
+                    "markdown_preview_code_font_family": "Lineloft Mono",
                     "markdown_preview_theme": "One Dark",
                     "markdown_preview": {
                         "font_size": 18,
@@ -5319,8 +5382,8 @@ mod tests {
                 {
                     "markdown_preview": {
                         "theme": "One Dark",
-                        "code_font_family": "Zed Mono",
-                        "font_family": "Zed Sans",
+                        "code_font_family": "Lineloft Mono",
+                        "font_family": "Lineloft Sans",
                         "font_size": 18,
                         "limit_content_width": false,
                         "max_width": 900
@@ -5401,8 +5464,8 @@ mod tests {
             indoc! {r#"
                 {
                     "markdown_preview_font_size": 15,
-                    "markdown_preview_font_family": "Zed Sans",
-                    "markdown_preview_code_font_family": "Zed Mono",
+                    "markdown_preview_font_family": "Lineloft Sans",
+                    "markdown_preview_code_font_family": "Lineloft Mono",
                     "markdown_preview_theme": "One Dark"
                 }
             "#},
@@ -5410,8 +5473,8 @@ mod tests {
                 {
                     "markdown_preview": {
                         "font_size": 15,
-                        "font_family": "Zed Sans",
-                        "code_font_family": "Zed Mono",
+                        "font_family": "Lineloft Sans",
+                        "code_font_family": "Lineloft Mono",
                         "theme": "One Dark"
                     }
                 }

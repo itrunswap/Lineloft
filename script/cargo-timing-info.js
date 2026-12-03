@@ -4,27 +4,27 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-function getZedDataDir() {
+function getLineloftDataDir() {
   const platform = process.platform;
 
   if (platform === "darwin") {
-    // macOS: ~/Library/Application Support/Zed
-    return path.join(os.homedir(), "Library", "Application Support", "Zed");
+    // macOS: ~/Library/Application Support/Lineloft
+    return path.join(os.homedir(), "Library", "Application Support", "Lineloft");
   } else if (platform === "linux" || platform === "freebsd") {
-    // Linux/FreeBSD: $FLATPAK_XDG_DATA_HOME or XDG_DATA_HOME/zed
+    // Linux/FreeBSD: $FLATPAK_XDG_DATA_HOME or XDG_DATA_HOME/lineloft
     if (process.env.FLATPAK_XDG_DATA_HOME) {
-      return path.join(process.env.FLATPAK_XDG_DATA_HOME, "zed");
+      return path.join(process.env.FLATPAK_XDG_DATA_HOME, "lineloft");
     }
     const xdgDataHome = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
-    return path.join(xdgDataHome, "zed");
+    return path.join(xdgDataHome, "lineloft");
   } else if (platform === "win32") {
-    // Windows: LocalAppData/Zed
+    // Windows: LocalAppData/Lineloft
     const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
-    return path.join(localAppData, "Zed");
+    return path.join(localAppData, "Lineloft");
   } else {
     // Fallback to XDG config dir
     const xdgConfigHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
-    return path.join(xdgConfigHome, "zed");
+    return path.join(xdgConfigHome, "lineloft");
   }
 }
 
@@ -73,7 +73,7 @@ function parseTimestampFromFilename(filePath) {
 }
 
 function writeBuildTimingJson(filePath, durationMs, firstCrate, target, blockedMs, command) {
-  const buildTimingsDir = path.join(getZedDataDir(), "build_timings");
+  const buildTimingsDir = path.join(getLineloftDataDir(), "build_timings");
 
   // Create directory if it doesn't exist
   if (!fs.existsSync(buildTimingsDir)) {

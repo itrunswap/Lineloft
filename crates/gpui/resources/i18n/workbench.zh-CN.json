@@ -1,5 +1,5 @@
 {
-  "A multi-language editor, built on Zed": "基于 Zed 的多语言代码编辑器",
+  "A multi-language code editor": "多语言代码编辑器",
   "AI Assistant": "AI 助手",
   "Actions": "操作",
   "Active": "已打开",
@@ -128,7 +128,7 @@
   "Reveal in File Explorer": "在文件资源管理器中显示",
   "Reveal in File Manager": "在文件管理器中显示",
   "Reveal in Finder": "在访达中显示",
-  "Review .novcode/settings.json for any extensions or commands configured by this project.": "请检查 .novcode/settings.json 中由项目配置的扩展和命令。",
+  "Review .lineloft/settings.json for any extensions or commands configured by this project.": "请检查 .lineloft/settings.json 中由项目配置的扩展和命令。",
   "Right": "右侧",
   "Right Panel": "右侧面板",
   "Run multiple threads at once, mix and match any ACP-compatible agent, and keep work conflict-free with worktrees.": "同时运行多个会话，组合使用兼容 ACP 的智能助手，通过工作树隔离不同任务。",
@@ -179,7 +179,7 @@
   "Untrusted projects are opened in Restricted Mode to protect your system.": "为保护系统，尚未信任的项目会以受限模式打开。",
   "View File History": "查看文件历史记录",
   "View History": "查看历史记录",
-  "Welcome back to NovCode": "欢迎回来",
-  "Welcome to NovCode": "欢迎使用 NovCode",
+  "Welcome back to Lineloft": "欢迎回到 Lineloft",
+  "Welcome to Lineloft": "欢迎使用 Lineloft",
   "{file} contains unsaved edits. Do you want to save it?": "{file} 有尚未保存的更改。要保存吗？"
 }

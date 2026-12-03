@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "app_name": "NovCode",
-  "binary_name": "novcode",
-  "uri_scheme": "novcode",
-  "cli_scheme": "novcode-cli",
-  "dock_action_scheme": "novcode-dock-action",
-  "project_settings_directory": ".novcode",
-  "credentials_namespace": "novcode",
-  "publisher": "NovCode contributors",
+  "app_name": "Lineloft",
+  "binary_name": "lineloft",
+  "uri_scheme": "lineloft",
+  "cli_scheme": "lineloft-cli",
+  "dock_action_scheme": "lineloft-dock-action",
+  "project_settings_directory": ".lineloft",
+  "credentials_namespace": "lineloft",
+  "publisher": "Lineloft contributors",
   "capabilities": {
     "cloud_accounts": false,
     "automatic_updates": false,
@@ -15,24 +15,24 @@
   },
   "channels": {
     "dev": {
-      "display_name": "NovCode Dev",
-      "app_id": "dev.novcode.NovCode-Dev",
-      "instance_id": "NovCode-Editor-Dev"
+      "display_name": "Lineloft Dev",
+      "app_id": "dev.lineloft.Lineloft-Dev",
+      "instance_id": "Lineloft-Editor-Dev"
     },
     "nightly": {
-      "display_name": "NovCode Nightly",
-      "app_id": "dev.novcode.NovCode-Nightly",
-      "instance_id": "NovCode-Editor-Nightly"
+      "display_name": "Lineloft Nightly",
+      "app_id": "dev.lineloft.Lineloft-Nightly",
+      "instance_id": "Lineloft-Editor-Nightly"
     },
     "preview": {
-      "display_name": "NovCode Preview",
-      "app_id": "dev.novcode.NovCode-Preview",
-      "instance_id": "NovCode-Editor-Preview"
+      "display_name": "Lineloft Preview",
+      "app_id": "dev.lineloft.Lineloft-Preview",
+      "instance_id": "Lineloft-Editor-Preview"
     },
     "stable": {
-      "display_name": "NovCode",
-      "app_id": "dev.novcode.NovCode",
-      "instance_id": "NovCode-Editor-Stable"
+      "display_name": "Lineloft",
+      "app_id": "dev.lineloft.Lineloft",
+      "instance_id": "Lineloft-Editor-Stable"
     }
   }
 }

@@ -72,14 +72,14 @@
       ]
     },
     {
-      "name": "Auth & zed.dev",
+      "name": "Auth & lineloft.dev",
       "labels": [
         "area:auth",
         "area:billing",
         "area:permissions",
-        "area:zed account",
-        "area:zed.dev",
-        "area:zed.dev/theme builder"
+        "area:lineloft account",
+        "area:lineloft.dev",
+        "area:lineloft.dev/theme builder"
       ]
     },
     {

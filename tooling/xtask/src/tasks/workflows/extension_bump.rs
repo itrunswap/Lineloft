@@ -80,8 +80,8 @@ pub(crate) fn extension_bump() -> Workflow {
         .add_env(("RUST_BACKTRACE", 1))
         .add_env(("CARGO_INCREMENTAL", 0))
         .add_env((
-            "ZED_EXTENSION_CLI_SHA",
-            extension_tests::ZED_EXTENSION_CLI_SHA,
+            "LINELOFT_EXTENSION_CLI_SHA",
+            extension_tests::LINELOFT_EXTENSION_CLI_SHA,
         ))
         .add_job(check_version_changed.name, check_version_changed.job)
         .add_job(bump_version.name, bump_version.job)
@@ -288,7 +288,7 @@ fn bump_version(
             {{
                 echo "title=Bump version to ${{NEW_VERSION}}";
                 echo "body=This PR bumps the version of this extension to v${{NEW_VERSION}}";
-                echo "branch_name=zed-zippy-autobump";
+                echo "branch_name=lineloft-zippy-autobump";
             }} >> "$GITHUB_OUTPUT"
         else
             {{
@@ -300,7 +300,7 @@ fn bump_version(
                 echo "";
                 echo "- N/A";
                 echo "EOF";
-                echo "branch_name=zed-zippy-${{EXTENSION_ID}}-autobump";
+                echo "branch_name=lineloft-zippy-${{EXTENSION_ID}}-autobump";
             }} >> "$GITHUB_OUTPUT"
         fi
 
@@ -387,7 +387,7 @@ fn release_action(
 ) -> (Step<Use>, StepOutput) {
     let step = named::uses(
         "huacnlee",
-        "zed-extension-action",
+        "lineloft-extension-action",
         "82920ff0876879f65ffbcfa3403589114a8919c6",
     )
     .id("extension-update")

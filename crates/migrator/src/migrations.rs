@@ -388,3 +388,11 @@ pub(crate) mod m_2026_09_29 {
 
     pub(crate) use settings::move_copilot_enterprise_uri;
 }
+
+pub(crate) mod m_2026_12_03 {
+    mod keymap;
+    mod settings;
+
+    pub(crate) use keymap::KEYMAP_PATTERNS;
+    pub(crate) use settings::rename_prediction_provider;
+}

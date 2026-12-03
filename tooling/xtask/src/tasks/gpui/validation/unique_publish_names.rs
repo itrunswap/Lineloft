@@ -68,7 +68,7 @@ mod tests {
             ("gpui_util".to_owned(), "util"),
             ("gpui_collections".to_owned(), "collections"),
             ("gpui_util".to_owned(), "gpui_util"),
-            ("zed-fork".to_owned(), "fork"),
+            ("lineloft-fork".to_owned(), "fork"),
         ]);
         assert_eq!(
             duplicates

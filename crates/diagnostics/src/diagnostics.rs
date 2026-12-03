@@ -166,7 +166,7 @@ impl ProjectDiagnosticsEditor {
     ) {
         workspace.register_action(Self::deploy);
         workspace.register_action(
-            |workspace, action: &zed_actions::ShowEntryDiagnostics, window, cx| {
+            |workspace, action: &lineloft_actions::ShowEntryDiagnostics, window, cx| {
                 let entry = project::ProjectEntryId::from_proto(action.entry_id);
                 if let Some(path) = workspace.project().read(cx).path_for_entry(entry, cx) {
                     Self::deploy_for_scope(workspace, Some(path), window, cx);

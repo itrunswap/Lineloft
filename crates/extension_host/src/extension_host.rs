@@ -134,12 +134,12 @@ static SUPPRESSED_EXTENSIONS: LazyLock<FxHashSet<&str>> = LazyLock::new(|| {
     ])
 });
 
-/// Returns the [`SchemaVersion`] range that is compatible with this version of Zed.
+/// Returns the [`SchemaVersion`] range that is compatible with this version of Lineloft.
 pub fn schema_version_range() -> RangeInclusive<SchemaVersion> {
     SchemaVersion::ZERO..=SchemaVersion::CURRENT
 }
 
-/// Returns whether the given extension version is compatible with this version of Zed.
+/// Returns whether the given extension version is compatible with this version of Lineloft.
 pub fn is_version_compatible(
     release_channel: ReleaseChannel,
     extension_version: &ExtensionMetadata,
@@ -318,7 +318,7 @@ pub struct ExtensionIndexLanguageEntry {
 }
 
 actions!(
-    zed,
+    lineloft,
     [
         /// Reloads all installed extensions.
         ReloadExtensions
@@ -747,7 +747,7 @@ impl ExtensionStore {
         self.fetch_extensions_from_api(&format!("/extensions/{extension_id}"), &[], cx)
     }
 
-    /// Installs any extensions that should be included with Zed by default.
+    /// Installs any extensions that should be included with Lineloft by default.
     ///
     /// This can be used to make certain functionality provided by extensions
     /// available out-of-the-box.
@@ -827,7 +827,7 @@ impl ExtensionStore {
         query: &[(&str, &str)],
         cx: &mut Context<ExtensionStore>,
     ) -> Task<Result<Vec<ExtensionMetadata>>> {
-        let url = self.http_client.build_zed_api_url(path, query);
+        let url = self.http_client.extension_registry_url(path, query);
         let http_client = self.http_client.clone();
         cx.spawn(async move |_, _| {
             let mut response = http_client
@@ -995,7 +995,7 @@ impl ExtensionStore {
 
         let Some(url) = self
             .http_client
-            .build_zed_api_url(
+            .extension_registry_url(
                 &format!("/extensions/{extension_id}/download"),
                 &[
                     ("min_schema_version", &schema_versions.start().to_string()),
@@ -1040,7 +1040,7 @@ impl ExtensionStore {
         log::info!("installing extension {extension_id} {version}");
         let Some(url) = self
             .http_client
-            .build_zed_api_url(
+            .extension_registry_url(
                 &format!("/extensions/{extension_id}/{version}/download"),
                 &[],
             )

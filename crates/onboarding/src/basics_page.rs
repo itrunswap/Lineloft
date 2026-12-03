@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use client::{Client, TelemetrySettings, UserStore, zed_urls};
+use client::{Client, TelemetrySettings, UserStore, lineloft_urls};
 use cloud_api_types::Plan;
 use collections::HashMap;
 use fs::Fs;
@@ -251,7 +251,7 @@ fn render_telemetry_section(tab_index: &mut isize, cx: &App) -> impl IntoElement
             SwitchField::new(
                 "onboarding-telemetry-metrics",
                 None::<&str>,
-                Some(translate(cx, "Help improve Zed by sending anonymous usage data").into()),
+                Some(translate(cx, "Help improve Lineloft by sending anonymous usage data").into()),
                 if TelemetrySettings::get_global(cx).metrics {
                     ui::ToggleState::Selected
                 } else {
@@ -293,7 +293,7 @@ fn render_telemetry_section(tab_index: &mut isize, cx: &App) -> impl IntoElement
                 Some(
                     translate(
                         cx,
-                        "Help fix Zed by sending crash reports so we can fix critical issues fast",
+                        "Help fix Lineloft by sending crash reports so we can fix critical issues fast",
                     )
                     .into(),
                 ),
@@ -335,7 +335,7 @@ fn render_telemetry_section(tab_index: &mut isize, cx: &App) -> impl IntoElement
 
 fn render_base_keymap_section(tab_index: &mut isize, cx: &mut App) -> impl IntoElement {
     let base_keymap = match BaseKeymap::get_global(cx) {
-        BaseKeymap::Zed => Some(0),
+        BaseKeymap::Lineloft => Some(0),
         BaseKeymap::VSCode => Some(1),
         BaseKeymap::JetBrains => Some(2),
         BaseKeymap::SublimeText => Some(3),
@@ -353,8 +353,8 @@ fn render_base_keymap_section(tab_index: &mut isize, cx: &mut App) -> impl IntoE
             ToggleButtonGroup::two_rows(
                 "base_keymap_selection",
                 [
-                    ToggleButtonWithIcon::new("Zed", IconName::AiZed, |_, _, cx| {
-                        write_keymap_base(BaseKeymap::Zed, cx);
+                    ToggleButtonWithIcon::new("Lineloft", IconName::AiLineloft, |_, _, cx| {
+                        write_keymap_base(BaseKeymap::Lineloft, cx);
                     }),
                     ToggleButtonWithIcon::new("VS Code", IconName::EditorVsCode, |_, _, cx| {
                         write_keymap_base(BaseKeymap::VSCode, cx);
@@ -460,7 +460,7 @@ fn render_worktree_auto_trust_switch(tab_index: &mut isize, cx: &mut App) -> imp
         ui::ToggleState::Unselected
     };
 
-    let tooltip_description = "NovCode can only allow services like language servers, project settings, and MCP servers to run after you mark a new project as trusted.";
+    let tooltip_description = "Lineloft can only allow services like language servers, project settings, and MCP servers to run after you mark a new project as trusted.";
 
     SwitchField::new(
         "onboarding-auto-trust-worktrees",
@@ -468,7 +468,7 @@ fn render_worktree_auto_trust_switch(tab_index: &mut isize, cx: &mut App) -> imp
         Some(
             translate(
                 cx,
-                "Automatically mark all new projects as trusted to unlock all NovCode's features",
+                "Automatically mark all new projects as trusted to unlock all Lineloft's features",
             )
             .into(),
         ),
@@ -620,7 +620,7 @@ fn render_registry_agent_button(
                 }
             });
             window.dispatch_action(
-                Box::new(zed_actions::agent::SelectAgent {
+                Box::new(lineloft_actions::agent::SelectAgent {
                     agent: agent_id.clone(),
                 }),
                 cx,
@@ -628,14 +628,14 @@ fn render_registry_agent_button(
         })
 }
 
-fn render_zed_agent_button(user_store: &Entity<UserStore>, cx: &mut App) -> impl IntoElement {
+fn render_lineloft_agent_button(user_store: &Entity<UserStore>, cx: &mut App) -> impl IntoElement {
     let client = Client::global(cx);
     let status = *client.status().borrow();
 
     let plan = user_store.read(cx).plan();
-    let is_free = matches!(plan, Some(Plan::ZedFree) | None);
-    let is_pro = matches!(plan, Some(Plan::ZedPro));
-    let is_trial = matches!(plan, Some(Plan::ZedProTrial));
+    let is_free = matches!(plan, Some(Plan::LineloftFree) | None);
+    let is_pro = matches!(plan, Some(Plan::LineloftPro));
+    let is_trial = matches!(plan, Some(Plan::LineloftProTrial));
 
     let is_signed_out = status.is_signed_out()
         || matches!(
@@ -674,24 +674,24 @@ fn render_zed_agent_button(user_store: &Entity<UserStore>, cx: &mut App) -> impl
             .into_any_element()
     };
 
-    AgentSetupButton::new("zed-agent-onboarding")
+    AgentSetupButton::new("lineloft-agent-onboarding")
         .icon(
-            Icon::new(IconName::ZedAgent)
+            Icon::new(IconName::LineloftAgent)
                 .size(IconSize::XSmall)
                 .color(Color::Muted),
         )
-        .name("Zed Agent")
+        .name("Lineloft Agent")
         .state(state_element)
         .disabled(is_trial || is_pro)
         .map(|this| {
             if is_signed_in && is_free {
                 this.on_click(move |_, _window, cx| {
                     telemetry::event!("Start Trial Clicked", state = "post-sign-in");
-                    cx.open_url(&zed_urls::start_trial_url(cx))
+                    cx.open_url(&lineloft_urls::start_trial_url(cx))
                 })
             } else {
                 this.on_click(move |_, _, cx| {
-                    telemetry::event!("Welcome Zed Agent Sign In Clicked");
+                    telemetry::event!("Welcome Lineloft Agent Sign In Clicked");
                     let client = Client::global(cx);
                     cx.spawn(async move |cx| client.sign_in_with_optional_connect(true, cx).await)
                         .detach_and_log_err(cx);
@@ -719,7 +719,7 @@ fn render_ai_section(user_store: &Entity<UserStore>, cx: &mut App) -> impl IntoE
             .grid()
             .grid_cols(column_count)
             .gap_2()
-            .child(render_zed_agent_button(user_store, cx)),
+            .child(render_lineloft_agent_button(user_store, cx)),
         |grid, agent_id| {
             let Some(agent) = registry_agents
                 .iter()

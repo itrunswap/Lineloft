@@ -3,9 +3,7 @@ title: Acceptable Use Policies
 slug: acceptable-use-policies
 ---
 
-**Last Updated:** March 2, 2026
-
-Some third-party services accessible through Zed have their own acceptable use policies. These apply whether Zed hosts the service on your behalf or you connect your own account. The applicable policies are listed below and apply alongside the [Zed End User Terms](https://zed.dev/terms) and [Zed Privacy Policy](https://zed.dev/privacy-policy).
+If you connect a third-party service to Lineloft, consult that provider’s applicable terms. The links below point to provider policies.
 
 These policies may be updated from time to time by the applicable provider.
 

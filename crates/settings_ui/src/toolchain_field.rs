@@ -21,7 +21,7 @@ use workspace::MultiWorkspace;
 
 use crate::{SettingField, SettingsUiFile, all_projects, update_settings_file};
 
-const LIBRARY_KEY: &str = "novcode.toolchain-installations.v1";
+const LIBRARY_KEY: &str = "lineloft.toolchain-installations.v1";
 type Change = Rc<dyn Fn(Option<String>, &mut Window, &mut App) -> anyhow::Result<()>>;
 type Value = Rc<dyn Fn(&App) -> (Option<String>, Option<String>)>;
 type Overrides = Rc<dyn Fn(&App) -> Vec<(SettingsUiFile, String)>>;

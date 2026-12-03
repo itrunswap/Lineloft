@@ -1,8 +1,6 @@
-# Zed Docs
+# Lineloft Docs
 
-Welcome to Zed's documentation.
-
-This is built on push to `main` and published automatically to [https://zed.dev/docs](https://zed.dev/docs).
+The [user guide](./lineloft/USER_GUIDE.zh-CN.md) is available directly in the repository. The English documentation in `src/` also builds as an mdBook.
 
 To preview the docs locally you will need to install [mdBook](https://rust-lang.github.io/mdBook/) (`cargo install mdbook@0.4.40`), generate the action metadata, and then serve:
 
@@ -36,18 +34,11 @@ cd docs && pnpm dlx prettier@3.5.0 . --write && cd ..
 
 We have a custom mdBook preprocessor for interfacing with our crates (`crates/docs_preprocessor`).
 
-If for some reason you need to bypass the docs preprocessor, you can comment out `[preprocessor.zed-docs-preprocessor]` from the `book.toml`.
+If for some reason you need to bypass the docs preprocessor, you can comment out `[preprocessor.lineloft-docs-preprocessor]` from the `book.toml`.
 
 ## Images and videos
 
-To add images or videos to the docs, upload them to another location (e.g., zed.dev, GitHub's asset storage) and then link out to them from the docs.
-
-Putting binary assets such as images in the Git repository will bloat the repository size over time.
-
-## Internal notes:
-
-- We have a Cloudflare router called `docs-proxy` that intercepts requests to `zed.dev/docs` and forwards them to the "docs" Cloudflare Pages project.
-- The CI uploads a new version to the Cloudflare Pages project from `.github/workflows/deploy_docs.yml` on every push to `main`.
+Use small local assets for product branding. Link to GitHub-hosted assets for larger screenshots and videos.
 
 ### Table of Contents
 
@@ -61,7 +52,7 @@ When referencing keybindings or actions, use the following formats:
 
 ### Keybindings
 
-{#kb scope::Action} - e.g., {#kb zed::OpenSettings}.
+{#kb scope::Action} - e.g., {#kb lineloft::OpenSettings}.
 
 This will output a code element like: `<code>Cmd + , | Ctrl + ,</code>`. We then use a client-side plugin to show the actual keybinding based on the user's platform.
 
@@ -77,18 +68,14 @@ Supported overlays: `jetbrains`.
 
 ### Actions
 
-{#action scope::Action} - e.g., {#action zed::OpenSettings}.
+{#action scope::Action} - e.g., {#action lineloft::OpenSettings}.
 
-This will render a human-readable version of the action name, e.g., "zed: open settings", and will allow us to implement things like additional context on hover, etc.
+This will render a human-readable version of the action name, e.g., "lineloft: open settings", and will allow us to implement things like additional context on hover, etc.
 
 ### Creating New Templates
 
 Templates are functions that modify the source of the docs pages (usually with a regex match and replace).
 You can see how the actions and keybindings are templated in `crates/docs_preprocessor/src/main.rs` for reference on how to create new templates.
-
-## Consent Banner
-
-The consent banner is the markup in `theme/index.hbs`, driven by `theme/analytics.js`. That script loads `c15t.js` from our Inth backend (`DOCS_CONSENT_IO_INSTANCE`) with c15t's stock UI turned off. Inth serves the c15t version our hosted backend runs, so there is no bundle to update in this repo. The banner only appears when `DOCS_CONSENT_IO_INSTANCE` is set.
 
 ### References
 
@@ -99,6 +86,8 @@ The consent banner is the markup in `theme/index.hbs`, driven by `theme/analytic
 ## Postprocessor
 
 A postprocessor is implemented as a sub-command of `docs_preprocessor` that wraps the built-in HTML renderer and applies post-processing to the HTML files, to add support for page-specific title and `meta` tag description values.
+
+Set `MDBOOK_BOOK__SITE_URL` to the absolute deployment URL to generate a sitemap for a hosted build.
 
 An example of the syntax can be found in `git.md`, as well as below:
 

@@ -88,10 +88,10 @@ fn fetch_extension_repos(filter_repos_input: &WorkflowInput) -> (NamedJob, JobOu
         (step, filtered_repos)
     }
 
-    fn checkout_zed_repo() -> CheckoutStep {
+    fn checkout_lineloft_repo() -> CheckoutStep {
         steps::checkout_repo()
             .with_full_history()
-            .with_custom_name("checkout_zed_repo")
+            .with_custom_name("checkout_lineloft_repo")
     }
 
     fn get_previous_tag_commit() -> (Step<Run>, StepOutput) {
@@ -167,7 +167,7 @@ fn fetch_extension_repos(filter_repos_input: &WorkflowInput) -> (NamedJob, JobOu
             ("removed_ci".to_owned(), removed_ci.to_string()),
             ("removed_shared".to_owned(), removed_shared.to_string()),
         ])
-        .add_step(checkout_zed_repo())
+        .add_step(checkout_lineloft_repo())
         .add_step(get_prev_tag)
         .add_step(calc_changes)
         .add_step(get_org_repositories)
@@ -258,8 +258,8 @@ fn rollout_workflows_to_extension(
         let title = format!("Update CI workflows to `{short_sha}`");
 
         let body = formatdoc! {r#"
-            This PR updates the CI workflow files from the main Zed repository
-            based on the commit zed-industries/zed@${{{{ github.sha }}}}
+            This PR updates the CI workflow files from the main Lineloft repository
+            based on the commit itrunswap/Lineloft@${{{{ github.sha }}}}
 
             {context_input}
         "#,
@@ -291,19 +291,21 @@ fn rollout_workflows_to_extension(
         ))
     }
 
-    let (authenticate, token) =
-        generate_token(vars::ZED_ZIPPY_APP_ID, vars::ZED_ZIPPY_APP_PRIVATE_KEY)
-            .for_repository(RepositoryTarget::new(
-                "zed-extensions",
-                &["${{ matrix.repo }}"],
-            ))
-            .with_permissions([
-                (TokenPermissions::Contents, Level::Write),
-                (TokenPermissions::Issues, Level::Write),
-                (TokenPermissions::PullRequests, Level::Write),
-                (TokenPermissions::Workflows, Level::Write),
-            ])
-            .into();
+    let (authenticate, token) = generate_token(
+        vars::LINELOFT_ZIPPY_APP_ID,
+        vars::LINELOFT_ZIPPY_APP_PRIVATE_KEY,
+    )
+    .for_repository(RepositoryTarget::new(
+        "zed-extensions",
+        &["${{ matrix.repo }}"],
+    ))
+    .with_permissions([
+        (TokenPermissions::Contents, Level::Write),
+        (TokenPermissions::Issues, Level::Write),
+        (TokenPermissions::PullRequests, Level::Write),
+        (TokenPermissions::Workflows, Level::Write),
+    ])
+    .into();
 
     let (calculate_short_sha, short_sha) = get_short_sha();
 
@@ -335,15 +337,17 @@ fn rollout_workflows_to_extension(
 }
 
 fn create_rollout_tag(rollout_job: &NamedJob, filter_repos_input: &WorkflowInput) -> NamedJob {
-    fn checkout_zed_repo(token: &StepOutput) -> CheckoutStep {
+    fn checkout_lineloft_repo(token: &StepOutput) -> CheckoutStep {
         steps::checkout_repo().with_full_history().with_token(token)
     }
 
-    let (authenticate, token) =
-        generate_token(vars::ZED_ZIPPY_APP_ID, vars::ZED_ZIPPY_APP_PRIVATE_KEY)
-            .for_repository(RepositoryTarget::current())
-            .with_permissions([(TokenPermissions::Contents, Level::Write)])
-            .into();
+    let (authenticate, token) = generate_token(
+        vars::LINELOFT_ZIPPY_APP_ID,
+        vars::LINELOFT_ZIPPY_APP_PRIVATE_KEY,
+    )
+    .for_repository(RepositoryTarget::current())
+    .with_permissions([(TokenPermissions::Contents, Level::Write)])
+    .into();
 
     let job = Job::default()
         .needs([rollout_job.name.clone()])
@@ -354,7 +358,7 @@ fn create_rollout_tag(rollout_job: &NamedJob, filter_repos_input: &WorkflowInput
         .runs_on(runners::LINUX_SMALL)
         .timeout_minutes(1u32)
         .add_step(authenticate)
-        .add_step(checkout_zed_repo(&token))
+        .add_step(checkout_lineloft_repo(&token))
         .add_step(steps::update_ref(
             GitRef::Tag(ROLLOUT_TAG_NAME.to_owned()),
             RefSha::Context,

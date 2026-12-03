@@ -245,7 +245,7 @@ async fn test_workspace_menu_uses_bare_repository_worktree_name(cx: &mut TestApp
     init_test(cx);
     let fs = FakeFs::new(cx.executor());
     fs.insert_tree(
-        "/zed/.bare",
+        "/lineloft/.bare",
         serde_json::json!({
             "worktrees": {
                 "glossy-walrus": {
@@ -257,17 +257,21 @@ async fn test_workspace_menu_uses_bare_repository_worktree_name(cx: &mut TestApp
     )
     .await;
     fs.insert_tree(
-        "/worktrees/zed/glossy-walrus/zed",
+        "/worktrees/lineloft/glossy-walrus/lineloft",
         serde_json::json!({
-            ".git": "gitdir: /zed/.bare/worktrees/glossy-walrus",
+            ".git": "gitdir: /lineloft/.bare/worktrees/glossy-walrus",
             "src": {},
         }),
     )
     .await;
     cx.update(|cx| <dyn fs::Fs>::set_global(fs.clone(), cx));
 
-    let project =
-        project::Project::test(fs, [Path::new("/worktrees/zed/glossy-walrus/zed")], cx).await;
+    let project = project::Project::test(
+        fs,
+        [Path::new("/worktrees/lineloft/glossy-walrus/lineloft")],
+        cx,
+    )
+    .await;
     project
         .update(cx, |project, cx| project.git_scans_complete(cx))
         .await;
@@ -389,7 +393,7 @@ fn seed_thread_metadata(metadata: ThreadMetadata, cx: &mut TestAppContext) {
 /// alive for the duration of the test) and the `RemoteConnectionOptions`
 /// used for the fake server. Passing those options back into
 /// `reuse_opts` on a subsequent call makes the new project share the
-/// same `RemoteConnectionIdentity`, matching how Zed treats multiple
+/// same `RemoteConnectionIdentity`, matching how Lineloft treats multiple
 /// projects on the same SSH host.
 async fn start_remote_project(
     server_fs: &Arc<FakeFs>,
@@ -488,7 +492,7 @@ fn save_thread_metadata(
         let metadata = ThreadMetadata {
             thread_id,
             session_id: Some(session_id),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title,
             title_override: None,
             updated_at,
@@ -524,7 +528,7 @@ fn save_thread_metadata_with_main_paths(
     let metadata = ThreadMetadata {
         thread_id,
         session_id: Some(session_id),
-        agent_id: agent::ZED_AGENT_ID.clone(),
+        agent_id: agent::LINELOFT_AGENT_ID.clone(),
         title: Some(title),
         title_override: None,
         updated_at,
@@ -551,7 +555,7 @@ fn save_draft_metadata_with_main_paths(
     let metadata = ThreadMetadata {
         thread_id,
         session_id: None,
-        agent_id: agent::ZED_AGENT_ID.clone(),
+        agent_id: agent::LINELOFT_AGENT_ID.clone(),
         title,
         title_override: None,
         updated_at,
@@ -1514,7 +1518,7 @@ async fn test_neighboring_activatable_entry_stays_within_project(cx: &mut TestAp
             metadata: ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(acp::SessionId::new(Arc::from(name))),
-                agent_id: AgentId::new("zed-agent"),
+                agent_id: AgentId::new("lineloft-agent"),
                 worktree_paths: WorktreePaths::default(),
                 title: Some(name.to_string().into()),
                 title_override: None,
@@ -1524,7 +1528,7 @@ async fn test_neighboring_activatable_entry_stays_within_project(cx: &mut TestAp
                 archived: false,
                 remote_connection: None,
             },
-            icon: IconName::ZedAgent,
+            icon: IconName::LineloftAgent,
             icon_from_external_svg: None,
             status: AgentThreadStatus::Completed,
             workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -1606,7 +1610,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                 metadata: ThreadMetadata {
                     thread_id: ThreadId::new(),
                     session_id: Some(acp::SessionId::new(Arc::from("t-1"))),
-                    agent_id: AgentId::new("zed-agent"),
+                    agent_id: AgentId::new("lineloft-agent"),
                     worktree_paths: WorktreePaths::default(),
                     title: Some("Completed thread".into()),
                     title_override: None,
@@ -1616,7 +1620,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                     archived: false,
                     remote_connection: None,
                 },
-                icon: IconName::ZedAgent,
+                icon: IconName::LineloftAgent,
                 icon_from_external_svg: None,
                 status: AgentThreadStatus::Completed,
                 workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -1633,7 +1637,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                 metadata: ThreadMetadata {
                     thread_id: ThreadId::new(),
                     session_id: Some(acp::SessionId::new(Arc::from("t-2"))),
-                    agent_id: AgentId::new("zed-agent"),
+                    agent_id: AgentId::new("lineloft-agent"),
                     worktree_paths: WorktreePaths::default(),
                     title: Some("Running thread".into()),
                     title_override: None,
@@ -1643,7 +1647,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                     archived: false,
                     remote_connection: None,
                 },
-                icon: IconName::ZedAgent,
+                icon: IconName::LineloftAgent,
                 icon_from_external_svg: None,
                 status: AgentThreadStatus::Running,
                 workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -1660,7 +1664,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                 metadata: ThreadMetadata {
                     thread_id: ThreadId::new(),
                     session_id: Some(acp::SessionId::new(Arc::from("t-3"))),
-                    agent_id: AgentId::new("zed-agent"),
+                    agent_id: AgentId::new("lineloft-agent"),
                     worktree_paths: WorktreePaths::default(),
                     title: Some("Error thread".into()),
                     title_override: None,
@@ -1670,7 +1674,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                     archived: false,
                     remote_connection: None,
                 },
-                icon: IconName::ZedAgent,
+                icon: IconName::LineloftAgent,
                 icon_from_external_svg: None,
                 status: AgentThreadStatus::Error,
                 workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -1688,7 +1692,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                 metadata: ThreadMetadata {
                     thread_id: ThreadId::new(),
                     session_id: Some(acp::SessionId::new(Arc::from("t-4"))),
-                    agent_id: AgentId::new("zed-agent"),
+                    agent_id: AgentId::new("lineloft-agent"),
                     worktree_paths: WorktreePaths::default(),
                     title: Some("Waiting thread".into()),
                     title_override: None,
@@ -1698,7 +1702,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                     archived: false,
                     remote_connection: None,
                 },
-                icon: IconName::ZedAgent,
+                icon: IconName::LineloftAgent,
                 icon_from_external_svg: None,
                 status: AgentThreadStatus::WaitingForConfirmation,
                 workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -1716,7 +1720,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                 metadata: ThreadMetadata {
                     thread_id: notified_thread_id,
                     session_id: Some(acp::SessionId::new(Arc::from("t-5"))),
-                    agent_id: AgentId::new("zed-agent"),
+                    agent_id: AgentId::new("lineloft-agent"),
                     worktree_paths: WorktreePaths::default(),
                     title: Some("Notified thread".into()),
                     title_override: None,
@@ -1726,7 +1730,7 @@ async fn test_visible_entries_as_strings(cx: &mut TestAppContext) {
                     archived: false,
                     remote_connection: None,
                 },
-                icon: IconName::ZedAgent,
+                icon: IconName::LineloftAgent,
                 icon_from_external_svg: None,
                 status: AgentThreadStatus::Completed,
                 workspace: ThreadEntryWorkspace::Open(workspace.clone()),
@@ -2335,7 +2339,7 @@ async fn test_closing_last_agent_panel_terminal_restores_empty_header(cx: &mut T
     // placeholder row, so the header reports having threads.
     assert_eq!(
         visible_entries_as_strings(&sidebar, cx),
-        vec!["v [my-project]", "  New Zed Agent Thread"]
+        vec!["v [my-project]", "  New Lineloft Agent Thread"]
     );
     assert_project_header_has_threads(&sidebar, "my-project", true, cx);
 
@@ -2584,7 +2588,7 @@ async fn test_terminal_close_event_on_archived_linked_worktree_removes_workspace
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -3077,7 +3081,7 @@ async fn test_archive_selected_draft_archives_linked_worktree_after_last_draft(
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -3302,7 +3306,7 @@ async fn test_archive_selected_draft_archives_closed_linked_worktree(cx: &mut Te
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -3894,7 +3898,7 @@ async fn test_archive_selected_terminal_archives_closed_linked_worktree(cx: &mut
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -4069,7 +4073,7 @@ async fn test_archive_selected_thread_archives_closed_linked_worktree(cx: &mut T
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -8238,31 +8242,31 @@ async fn test_clicking_absorbed_worktree_thread_activates_worktree_workspace(
 // but the sidebar rebuild's lookups all miss.
 //
 // Real-world setup: a single multi-root workspace whose roots are
-// `[/cloud, /worktrees/zed/wt_a/zed]`, where:
+// `[/cloud, /worktrees/lineloft/wt_a/lineloft]`, where:
 //   - `/cloud` is a standalone git repo (main == folder).
-//   - `/worktrees/zed/wt_a/zed` is a linked worktree of `/zed`.
+//   - `/worktrees/lineloft/wt_a/lineloft` is a linked worktree of `/lineloft`.
 //
 // Once git scans complete the project group key is
-// `[/cloud, /zed]` — the main paths of the two roots. A thread
+// `[/cloud, /lineloft]` — the main paths of the two roots. A thread
 // created in this workspace is written with
-// `main=[/cloud, /zed], folder=[/cloud, /worktrees/zed/wt_a/zed]`
+// `main=[/cloud, /lineloft], folder=[/cloud, /worktrees/lineloft/wt_a/lineloft]`
 // and the sidebar finds it via `entries_for_main_worktree_path`.
 //
 // If some other code path (stale data on reload, a path-less archive
 // restored via the project picker, a legacy write …) persists the
 // thread with `main == folder` instead, the stored
 // `main_worktree_paths` is
-// `[/cloud, /worktrees/zed/wt_a/zed]` ≠ `[/cloud, /zed]`. The three
+// `[/cloud, /worktrees/lineloft/wt_a/lineloft]` ≠ `[/cloud, /lineloft]`. The three
 // lookups in `rebuild_contents` all miss:
 //
-//   1. `entries_for_main_worktree_path([/cloud, /zed])` — the
+//   1. `entries_for_main_worktree_path([/cloud, /lineloft])` — the
 //      thread's stored main doesn't equal the group key.
-//   2. `entries_for_path([/cloud, /zed])` — the thread's folder paths
+//   2. `entries_for_path([/cloud, /lineloft])` — the thread's folder paths
 //      don't equal the group key either.
 //   3. The linked-worktree fallback iterates the group's workspaces'
 //      `linked_worktrees()` snapshots. Those yield *sibling* linked
 //      worktrees of the repo, not the workspace's own roots, so the
-//      thread's folder `/worktrees/zed/wt_a/zed` doesn't match.
+//      thread's folder `/worktrees/lineloft/wt_a/lineloft` doesn't match.
 //
 // The row falls out of the sidebar entirely — matching the user's
 // symptom of a thread visible in the agent panel but missing from
@@ -8299,10 +8303,10 @@ async fn test_sidebar_keeps_multi_root_thread_with_stale_main_paths(cx: &mut Tes
     )
     .await;
 
-    // Separate /zed repo whose linked worktree will form the second
-    // workspace root. /zed itself is NOT opened as a workspace root.
+    // Separate /lineloft repo whose linked worktree will form the second
+    // workspace root. /lineloft itself is NOT opened as a workspace root.
     fs.insert_tree(
-        "/zed",
+        "/lineloft",
         serde_json::json!({
             ".git": {},
             "src": {},
@@ -8310,18 +8314,18 @@ async fn test_sidebar_keeps_multi_root_thread_with_stale_main_paths(cx: &mut Tes
     )
     .await;
     fs.insert_tree(
-        "/worktrees/zed/wt_a/zed",
+        "/worktrees/lineloft/wt_a/lineloft",
         serde_json::json!({
-            ".git": "gitdir: /zed/.git/worktrees/wt_a",
+            ".git": "gitdir: /lineloft/.git/worktrees/wt_a",
             "src": {},
         }),
     )
     .await;
     fs.add_linked_worktree_for_repo(
-        Path::new("/zed/.git"),
+        Path::new("/lineloft/.git"),
         false,
         git::repository::Worktree {
-            path: std::path::PathBuf::from("/worktrees/zed/wt_a/zed"),
+            path: std::path::PathBuf::from("/worktrees/lineloft/wt_a/lineloft"),
             ref_name: Some("refs/heads/wt_a".into()),
             sha: "aaa".into(),
             is_main: false,
@@ -8333,10 +8337,13 @@ async fn test_sidebar_keeps_multi_root_thread_with_stale_main_paths(cx: &mut Tes
     cx.update(|cx| <dyn fs::Fs>::set_global(fs.clone(), cx));
 
     // Single multi-root project with both /cloud and the linked
-    // worktree of /zed.
+    // worktree of /lineloft.
     let project = project::Project::test(
         fs.clone(),
-        ["/cloud".as_ref(), "/worktrees/zed/wt_a/zed".as_ref()],
+        [
+            "/cloud".as_ref(),
+            "/worktrees/lineloft/wt_a/lineloft".as_ref(),
+        ],
         cx,
     )
     .await;
@@ -8351,22 +8358,22 @@ async fn test_sidebar_keeps_multi_root_thread_with_stale_main_paths(cx: &mut Tes
 
     // Sanity-check the shapes the rest of the test depends on.
     let group_key = workspace.read_with(cx, |ws, cx| ws.project_group_key(cx));
-    let expected_main_paths = PathList::new(&[PathBuf::from("/cloud"), PathBuf::from("/zed")]);
+    let expected_main_paths = PathList::new(&[PathBuf::from("/cloud"), PathBuf::from("/lineloft")]);
     assert_eq!(
         group_key.path_list(),
         &expected_main_paths,
         "expected the multi-root workspace's project group key to normalize to \
-         [/cloud, /zed] (main of the standalone repo + main of the linked worktree)"
+         [/cloud, /lineloft] (main of the standalone repo + main of the linked worktree)"
     );
 
     let folder_paths = PathList::new(&[
         PathBuf::from("/cloud"),
-        PathBuf::from("/worktrees/zed/wt_a/zed"),
+        PathBuf::from("/worktrees/lineloft/wt_a/lineloft"),
     ]);
     let workspace_root_paths = workspace.read_with(cx, |ws, cx| PathList::new(&ws.root_paths(cx)));
     assert_eq!(
         workspace_root_paths, folder_paths,
-        "expected the workspace's root paths to equal [/cloud, /worktrees/zed/wt_a/zed]"
+        "expected the workspace's root paths to equal [/cloud, /worktrees/lineloft/wt_a/lineloft]"
     );
 
     let session_id = acp::SessionId::new(Arc::from("multi-root-stale-paths"));
@@ -8384,7 +8391,7 @@ async fn test_sidebar_keeps_multi_root_thread_with_stale_main_paths(cx: &mut Tes
                 ThreadMetadata {
                     thread_id,
                     session_id: Some(session_id.clone()),
-                    agent_id: agent::ZED_AGENT_ID.clone(),
+                    agent_id: agent::LINELOFT_AGENT_ID.clone(),
                     title: Some("Stale Multi-Root Thread".into()),
                     title_override: None,
                     updated_at: Utc::now(),
@@ -8465,7 +8472,7 @@ async fn test_activate_archived_thread_with_saved_paths_activates_matching_works
             ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(session_id.clone()),
-                agent_id: agent::ZED_AGENT_ID.clone(),
+                agent_id: agent::LINELOFT_AGENT_ID.clone(),
                 title: Some("Archived Thread".into()),
                 title_override: None,
                 updated_at: Utc::now(),
@@ -8535,7 +8542,7 @@ async fn test_activate_archived_thread_cwd_fallback_with_matching_workspace(
             ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(acp::SessionId::new(Arc::from("unknown-session"))),
-                agent_id: agent::ZED_AGENT_ID.clone(),
+                agent_id: agent::LINELOFT_AGENT_ID.clone(),
                 title: Some("CWD Thread".into()),
                 title_override: None,
                 updated_at: Utc::now(),
@@ -8603,7 +8610,7 @@ async fn test_activate_archived_thread_no_paths_no_cwd_uses_active_workspace(
             ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(acp::SessionId::new(Arc::from("no-context-session"))),
-                agent_id: agent::ZED_AGENT_ID.clone(),
+                agent_id: agent::LINELOFT_AGENT_ID.clone(),
                 title: Some("Contextless Thread".into()),
                 title_override: None,
                 updated_at: Utc::now(),
@@ -8661,7 +8668,7 @@ async fn test_activate_archived_thread_saved_paths_opens_new_workspace(cx: &mut 
             ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(session_id.clone()),
-                agent_id: agent::ZED_AGENT_ID.clone(),
+                agent_id: agent::LINELOFT_AGENT_ID.clone(),
                 title: Some("New WS Thread".into()),
                 title_override: None,
                 updated_at: Utc::now(),
@@ -8718,7 +8725,7 @@ async fn test_activate_archived_thread_reuses_workspace_in_another_window(cx: &m
             ThreadMetadata {
                 thread_id: ThreadId::new(),
                 session_id: Some(session_id.clone()),
-                agent_id: agent::ZED_AGENT_ID.clone(),
+                agent_id: agent::LINELOFT_AGENT_ID.clone(),
                 title: Some("Cross Window Thread".into()),
                 title_override: None,
                 updated_at: Utc::now(),
@@ -8797,7 +8804,7 @@ async fn test_activate_archived_thread_reuses_workspace_in_another_window_with_t
     let metadata = ThreadMetadata {
         thread_id: ThreadId::new(),
         session_id: Some(session_id.clone()),
-        agent_id: agent::ZED_AGENT_ID.clone(),
+        agent_id: agent::LINELOFT_AGENT_ID.clone(),
         title: Some("Cross Window Thread".into()),
         title_override: None,
         updated_at: Utc::now(),
@@ -8880,7 +8887,7 @@ async fn test_activate_archived_thread_prefers_current_window_for_matching_paths
     let metadata = ThreadMetadata {
         thread_id: ThreadId::new(),
         session_id: Some(session_id.clone()),
-        agent_id: agent::ZED_AGENT_ID.clone(),
+        agent_id: agent::LINELOFT_AGENT_ID.clone(),
         title: Some("Current Window Thread".into()),
         title_override: None,
         updated_at: Utc::now(),
@@ -9138,7 +9145,7 @@ async fn test_archive_last_worktree_thread_removes_workspace(cx: &mut TestAppCon
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -9212,7 +9219,7 @@ async fn test_archive_last_worktree_thread_removes_workspace(cx: &mut TestAppCon
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(acp::SessionId::new(Arc::from("remote-thread"))),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Remote Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&Utc, 2024, 1, 3, 0, 0, 0).unwrap(),
@@ -9866,7 +9873,7 @@ async fn test_archive_last_worktree_thread_not_blocked_by_remote_thread_at_same_
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(acp::SessionId::new(Arc::from("remote-wt-thread"))),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Remote Worktree Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&Utc, 2024, 1, 1, 0, 0, 0).unwrap(),
@@ -10681,7 +10688,7 @@ async fn test_unarchive_first_thread_in_group_does_not_create_spurious_draft(
                 ThreadMetadata {
                     thread_id,
                     session_id: Some(session_id.clone()),
-                    agent_id: agent::ZED_AGENT_ID.clone(),
+                    agent_id: agent::LINELOFT_AGENT_ID.clone(),
                     title: Some("Unarchived Thread".into()),
                     title_override: None,
                     updated_at: Utc::now(),
@@ -10775,7 +10782,7 @@ async fn test_unarchive_into_new_workspace_does_not_create_duplicate_real_thread
                 ThreadMetadata {
                     thread_id: original_thread_id,
                     session_id: Some(session_id.clone()),
-                    agent_id: agent::ZED_AGENT_ID.clone(),
+                    agent_id: agent::LINELOFT_AGENT_ID.clone(),
                     title: Some("Unarchived Thread".into()),
                     title_override: None,
                     updated_at: Utc::now(),
@@ -11002,7 +11009,7 @@ async fn test_unarchive_into_inactive_existing_workspace_does_not_leave_active_d
                 ThreadMetadata {
                     thread_id,
                     session_id: Some(session_id.clone()),
-                    agent_id: agent::ZED_AGENT_ID.clone(),
+                    agent_id: agent::LINELOFT_AGENT_ID.clone(),
                     title: Some("Restored In Inactive Workspace".into()),
                     title_override: None,
                     updated_at: Utc::now(),
@@ -11853,7 +11860,7 @@ async fn test_unarchive_linked_worktree_thread_into_project_group_shows_only_res
                 ThreadMetadata {
                     thread_id: original_thread_id,
                     session_id: Some(session_id.clone()),
-                    agent_id: agent::ZED_AGENT_ID.clone(),
+                    agent_id: agent::LINELOFT_AGENT_ID.clone(),
                     title: Some("Unarchived Linked Thread".into()),
                     title_override: None,
                     updated_at: Utc::now(),
@@ -12404,7 +12411,7 @@ async fn test_legacy_thread_with_canonical_path_opens_main_repo_workspace(cx: &m
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(legacy_session.clone()),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Legacy Main Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&Utc, 2024, 1, 1, 0, 0, 0).unwrap(),
@@ -13394,7 +13401,7 @@ mod property_test {
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(session_id),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some(title),
             title_override: None,
             updated_at,
@@ -14330,7 +14337,7 @@ async fn test_remote_project_integration_does_not_briefly_render_as_separate_pro
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(remote_thread_id.clone()),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Worktree Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&Utc, 2024, 1, 1, 0, 0, 1).unwrap(),
@@ -14542,7 +14549,7 @@ async fn test_archive_removes_worktree_even_when_workspace_paths_diverge(cx: &mu
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         None,
@@ -14701,7 +14708,7 @@ async fn test_archive_mixed_workspace_closes_only_archived_worktree_items(cx: &m
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/main-repo/feature-b/main-repo"),
         None,
@@ -14929,7 +14936,7 @@ async fn test_discard_mixed_workspace_draft_closes_only_archived_worktree_items(
         },
     )
     .await;
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         fs.as_ref(),
         Path::new("/worktrees/main-repo/feature-b/main-repo"),
         None,
@@ -15167,7 +15174,7 @@ async fn test_remote_archive_thread_with_active_connection(
     // The mock remote transport only supports one live `RemoteClient` per
     // connection at a time (each client's `start_proxy` replaces the
     // previous server channel), so we can't split the main repo and the
-    // linked worktree across two remote projects the way Zed does in
+    // linked worktree across two remote projects the way Lineloft does in
     // production. Opening both as visible worktrees of a single remote
     // project still exercises every interesting path of the archive flow
     // while staying within the mock's multiplexing limits.
@@ -15278,10 +15285,10 @@ async fn test_remote_archive_thread_with_active_connection(
     // specifically and knows which main repo owns it.
     let remote_connection = project.read_with(cx, |p, cx| p.remote_connection_options(cx));
 
-    // Record the worktree as Zed-created on the client, keyed by the remote
+    // Record the worktree as Lineloft-created on the client, keyed by the remote
     // connection identity, with the creation time of the gitdir on the
     // *remote* filesystem (where the archive flow will re-stat it).
-    agent_ui::test_support::record_zed_created_worktree(
+    agent_ui::test_support::record_lineloft_created_worktree(
         server_fs.as_ref(),
         Path::new("/worktrees/project/feature-a/project"),
         remote_connection.as_ref(),
@@ -15294,7 +15301,7 @@ async fn test_remote_archive_thread_with_active_connection(
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(wt_thread_id.clone()),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Worktree Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2024, 1, 1, 0, 0, 0)
@@ -15436,7 +15443,7 @@ async fn test_remote_linked_worktree_workspace_to_remove_uses_remote_connection(
         let metadata = ThreadMetadata {
             thread_id: worktree_thread_id,
             session_id: Some(worktree_session_id.clone()),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: agent::LINELOFT_AGENT_ID.clone(),
             title: Some("Remote Worktree Thread".into()),
             title_override: None,
             updated_at: chrono::TimeZone::with_ymd_and_hms(&Utc, 2024, 1, 1, 0, 0, 0).unwrap(),

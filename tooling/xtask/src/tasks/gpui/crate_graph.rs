@@ -33,10 +33,10 @@ pub fn gpui_crates(graph: &PackageGraph) -> Result<PackageSet<'_>> {
         // we do not need dev dependencies for releases
         .resolve_with_fn(|_, link| !link.dev_only());
 
-    // Keep all workspace crates and Zed forks
+    // Keep all workspace crates and Lineloft forks
     Ok(
         dependencies.filter(DependencyDirection::Reverse, |package| {
-            package.in_workspace() || is_zed_fork(package.source())
+            package.in_workspace() || is_lineloft_fork(package.source())
         }),
     )
 }
@@ -64,7 +64,7 @@ pub fn explain_crate<'graph>(
     Ok(dependents.intersection(&dependencies))
 }
 
-fn is_zed_fork(source: PackageSource<'_>) -> bool {
+fn is_lineloft_fork(source: PackageSource<'_>) -> bool {
     let Some(ExternalSource::Git { repository, .. }) = source.parse_external() else {
         return false;
     };
@@ -225,7 +225,7 @@ mod tests {
                 dependencies: &[],
             },
             FixturePackage {
-                name: "zed",
+                name: "lineloft",
                 origin: Workspace,
                 dependencies: &[FixtureDependency {
                     to: "gpui",
@@ -344,7 +344,7 @@ mod tests {
             root.packages(DependencyDirection::Forward)
                 .all(is_gpui_root)
         );
-        for excluded in ["zed", "test_helper", "registry", "missing"] {
+        for excluded in ["lineloft", "test_helper", "registry", "missing"] {
             assert!(explain_crate(&graph, excluded).is_err(), "{excluded}");
         }
 
@@ -381,7 +381,7 @@ mod tests {
                     assert_eq!(package.original_name, "fork");
                     assert_eq!(
                         package.repository.target_name(package.original_name),
-                        "zed-fork"
+                        "lineloft-fork"
                     );
                     assert_eq!(repository.owner, "zed-industries");
                     assert_eq!(repository.repo, "fork");
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn requires_workspace_gpui_roots() -> Result<()> {
         let graph = fixture(&[FixturePackage {
-            name: "zed",
+            name: "lineloft",
             origin: Workspace,
             dependencies: &[],
         }])?;
@@ -414,7 +414,10 @@ mod tests {
             "git+ssh://git@github.com/zed-industries/fork?tag=v1#abc",
             "git+https://github.com/Zed-Industries/fork#abc",
         ] {
-            assert!(is_zed_fork(PackageSource::External(source)), "{source}");
+            assert!(
+                is_lineloft_fork(PackageSource::External(source)),
+                "{source}"
+            );
         }
         for source in [
             PackageSource::CRATES_IO_REGISTRY,
@@ -425,7 +428,10 @@ mod tests {
             "git+https://example.org/github.com/zed-industries/fork#abc",
             "git+https://github.com/zed-industries/#abc",
         ] {
-            assert!(!is_zed_fork(PackageSource::External(source)), "{source}");
+            assert!(
+                !is_lineloft_fork(PackageSource::External(source)),
+                "{source}"
+            );
         }
     }
 

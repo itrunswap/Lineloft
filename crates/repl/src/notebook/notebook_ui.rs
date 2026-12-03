@@ -38,15 +38,15 @@ use crate::kernels::{
 use crate::notebook::MovementDirection;
 use crate::repl_store::ReplStore;
 
-use picker::Picker;
-use runtimelib::{ExecuteRequest, JupyterMessage, JupyterMessageContent};
-use ui::PopoverMenuHandle;
-use zed_actions::editor::{MoveDown, MoveUp};
-use zed_actions::notebook::{
+use lineloft_actions::editor::{MoveDown, MoveUp};
+use lineloft_actions::notebook::{
     AddCodeBlock, AddMarkdownBlock, ClearOutputs, DeleteCell, EnterCommandMode, EnterEditMode,
     InterruptKernel, MoveCellDown, MoveCellUp, NotebookMoveDown, NotebookMoveUp, OpenNotebook,
     RestartKernel, Run, RunAll, RunAndAdvance,
 };
+use picker::Picker;
+use runtimelib::{ExecuteRequest, JupyterMessage, JupyterMessageContent};
+use ui::PopoverMenuHandle;
 
 /// Whether the notebook is in command mode (navigating cells) or edit mode (editing a cell).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,7 +82,7 @@ pub fn init(cx: &mut App) {
                 workspace::register_project_item::<NotebookEditor>(cx);
             } else {
                 // todo: there is no way to unregister a project item, so if the feature flag
-                // gets turned off they need to restart Zed.
+                // gets turned off they need to restart Lineloft.
             }
         }
     })

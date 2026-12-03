@@ -1,5 +1,5 @@
 {
-  "name": "novcode-language-probes",
+  "name": "lineloft-language-probes",
   "version": "1.0.0",
   "private": true,
   "description": "Fixed tools for stage-0 compatibility probes; not application runtime dependencies",

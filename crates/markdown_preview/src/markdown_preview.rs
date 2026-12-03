@@ -5,7 +5,7 @@ pub mod markdown_preview_settings;
 pub mod markdown_preview_view;
 pub mod workbench_tool;
 
-pub use zed_actions::preview::markdown::{OpenPreview, OpenPreviewToTheSide};
+pub use lineloft_actions::preview::markdown::{OpenPreview, OpenPreviewToTheSide};
 
 use crate::markdown_preview_view::MarkdownPreviewView;
 

@@ -1,0 +1,315 @@
+[package]
+description = "Lineloft, a lightweight multi-language code editor."
+edition.workspace = true
+name = "lineloft"
+version = "1.27.11"
+publish.workspace = true
+license = "GPL-3.0-or-later"
+authors = ["Lineloft contributors"]
+default-run = "lineloft"
+
+[lints]
+workspace = true
+
+[features]
+default = []
+collaboration = [
+    "product_config/collaboration", "dep:audio", "dep:call", "dep:channel", "dep:collab_ui",
+    "title_bar/collaboration", "git_ui/call", "file_finder/collaboration",
+    "notifications/collaboration", "settings_ui/collaboration",
+]
+ai = [
+    "project/ai", "settings_ui/ai", "language_tools/ai", "dep:agent_ui", "dep:agent_skills", "dep:sidebar", "dep:acp_tools",
+    "dep:audio", "dep:codestral", "dep:copilot", "dep:copilot_chat", "dep:copilot_ui",
+    "dep:edit_prediction", "dep:edit_prediction_ui", "dep:language_models", "dep:prompt_store",
+    "dep:web_search", "dep:web_search_providers",
+]
+mcp = ["ai", "project/mcp"]
+notebooks = ["product_config/notebooks", "dep:repl"]
+dev-containers = ["product_config/dev-containers", "dep:dev_container", "recent_projects/dev-containers"]
+cloud-feedback = ["dep:feedback"]
+auto-update = ["dep:auto_update", "dep:auto_update_ui"]
+hang-telemetry = ["dep:hang_telemetry"]
+full = ["collaboration", "ai", "mcp", "notebooks", "dev-containers", "cloud-feedback", "auto-update", "hang-telemetry"]
+tracy = ["ztracing/tracy"]
+# LEAK_BACKTRACE=1 cargo run --features lineloft/track-project-leak --profile release-fast
+track-project-leak = ["gpui/leak-detection"]
+test-support = [
+    "call?/test-support",
+    "agent_ui?/test-support",
+    "gpui/test-support",
+    "gpui_platform/screen-capture",
+    "dep:image",
+    "workspace/test-support",
+    "project/test-support",
+    "editor/test-support",
+    "terminal_view/test-support",
+    "image_viewer/test-support",
+    "recent_projects/test-support",
+    "repl?/test-support",
+    "title_bar/test-support",
+]
+visual-tests = [
+    "ai",
+    "gpui/test-support",
+    "gpui_platform/screen-capture",
+    "gpui_platform/test-support",
+    "dep:image",
+    "dep:tempfile",
+    "dep:action_log",
+    "dep:agent",
+    "dep:agent-client-protocol",
+    "dep:acp_thread",
+    "dep:agent_servers",
+    "dep:env_logger",
+    "workspace/test-support",
+    "project/test-support",
+    "editor/test-support",
+    "terminal_view/test-support",
+    "image_viewer/test-support",
+    "clock/test-support",
+    "acp_thread/test-support",
+    "action_log/test-support",
+    "agent_ui/test-support",
+    "db/test-support",
+    "agent/test-support",
+    "language_model/test-support",
+    "fs/test-support",
+    "recent_projects/test-support",
+    "title_bar/test-support",
+]
+
+[[bin]]
+name = "lineloft"
+path = "src/main.rs"
+
+[[bin]]
+name = "lineloft_visual_test_runner"
+path = "src/visual_test_runner.rs"
+required-features = ["visual-tests"]
+
+[dependencies]
+product_config.workspace = true
+acp_thread = { workspace = true, optional = true }
+acp_tools = { workspace = true, optional = true }
+action_log = { workspace = true, optional = true }
+activity_indicator.workspace = true
+agent-client-protocol = { workspace = true, optional = true }
+agent = { workspace = true, optional = true }
+agent_servers = { workspace = true, optional = true }
+agent_settings.workspace = true
+agent_skills = { workspace = true, optional = true }
+agent_ui = { workspace = true, optional = true, features = ["audio"] }
+anyhow.workspace = true
+askpass.workspace = true
+assets.workspace = true
+audio = { workspace = true, optional = true }
+auto_update = { workspace = true, optional = true }
+auto_update_ui = { workspace = true, optional = true }
+breadcrumbs.workspace = true
+call = { workspace = true, optional = true }
+call_hierarchy.workspace = true
+channel = { workspace = true, optional = true }
+chrono.workspace = true
+clap.workspace = true
+cli.workspace = true
+client.workspace = true
+clock = { workspace = true, optional = true }
+codestral = { workspace = true, optional = true }
+collab_ui = { workspace = true, optional = true }
+collections.workspace = true
+command_palette.workspace = true
+component_preview.workspace = true
+copilot = { workspace = true, optional = true }
+copilot_chat = { workspace = true, optional = true }
+copilot_ui = { workspace = true, optional = true }
+crashes.workspace = true
+dap_adapters.workspace = true
+db.workspace = true
+debug_adapter_extension.workspace = true
+debugger_tools.workspace = true
+debugger_ui.workspace = true
+dev_container = { workspace = true, optional = true }
+diagnostics.workspace = true
+editor.workspace = true
+encoding_selector.workspace = true
+env_logger = { workspace = true, optional = true }
+extension.workspace = true
+extension_host.workspace = true
+extensions_ui.workspace = true
+feature_flags.workspace = true
+feedback = { workspace = true, optional = true }
+file_finder.workspace = true
+fs.workspace = true
+futures.workspace = true
+git.workspace = true
+git_hosting_providers.workspace = true
+git_ui.workspace = true
+git_ui_core.workspace = true
+go_to_line.workspace = true
+gpui = { workspace = true, features = ["profiler", "stacker"] }
+gpui_platform = { workspace = true, features = [
+    "screen-capture",
+    "font-kit",
+    "wayland",
+    "x11",
+] }
+gpui_tokio.workspace = true
+hang_telemetry = { workspace = true, optional = true }
+image = { workspace = true, optional = true }
+itertools.workspace = true
+rayon.workspace = true
+semver.workspace = true
+system_specs.workspace = true
+tabular_data_preview.workspace = true
+tempfile = { workspace = true, optional = true }
+
+edit_prediction = { workspace = true, optional = true }
+edit_prediction_ui = { workspace = true, optional = true }
+http_client.workspace = true
+image_viewer.workspace = true
+input_latency_ui.workspace = true
+inspector_ui.workspace = true
+install_cli.workspace = true
+journal.workspace = true
+json_schema_store.workspace = true
+keymap_editor.workspace = true
+language.workspace = true
+language_extension.workspace = true
+language_model.workspace = true
+language_models = { workspace = true, optional = true }
+language_onboarding.workspace = true
+language_selector.workspace = true
+language_tools.workspace = true
+languages = { workspace = true, features = ["load-grammars"] }
+line_ending_selector.workspace = true
+lsp_command_selector.workspace = true
+log.workspace = true
+lsp_locations.workspace = true
+markdown.workspace = true
+markdown_preview.workspace = true
+menu.workspace = true
+migrator.workspace = true
+mimalloc = { version = "0.1", optional = true }
+miniprofiler_ui.workspace = true
+node_runtime.workspace = true
+notifications.workspace = true
+onboarding.workspace = true
+outline.workspace = true
+outline_panel.workspace = true
+parking_lot.workspace = true
+paths.workspace = true
+picker.workspace = true
+profiling.workspace = true
+project.workspace = true
+project_panel.workspace = true
+project_symbols.workspace = true
+prompt_store = { workspace = true, optional = true }
+proto.workspace = true
+recent_projects.workspace = true
+release_channel.workspace = true
+remote.workspace = true
+repl = { workspace = true, optional = true }
+reqwest = { workspace = true, features = ["multipart"] }
+reqwest_client.workspace = true
+rope.workspace = true
+sandbox.workspace = true
+search.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+session.workspace = true
+settings.workspace = true
+settings_profile_selector.workspace = true
+settings_ui.workspace = true
+shellexpand.workspace = true
+sidebar = { workspace = true, optional = true }
+smol.workspace = true
+snippet_provider.workspace = true
+snippets_ui.workspace = true
+svg_preview.workspace = true
+sysinfo.workspace = true
+tab_switcher.workspace = true
+tasks_ui.workspace = true
+telemetry.workspace = true
+telemetry_events.workspace = true
+terminal_view.workspace = true
+theme.workspace = true
+theme_extension.workspace = true
+theme_selector.workspace = true
+theme_settings.workspace = true
+time.workspace = true
+time_format.workspace = true
+title_bar.workspace = true
+toolchain_selector.workspace = true
+tracing.workspace = true
+ui.workspace = true
+ui_prompt.workspace = true
+url.workspace = true
+urlencoding.workspace = true
+util.workspace = true
+uuid.workspace = true
+vim.workspace = true
+vim_mode_setting.workspace = true
+watch.workspace = true
+web_search = { workspace = true, optional = true }
+web_search_providers = { workspace = true, optional = true }
+which_key.workspace = true
+workspace.workspace = true
+web_preview.workspace = true
+lineloft_actions.workspace = true
+lineloft_credentials_provider.workspace = true
+lineloft_env_vars.workspace = true
+zlog.workspace = true
+zlog_settings.workspace = true
+ztracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["user"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+etw_tracing.workspace = true
+windows = { workspace = true, features = ["Win32_System_Console", "Win32_System_Pipes"] }
+gpui = { workspace = true, features = ["profiler", "windows-manifest"] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+windows_resources.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
+gpui = { workspace = true, features = ["profiler", "wayland", "x11"] }
+ashpd = { workspace = true, features = ["notification"] }
+image.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.build-dependencies]
+image.workspace = true
+
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+pkg-config = "0.3.22"
+
+[dev-dependencies]
+async-trait.workspace = true
+activity_indicator = { workspace = true, features = ["test-support"] }
+editor = { workspace = true, features = ["test-support"] }
+env_logger.workspace = true
+fs = { workspace = true, features = ["test-support"] }
+gpui = { workspace = true, features = ["profiler", "test-support"] }
+image_viewer = { workspace = true, features = ["test-support"] }
+itertools.workspace = true
+language = { workspace = true, features = ["test-support"] }
+pretty_assertions.workspace = true
+project = { workspace = true, features = ["test-support"] }
+remote = { workspace = true, features = ["test-support"] }
+remote_server = { workspace = true, features = ["test-support"] }
+semver.workspace = true
+terminal_view = { workspace = true, features = ["test-support"] }
+title_bar = { workspace = true, features = ["test-support"] }
+task.workspace = true
+workspace = { workspace = true, features = ["test-support"] }
+image.workspace = true
+search = { workspace = true, features = ["test-support"] }
+
+
+# Application bundles are generated from product_config/product.json by script/lineloft/package.py.
+
+[package.metadata.cargo-shear]
+ignored = ["profiling", "tracing"]

@@ -2,7 +2,7 @@
 
 //! # Theme Settings
 //!
-//! This crate provides theme settings integration for Zed,
+//! This crate provides theme settings integration for Lineloft,
 //! bridging the theme system with the settings infrastructure.
 
 mod schema;
@@ -219,7 +219,7 @@ pub fn reload_icon_theme(cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Loads the themes bundled with the Zed binary into the registry.
+/// Loads the themes bundled with the Lineloft binary into the registry.
 pub fn load_bundled_themes(registry: &ThemeRegistry) {
     let theme_paths = registry
         .assets()
@@ -459,7 +459,7 @@ pub fn decrease_buffer_font_size(cx: &mut App) {
 mod workbench_theme_tests {
     use super::*;
 
-    const THEMES: &[u8] = include_bytes!("../../../assets/themes/novcode/novcode.json");
+    const THEMES: &[u8] = include_bytes!("../../../assets/themes/lineloft/lineloft.json");
 
     fn assert_declared_values(
         actual: &serde_json::Value,
@@ -543,8 +543,8 @@ mod workbench_theme_tests {
         let registry = ThemeRegistry::default();
         load_user_theme(&registry, THEMES).unwrap();
         for (old, new) in [
-            ("NovCode Dark", "NovCode Islands Dark"),
-            ("NovCode Light", "NovCode Islands Light"),
+            ("Lineloft Dark", "Lineloft Islands Dark"),
+            ("Lineloft Light", "Lineloft Islands Light"),
         ] {
             assert_eq!(registry.get(old).unwrap().name.as_ref(), new);
             assert!(

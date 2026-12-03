@@ -12,7 +12,7 @@ use crate::{
     SettingField, SettingsFieldMetadata, SettingsUiFile, all_projects, update_settings_file,
 };
 
-const LIBRARY_KEY: &str = "novcode.terminal-profiles.v1";
+const LIBRARY_KEY: &str = "lineloft.terminal-profiles.v1";
 
 #[derive(Default)]
 struct ShellLibrary {

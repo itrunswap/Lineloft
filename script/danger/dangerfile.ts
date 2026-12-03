@@ -103,7 +103,7 @@ const includesIssueUrl = ISSUE_LINK_PATTERN.test(bodyWithoutReleaseNotes);
 if (includesIssueUrl) {
   const matches = bodyWithoutReleaseNotes.match(ISSUE_LINK_PATTERN) ?? [];
   const issues = matches
-    .map((match) => match.replace(/^#/, "").replace(/https:\/\/github\.com\/zed-industries\/zed\/issues\//, ""))
+    .map((match) => match.replace(/^#/, "").replace(/https:\/\/github\.com\/itrunswap\/Lineloft\/issues\//, ""))
     .filter((issue, index, self) => self.indexOf(issue) === index);
 
   const issuesToReport = issues.map((issue) => `#${issue}`).join(", ");
@@ -144,7 +144,7 @@ if (danger.git.deleted_files.includes(".rules")) {
       fail(
         [
           "This PR removes the mandatory agent self-review rule from `.rules` (the `> [!IMPORTANT]` README marker rule).",
-          "It has been dropped by accident before and had to be restored in https://github.com/zed-industries/zed/pull/63384.",
+          "It has been dropped by accident before and had to be restored in https://github.com/itrunswap/Lineloft/pull/63384.",
           "If changing it is intentional, keep an equivalent rule containing the same marker text in `.rules`.",
         ].join("\n"),
       );

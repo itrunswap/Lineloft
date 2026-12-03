@@ -1,5 +1,5 @@
 use anyhow::Result;
-use client::{Client, UserStore, zed_urls};
+use client::{Client, UserStore, lineloft_urls};
 use cloud_llm_client::UsageLimit;
 use copilot::Status;
 use edit_prediction::EditPredictionStore;
@@ -33,11 +33,11 @@ use ui::{
 };
 use util::ResultExt as _;
 
+use lineloft_actions::{OpenBrowser, OpenSettingsAt};
 use workspace::{
     HideStatusItem, StatusItemView, Toast, Workspace, create_and_open_local_file, item::ItemHandle,
     notifications::NotificationId,
 };
-use zed_actions::{OpenBrowser, OpenSettingsAt};
 
 use crate::{RatePredictions, rate_prediction_modal::PredictEditsRatePredictionsFeatureFlag};
 
@@ -51,7 +51,8 @@ actions!(
 
 const COPILOT_SETTINGS_PATH: &str = "/settings/copilot";
 const COPILOT_SETTINGS_URL: &str = concat!("https://github.com", "/settings/copilot");
-const PRIVACY_DOCS: &str = "https://zed.dev/docs/ai/privacy-and-security";
+const PRIVACY_DOCS: &str =
+    "https://github.com/itrunswap/Lineloft/blob/main/docs/src/ai/privacy-and-security.md";
 
 struct CopilotErrorToast;
 
@@ -341,9 +342,11 @@ impl Render for EditPredictionButton {
                         .with_handle(self.popover_menu_handle.clone()),
                 )
             }
-            provider @ (EditPredictionProvider::Zed | EditPredictionProvider::Mercury) => {
-                if edit_prediction::zed_edit_predictions_off_for_plan(self.user_store.read(cx), cx)
-                {
+            provider @ (EditPredictionProvider::Lineloft | EditPredictionProvider::Mercury) => {
+                if edit_prediction::lineloft_edit_predictions_off_for_plan(
+                    self.user_store.read(cx),
+                    cx,
+                ) {
                     return div().hidden();
                 }
 
@@ -352,7 +355,7 @@ impl Render for EditPredictionButton {
                 let language = self.language.clone();
                 let project = self.project.clone();
                 let provider_name: &'static str = match provider {
-                    EditPredictionProvider::Zed => "zed",
+                    EditPredictionProvider::Lineloft => "lineloft",
                     _ => "unknown",
                 };
                 let icons = self
@@ -360,7 +363,7 @@ impl Render for EditPredictionButton {
                     .as_ref()
                     .map(|p| p.icons(cx))
                     .unwrap_or_else(|| {
-                        edit_prediction_types::EditPredictionIconSet::new(IconName::ZedPredict)
+                        edit_prediction_types::EditPredictionIconSet::new(IconName::LineloftPredict)
                     });
 
                 let ep_icon;
@@ -398,7 +401,7 @@ impl Render for EditPredictionButton {
                     };
 
                     return div().child(
-                        IconButton::new("zed-predict-pending-button", ep_icon)
+                        IconButton::new("lineloft-predict-pending-button", ep_icon)
                             .shape(IconButtonShape::Square)
                             .tab_index(0isize)
                             .aria_label("Edit Predictions")
@@ -413,7 +416,7 @@ impl Render for EditPredictionButton {
                                     source = "Edit Prediction Status Button"
                                 );
                                 window.dispatch_action(
-                                    zed_actions::OpenZedPredictOnboarding.boxed_clone(),
+                                    lineloft_actions::OpenLineloftPredictOnboarding.boxed_clone(),
                                     cx,
                                 );
                             })),
@@ -432,45 +435,48 @@ impl Render for EditPredictionButton {
 
                 let show_editor_predictions = self.editor_show_predictions;
                 let user = self.user_store.read(cx).current_user();
-                let zed_cloud_has_no_active_subscription =
-                    matches!(provider, EditPredictionProvider::Zed)
+                let lineloft_cloud_has_no_active_subscription =
+                    matches!(provider, EditPredictionProvider::Lineloft)
                         && self
                             .user_store
                             .read(cx)
                             .current_organization_has_no_active_subscription();
-                let excluded_from_plan = edit_prediction::zed_edit_predictions_excluded_from_plan(
-                    self.user_store.read(cx),
-                    cx,
-                );
+                let excluded_from_plan =
+                    edit_prediction::lineloft_edit_predictions_excluded_from_plan(
+                        self.user_store.read(cx),
+                        cx,
+                    );
 
                 let mercury_has_error = matches!(provider, EditPredictionProvider::Mercury)
                     && edit_prediction::EditPredictionStore::try_global(cx).is_some_and(
                         |ep_store| ep_store.read(cx).mercury_has_payment_required_error(),
                     );
 
-                let indicator_color =
-                    if missing_token || mercury_has_error || zed_cloud_has_no_active_subscription {
-                        Some(Color::Error)
-                    } else if excluded_from_plan {
-                        Some(Color::Muted)
-                    } else if enabled && (!show_editor_predictions || over_limit) {
-                        Some(if over_limit {
-                            Color::Error
-                        } else {
-                            Color::Muted
-                        })
+                let indicator_color = if missing_token
+                    || mercury_has_error
+                    || lineloft_cloud_has_no_active_subscription
+                {
+                    Some(Color::Error)
+                } else if excluded_from_plan {
+                    Some(Color::Muted)
+                } else if enabled && (!show_editor_predictions || over_limit) {
+                    Some(if over_limit {
+                        Color::Error
                     } else {
-                        None
-                    };
+                        Color::Muted
+                    })
+                } else {
+                    None
+                };
 
-                let zed_cloud_needs_sign_in =
-                    matches!(provider, EditPredictionProvider::Zed) && user.is_none();
+                let lineloft_cloud_needs_sign_in =
+                    matches!(provider, EditPredictionProvider::Lineloft) && user.is_none();
                 let provider_unavailable = missing_token
                     || mercury_has_error
-                    || zed_cloud_needs_sign_in
-                    || zed_cloud_has_no_active_subscription;
+                    || lineloft_cloud_needs_sign_in
+                    || lineloft_cloud_has_no_active_subscription;
 
-                let icon_button = IconButton::new("zed-predict-pending-button", ep_icon)
+                let icon_button = IconButton::new("lineloft-predict-pending-button", ep_icon)
                     .shape(IconButtonShape::Square)
                     .tab_index(0isize)
                     .aria_label("Edit Prediction")
@@ -482,9 +488,9 @@ impl Render for EditPredictionButton {
                         element.tooltip(move |_window, cx| {
                             let description = if !enabled {
                                 "Disabled For This File"
-                            } else if zed_cloud_needs_sign_in {
+                            } else if lineloft_cloud_needs_sign_in {
                                 "Sign In Or Configure a Provider"
-                            } else if zed_cloud_has_no_active_subscription {
+                            } else if lineloft_cloud_has_no_active_subscription {
                                 "This organization has no active subscription"
                             } else if excluded_from_plan {
                                 "Configure a Provider"
@@ -620,11 +626,11 @@ impl EditPredictionButton {
             .read(cx)
             .current_organization_configuration();
 
-        let is_zed_provider_disabled = organization_configuration
+        let is_lineloft_provider_disabled = organization_configuration
             .is_some_and(|configuration| !configuration.edit_prediction.is_enabled);
         let user_store = self.user_store.read(cx);
-        let is_zed_provider_unavailable = user_store.current_user().is_none()
-            || edit_prediction::zed_edit_predictions_excluded_from_plan(user_store, cx);
+        let is_lineloft_provider_unavailable = user_store.current_user().is_none()
+            || edit_prediction::lineloft_edit_predictions_excluded_from_plan(user_store, cx);
 
         let available_providers = get_available_providers(cx);
 
@@ -641,22 +647,24 @@ impl EditPredictionButton {
                     continue;
                 };
                 let is_current = provider == current_provider;
-                let is_disabled_zed_provider =
-                    provider == EditPredictionProvider::Zed && is_zed_provider_disabled;
-                // Zed stays selected in settings, but checking it would imply predictions are
+                let is_disabled_lineloft_provider =
+                    provider == EditPredictionProvider::Lineloft && is_lineloft_provider_disabled;
+                // Lineloft stays selected in settings, but checking it would imply predictions are
                 // working when the user still needs to sign in or upgrade.
-                let is_unavailable_zed_provider =
-                    provider == EditPredictionProvider::Zed && is_zed_provider_unavailable;
+                let is_unavailable_lineloft_provider = provider == EditPredictionProvider::Lineloft
+                    && is_lineloft_provider_unavailable;
                 let fs = self.fs.clone();
 
                 menu = menu.item(
                     ContextMenuEntry::new(name)
                         .toggleable(
                             IconPosition::Start,
-                            is_current && !is_disabled_zed_provider && !is_unavailable_zed_provider,
+                            is_current
+                                && !is_disabled_lineloft_provider
+                                && !is_unavailable_lineloft_provider,
                         )
-                        .disabled(is_disabled_zed_provider)
-                        .when(is_disabled_zed_provider, |item| {
+                        .disabled(is_disabled_lineloft_provider)
+                        .when(is_disabled_lineloft_provider, |item| {
                             item.documentation_aside(DocumentationSide::Left, move |_cx| {
                                 Label::new("Edit predictions are disabled for this organization.")
                                     .into_any_element()
@@ -874,7 +882,7 @@ impl EditPredictionButton {
 
         menu = menu.separator().header("Privacy");
 
-        if matches!(provider, EditPredictionProvider::Zed) {
+        if matches!(provider, EditPredictionProvider::Lineloft) {
             if let Some(provider) = &self.edit_prediction_provider {
                 let data_collection = provider.data_collection_state(cx);
 
@@ -927,7 +935,7 @@ impl EditPredictionButton {
                                     .child(
                                         Label::new(indoc!{
                                             "Help us improve our open dataset model by sharing data from open source repositories. \
-                                            Zed must detect a license file in your repo for this setting to take effect. \
+                                            Lineloft must detect a license file in your repo for this setting to take effect. \
                                             Files with sensitive data and secrets are excluded by default."
                                         })
                                     )
@@ -981,7 +989,7 @@ impl EditPredictionButton {
                 .icon_color(Color::Muted)
                 .documentation_aside(DocumentationSide::Left, |_| {
                     Label::new(indoc!{"
-                        Open your settings to add sensitive paths for which Zed will never predict edits."}).into_any_element()
+                        Open your settings to add sensitive paths for which Lineloft will never predict edits."}).into_any_element()
                 })
                 .handler(move |window, cx| {
                     telemetry::event!(
@@ -1019,7 +1027,7 @@ impl EditPredictionButton {
                 .as_ref()
                 .map(|p| p.icons(cx))
                 .unwrap_or_else(|| {
-                    edit_prediction_types::EditPredictionIconSet::new(IconName::ZedPredict)
+                    edit_prediction_types::EditPredictionIconSet::new(IconName::LineloftPredict)
                 });
             menu = menu.item(
                 ContextMenuEntry::new("This file is excluded.")
@@ -1030,9 +1038,9 @@ impl EditPredictionButton {
         }
 
         if let Some(editor_focus_handle) = self.editor_focus_handle.clone() {
-            let zed_cloud_has_no_active_subscription =
+            let lineloft_cloud_has_no_active_subscription =
                 all_language_settings(None, cx).edit_predictions.provider
-                    == EditPredictionProvider::Zed
+                    == EditPredictionProvider::Lineloft
                     && self
                         .user_store
                         .read(cx)
@@ -1043,7 +1051,7 @@ impl EditPredictionButton {
                 .item(
                     ContextMenuEntry::new("Predict Edit at Cursor")
                         .action(Box::new(ShowEditPrediction))
-                        .disabled(zed_cloud_has_no_active_subscription)
+                        .disabled(lineloft_cloud_has_no_active_subscription)
                         .handler({
                             let editor_focus_handle = editor_focus_handle.clone();
                             move |window, cx| {
@@ -1155,7 +1163,7 @@ impl EditPredictionButton {
             let needs_sign_in = user.is_none()
                 && matches!(
                     provider,
-                    EditPredictionProvider::None | EditPredictionProvider::Zed
+                    EditPredictionProvider::None | EditPredictionProvider::Lineloft
                 );
 
             if needs_sign_in {
@@ -1163,7 +1171,7 @@ impl EditPredictionButton {
                     .custom_row(move |_window, cx| {
                         let description = indoc! {
                             "Suggestions at every keystroke, powered by Zeta, our open-source, \
-                            open-data model. Included with Zed Pro and the Pro trial."
+                            open-data model. Included with Lineloft Pro and the Pro trial."
                         };
 
                         v_flex()
@@ -1183,7 +1191,7 @@ impl EditPredictionButton {
                         telemetry::event!(
                             "Edit Prediction Menu Action",
                             action = "sign_in",
-                            provider = "zed",
+                            provider = "lineloft",
                         );
                         let client = Client::global(cx);
                         window
@@ -1198,7 +1206,7 @@ impl EditPredictionButton {
                     .link_with_handler(
                         "Learn More",
                         OpenBrowser {
-                            url: zed_urls::edit_prediction_docs(cx).into(),
+                            url: lineloft_urls::edit_prediction_docs(cx).into(),
                         }
                         .boxed_clone(),
                         |_window, _cx| {
@@ -1229,16 +1237,16 @@ impl EditPredictionButton {
                         .separator();
                 }
 
-                let zed_cloud_has_no_active_subscription =
-                    matches!(provider, EditPredictionProvider::Zed)
+                let lineloft_cloud_has_no_active_subscription =
+                    matches!(provider, EditPredictionProvider::Lineloft)
                         && self
                             .user_store
                             .read(cx)
                             .current_organization_has_no_active_subscription();
 
-                if zed_cloud_has_no_active_subscription {
+                if lineloft_cloud_has_no_active_subscription {
                     menu = menu
-                        .header("Zed AI")
+                        .header("Lineloft AI")
                         .item(
                             ContextMenuEntry::new(
                                 "This organization has no active subscription",
@@ -1252,19 +1260,23 @@ impl EditPredictionButton {
                             .disabled(true),
                         )
                         .separator();
-                } else if edit_prediction::zed_edit_predictions_excluded_from_plan(
+                } else if edit_prediction::lineloft_edit_predictions_excluded_from_plan(
                     self.user_store.read(cx),
                     cx,
                 ) {
                     menu = menu
                         .custom_entry(
                             |_window, _cx| {
-                                Label::new("Zed's edit predictions not included in the Free plan.")
-                                    .size(LabelSize::Small)
-                                    .color(Color::Muted)
-                                    .into_any_element()
+                                Label::new(
+                                    "Lineloft's edit predictions not included in the Free plan.",
+                                )
+                                .size(LabelSize::Small)
+                                .color(Color::Muted)
+                                .into_any_element()
                             },
-                            |_window, cx| cx.open_url(&zed_urls::upgrade_to_zed_pro_url(cx)),
+                            |_window, cx| {
+                                cx.open_url(&lineloft_urls::upgrade_to_lineloft_pro_url(cx))
+                            },
                         )
                         .entry("Upgrade to Pro", None, |_window, cx| {
                             telemetry::event!(
@@ -1272,7 +1284,7 @@ impl EditPredictionButton {
                                 action = "upsell_clicked",
                                 reason = "excluded_from_plan",
                             );
-                            cx.open_url(&zed_urls::upgrade_to_zed_pro_url(cx))
+                            cx.open_url(&lineloft_urls::upgrade_to_lineloft_pro_url(cx))
                         })
                         .separator();
                 } else if let Some(usage) = self
@@ -1311,7 +1323,7 @@ impl EditPredictionButton {
                                     )
                                     .into_any_element()
                             },
-                            move |_, cx| cx.open_url(&zed_urls::account_url(cx)),
+                            move |_, cx| cx.open_url(&lineloft_urls::account_url(cx)),
                         )
                         .when(usage.over_limit(), |menu| -> ContextMenu {
                             menu.entry("Subscribe to increase your limit", None, |_window, cx| {
@@ -1320,7 +1332,7 @@ impl EditPredictionButton {
                                     action = "upsell_clicked",
                                     reason = "usage_limit",
                                 );
-                                cx.open_url(&zed_urls::account_url(cx))
+                                cx.open_url(&lineloft_urls::account_url(cx))
                             })
                         })
                         .separator();
@@ -1333,16 +1345,20 @@ impl EditPredictionButton {
                                     .color(Color::Warning)
                                     .into_any_element()
                             },
-                            |_window, cx| cx.open_url(&zed_urls::account_url(cx)),
+                            |_window, cx| cx.open_url(&lineloft_urls::account_url(cx)),
                         )
-                        .entry("Upgrade to Zed Pro or contact us.", None, |_window, cx| {
-                            telemetry::event!(
-                                "Edit Prediction Menu Action",
-                                action = "upsell_clicked",
-                                reason = "account_age",
-                            );
-                            cx.open_url(&zed_urls::account_url(cx))
-                        })
+                        .entry(
+                            "Upgrade to Lineloft Pro or contact us.",
+                            None,
+                            |_window, cx| {
+                                telemetry::event!(
+                                    "Edit Prediction Menu Action",
+                                    action = "upsell_clicked",
+                                    reason = "account_age",
+                                );
+                                cx.open_url(&lineloft_urls::account_url(cx))
+                            },
+                        )
                         .separator();
                 } else if self.user_store.read(cx).has_overdue_invoices() {
                     menu = menu
@@ -1354,14 +1370,14 @@ impl EditPredictionButton {
                                     .into_any_element()
                             },
                             |_window, cx| {
-                                cx.open_url(&zed_urls::account_url(cx))
+                                cx.open_url(&lineloft_urls::account_url(cx))
                             },
                         )
                         .entry(
-                            "Check your payment status or contact us at billing-support@zed.dev to continue using this feature.",
+                            "Check your payment status with your account provider to continue using this feature.",
                             None,
                             |_window, cx| {
-                                cx.open_url(&zed_urls::account_url(cx))
+                                cx.open_url(&lineloft_urls::account_url(cx))
                             },
                         )
                         .separator();
@@ -1575,7 +1591,7 @@ pub fn set_completion_provider(fs: Arc<dyn Fs>, cx: &mut App, provider: EditPred
 pub fn get_available_providers(cx: &mut App) -> Vec<EditPredictionProvider> {
     let mut providers = Vec::new();
 
-    providers.push(EditPredictionProvider::Zed);
+    providers.push(EditPredictionProvider::Lineloft);
 
     let app_state = workspace::AppState::global(cx);
     if copilot::GlobalCopilotAuth::try_get_or_init(app_state, cx)
@@ -1727,7 +1743,7 @@ fn render_zeta_tab_animation(cx: &App) -> impl IntoElement {
             8.,
         ))
         .child(tab_sequence(true))
-        .child(Icon::new(IconName::ZedPredict))
+        .child(Icon::new(IconName::LineloftPredict))
         .child(tab_sequence(false))
 }
 
@@ -1784,9 +1800,9 @@ mod tests {
     use credentials_provider::test_support::FakeCredentialsProvider;
     use gpui::TestAppContext;
     use language_model::{ApiKeyState, EnvVar};
+    use lineloft_credentials_provider::LineloftCredentialsProvider;
     use settings::RootUserSettings;
     use workspace::AppState;
-    use zed_credentials_provider::ZedCredentialsProvider;
 
     #[gpui::test]
     async fn test_credentials_survive_button_recreation(cx: &mut TestAppContext) {
@@ -1795,7 +1811,7 @@ mod tests {
         let credentials = Arc::new(FakeCredentialsProvider::default());
 
         cx.update(|cx| {
-            cx.set_global(ZedCredentialsProvider(credentials.clone()));
+            cx.set_global(LineloftCredentialsProvider(credentials.clone()));
             language_model::set_credentials_read_gate::<SettingsStore>(
                 |cx| DisableAiSettings::get_global(cx).disable_ai,
                 cx,

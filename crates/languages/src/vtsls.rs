@@ -233,7 +233,7 @@ impl LspAdapter for VtslsLspAdapter {
                     .await)
         {
             cx.update(|cx| delegate.show_notification(
-                "The project TypeScript SDK does not provide tsserver.js. NovCode is using its bundled TypeScript 5.8.3; this project SDK is not supported by the managed vtsls version.", cx));
+                "The project TypeScript SDK does not provide tsserver.js. Lineloft is using its bundled TypeScript 5.8.3; this project SDK is not supported by the managed vtsls version.", cx));
         }
         let config = serde_json::json!({
             "tsdk": tsdk_path,

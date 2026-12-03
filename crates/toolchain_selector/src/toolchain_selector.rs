@@ -45,7 +45,7 @@ pub fn init(cx: &mut App) {
 fn toolchain_display_path(toolchain: &Toolchain) -> SharedString {
     if toolchain
         .as_json
-        .get("novcode_runtime")
+        .get("lineloft_runtime")
         .and_then(|value| value.as_str())
         == Some("java")
     {

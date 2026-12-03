@@ -584,7 +584,7 @@ mod tests {
             }],
             score: Vec::new(),
             qa: Vec::new(),
-            zed_version: None,
+            lineloft_version: None,
             state: None,
         }
     }

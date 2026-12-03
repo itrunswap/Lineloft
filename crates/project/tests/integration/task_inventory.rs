@@ -445,16 +445,16 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
         (
             TaskSourceKind::Worktree {
                 id: worktree_1,
-                directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".novcode\"".into(),
+                directory_in_worktree: rel_path(".lineloft").into(),
+                id_base: "local worktree tasks from directory \".lineloft\"".into(),
             },
             common_name.to_string(),
         ),
         (
             TaskSourceKind::Worktree {
                 id: worktree_1,
-                directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".novcode\"".into(),
+                directory_in_worktree: rel_path(".lineloft").into(),
+                id_base: "local worktree tasks from directory \".lineloft\"".into(),
             },
             "worktree_1".to_string(),
         ),
@@ -463,16 +463,16 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
         (
             TaskSourceKind::Worktree {
                 id: worktree_2,
-                directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".novcode\"".into(),
+                directory_in_worktree: rel_path(".lineloft").into(),
+                id_base: "local worktree tasks from directory \".lineloft\"".into(),
             },
             common_name.to_string(),
         ),
         (
             TaskSourceKind::Worktree {
                 id: worktree_2,
-                directory_in_worktree: rel_path(".novcode").into(),
-                id_base: "local worktree tasks from directory \".novcode\"".into(),
+                directory_in_worktree: rel_path(".lineloft").into(),
+                id_base: "local worktree tasks from directory \".lineloft\"".into(),
             },
             "worktree_2".to_string(),
         ),
@@ -493,7 +493,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             .update_file_based_tasks(
                 TaskSettingsLocation::Worktree(SettingsLocation {
                     worktree_id: worktree_1,
-                    path: rel_path(".novcode"),
+                    path: rel_path(".lineloft"),
                 }),
                 Some(&mock_tasks_from_names(
                     worktree_1_tasks.iter().map(|(_, name)| name.as_str()),
@@ -504,7 +504,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
             .update_file_based_tasks(
                 TaskSettingsLocation::Worktree(SettingsLocation {
                     worktree_id: worktree_2,
-                    path: rel_path(".novcode"),
+                    path: rel_path(".lineloft"),
                 }),
                 Some(&mock_tasks_from_names(
                     worktree_2_tasks.iter().map(|(_, name)| name.as_str()),
@@ -561,7 +561,7 @@ async fn test_inventory_static_task_filters(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn test_zed_tasks_take_precedence_over_vscode(cx: &mut TestAppContext) {
+async fn test_lineloft_tasks_take_precedence_over_vscode(cx: &mut TestAppContext) {
     init_test(cx);
     let inventory = cx.update(|cx| Inventory::new(cx));
     let worktree_id = WorktreeId::from_usize(0);
@@ -588,23 +588,23 @@ async fn test_zed_tasks_take_precedence_over_vscode(cx: &mut TestAppContext) {
             .update_file_based_tasks(
                 TaskSettingsLocation::Worktree(SettingsLocation {
                     worktree_id,
-                    path: rel_path(".novcode"),
+                    path: rel_path(".lineloft"),
                 }),
-                Some(&mock_tasks_from_names(["zed_task"])),
+                Some(&mock_tasks_from_names(["lineloft_task"])),
             )
             .unwrap();
     });
     assert_eq!(
         task_template_names(&inventory, Some(worktree_id), cx).await,
-        vec!["zed_task"],
-        "With both .zed and .vscode tasks, only .zed tasks should appear"
+        vec!["lineloft_task"],
+        "With both .lineloft and .vscode tasks, only .lineloft tasks should appear"
     );
 
-    register_worktree_task_used(&inventory, worktree_id, "zed_task", cx).await;
+    register_worktree_task_used(&inventory, worktree_id, "lineloft_task", cx).await;
     let resolved = resolved_task_names(&inventory, Some(worktree_id), cx).await;
     assert!(
         !resolved.iter().any(|name| name == "vscode_task"),
-        "Previously used .vscode tasks should not appear when .zed tasks exist, got: {resolved:?}"
+        "Previously used .vscode tasks should not appear when .lineloft tasks exist, got: {resolved:?}"
     );
 }
 
@@ -627,7 +627,7 @@ async fn run_inherits_terminal_profile_from_its_worktree(cx: &mut TestAppContext
     fs.insert_tree(first, json!({"frontend":{"package.json":package}}))
         .await;
     fs.insert_tree(second, json!({
-        ".novcode":{"settings.json":r#"{"terminal":{"shell":{"with_arguments":{"program":"pwsh.exe","args":["-NoProfile"]}}}}"#},
+        ".lineloft":{"settings.json":r#"{"terminal":{"shell":{"with_arguments":{"program":"pwsh.exe","args":["-NoProfile"]}}}}"#},
         "frontend":{"package.json":package}
     })).await;
     let project = project::Project::test(fs, [first, second], cx).await;
@@ -749,7 +749,7 @@ async fn saved_configuration_refreshes_scoped_recent_tasks(cx: &mut TestAppConte
     }
     let location = SettingsLocation {
         worktree_id: tree,
-        path: rel_path("app/.novcode"),
+        path: rel_path("app/.lineloft"),
     };
     let saved = json!([{
         "label": label, "tab_title": "web preview", "command": "pnpm.cmd", "args": ["run", "preview"], "cwd": "new-directory"

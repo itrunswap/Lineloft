@@ -22,7 +22,7 @@ from zoneinfo import ZoneInfo
 from github_helpers import add_github_project_item, github_graphql, github_rest_api
 
 REPO_OWNER = "zed-industries"
-REPO_NAME = "zed"
+REPO_NAME = "lineloft"
 # The eligibility window's boundaries are calendar days in this timezone. GitHub
 # search interprets bare dates as UTC, so the window is pinned to a fixed zone to
 # stay aligned with a consistent business day regardless of where the job runs.

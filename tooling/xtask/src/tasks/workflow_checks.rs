@@ -115,6 +115,7 @@ enum WorkflowError {
 
 fn get_all_workflow_files() -> impl Iterator<Item = PathBuf> {
     WorkflowType::iter()
+        .filter(|workflow_type| *workflow_type != WorkflowType::UpstreamReference)
         .map(|workflow_type| workflow_type.folder_path())
         .flat_map(|folder_path| {
             fs::read_dir(folder_path).into_iter().flat_map(|entries| {

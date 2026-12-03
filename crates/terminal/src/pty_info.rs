@@ -72,7 +72,7 @@ pub(crate) struct ProcessInfo {
     pub(crate) argv: Vec<String>,
 }
 
-/// Fetches Zed-relevant Pseudo-Terminal (PTY) process information
+/// Fetches Lineloft-relevant Pseudo-Terminal (PTY) process information
 pub(crate) struct PtyProcessInfo {
     #[cfg(windows)]
     job: Option<util::process::windows_job::JobObject>,
@@ -226,7 +226,7 @@ impl PtyProcessInfo {
         self.load()
     }
 
-    /// Updates the cached process info, emitting a [`Event::TitleChanged`] event if the Zed-relevant info has changed
+    /// Updates the cached process info, emitting a [`Event::TitleChanged`] event if the Lineloft-relevant info has changed
     pub(crate) fn emit_title_changed_if_changed(self: &Arc<Self>, cx: &mut Context<'_, Terminal>) {
         if self.task.lock().is_some() {
             return;

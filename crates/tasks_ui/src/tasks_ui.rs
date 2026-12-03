@@ -507,7 +507,7 @@ mod tests {
         fs.insert_tree(
             worktree_root,
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "tasks.json": "[]",
                 },
                 "scenes": {
@@ -553,7 +553,7 @@ mod tests {
         fs.insert_tree(
             path!("/dir"),
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "tasks.json": r#"[
                             {
                                 "label": "example task",

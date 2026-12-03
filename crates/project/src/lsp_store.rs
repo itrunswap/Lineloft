@@ -1087,14 +1087,14 @@ impl LocalLspStore {
                 && matches!(
                     toolchain
                         .as_json
-                        .get("novcode_runtime")
+                        .get("lineloft_runtime")
                         .and_then(|value| value.as_str()),
                     Some("node" | "go")
                 )
             {
                 if toolchain
                     .as_json
-                    .get("novcode_runtime")
+                    .get("lineloft_runtime")
                     .and_then(|value| value.as_str())
                     == Some("node")
                     && binary
@@ -4781,13 +4781,13 @@ struct SyncedServerCapabilities {
     #[serde(flatten)]
     server_capabilities: lsp::ServerCapabilities,
     #[serde(
-        rename = "zedInitialServerCapabilities",
+        rename = "lineloftInitialServerCapabilities",
         default,
         skip_serializing_if = "Option::is_none"
     )]
     initial_server_capabilities: Option<lsp::ServerCapabilities>,
     #[serde(
-        rename = "zedTextDocumentRegistrations",
+        rename = "lineloftTextDocumentRegistrations",
         default,
         skip_serializing_if = "Option::is_none"
     )]
@@ -8655,7 +8655,7 @@ impl LspStore {
         let mut new_label = match completion_item {
             Some(completion_item) => {
                 // Some language servers always return `detail` lazily via resolve, regardless of
-                // the resolvable properties Zed advertises. Regenerate labels here to handle this.
+                // the resolvable properties Lineloft advertises. Regenerate labels here to handle this.
                 // See: https://github.com/yioneko/vtsls/issues/213
                 let language = snapshot.language();
                 match language {
@@ -17803,7 +17803,7 @@ impl LocalLspAdapterDelegate {
             matches!(
                 toolchain
                     .as_json
-                    .get("novcode_runtime")
+                    .get("lineloft_runtime")
                     .and_then(|value| value.as_str()),
                 Some("node" | "go")
             )

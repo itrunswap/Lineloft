@@ -29,6 +29,7 @@ use gpui::{
     TextStyle, WeakEntity,
 };
 use language::{Buffer, language_settings::InlayHintKind};
+use lineloft_actions::agent::{Chat, PasteRaw};
 use parking_lot::RwLock;
 use project::AgentId;
 use project::{
@@ -43,7 +44,6 @@ use ui::{ContextMenu, prelude::*};
 use util::paths::PathStyle;
 use util::{ResultExt, debug_panic};
 use workspace::{CollaboratorId, Workspace};
-use zed_actions::agent::{Chat, PasteRaw};
 
 #[derive(Default)]
 pub struct SessionCapabilities {
@@ -249,7 +249,7 @@ pub enum MessageEditorEvent {
 
 impl EventEmitter<MessageEditorEvent> for MessageEditor {}
 
-/// Command kinds Zed doesn't know are offered as plain commands without input.
+/// Command kinds Lineloft doesn't know are offered as plain commands without input.
 fn command_input(command: &acp_v2::AvailableCommand) -> Option<&acp_v2::AvailableCommandInput> {
     match command {
         acp_v2::AvailableCommand::Command(command) => command.input.as_ref(),
@@ -2438,7 +2438,7 @@ mod tests {
 
     #[test]
     fn test_validate_slash_commands_accepts_scope_qualified_skill() {
-        let agent_id = AgentId::from("Zed");
+        let agent_id = AgentId::from("Lineloft");
         let make_skill = |name: &str, source: &str| AvailableSkill {
             name: name.into(),
             description: "desc".into(),
@@ -2454,15 +2454,20 @@ mod tests {
         let commands = vec![acp_v2::AvailableCommand::Command(acp_v2::Command::new(
             "help", "Get help",
         ))];
-        let skills = vec![make_skill("deploy", ""), make_skill("deploy", "zed")];
+        let skills = vec![make_skill("deploy", ""), make_skill("deploy", "lineloft")];
         let no_skills = Vec::new();
 
         // Bare name still works (current behavior — the resolver
         // applies project-overrides-global for unqualified commands).
         MessageEditor::validate_slash_commands("/deploy", &commands, &skills, &agent_id)
             .expect("bare /deploy should validate when a skill named `deploy` exists");
-        MessageEditor::validate_slash_commands("/zed:deploy", &commands, &no_skills, &agent_id)
-            .expect_err("scope-qualified skills should require a first-class available skill");
+        MessageEditor::validate_slash_commands(
+            "/lineloft:deploy",
+            &commands,
+            &no_skills,
+            &agent_id,
+        )
+        .expect_err("scope-qualified skills should require a first-class available skill");
 
         // Scope-qualified forms both validate, each pointing at the
         // matching source. `/:<name>` is the qualified form for a
@@ -2470,8 +2475,8 @@ mod tests {
         // for a project-local skill.
         MessageEditor::validate_slash_commands("/:deploy", &commands, &skills, &agent_id)
             .expect("/:deploy should validate when a global skill named `deploy` exists");
-        MessageEditor::validate_slash_commands("/zed:deploy", &commands, &skills, &agent_id).expect(
-            "/zed:deploy should validate when a project skill named `deploy` exists in the `zed` worktree",
+        MessageEditor::validate_slash_commands("/lineloft:deploy", &commands, &skills, &agent_id).expect(
+            "/lineloft:deploy should validate when a project skill named `deploy` exists in the `lineloft` worktree",
         );
 
         // Hand-typed `/global:<name>` is NOT an alias for `/:<name>`.
@@ -2483,23 +2488,25 @@ mod tests {
             );
 
         // The `:` separator is what distinguishes a skill scope from
-        // an MCP server prefix — the dotted form `/zed.deploy` is an
+        // an MCP server prefix — the dotted form `/lineloft.deploy` is an
         // MCP-style lookup, which doesn't match here.
-        MessageEditor::validate_slash_commands("/zed.deploy", &commands, &skills, &agent_id)
-            .expect_err("/zed.deploy (dotted) should be treated as an MCP-style prefix and fail");
+        MessageEditor::validate_slash_commands("/lineloft.deploy", &commands, &skills, &agent_id)
+            .expect_err(
+                "/lineloft.deploy (dotted) should be treated as an MCP-style prefix and fail",
+            );
 
         // Wrong scope is rejected so the resolver doesn't silently
-        // fall through when the user meant a skill. `zed:help` looks
+        // fall through when the user meant a skill. `lineloft:help` looks
         // like a skill scope qualifier but no skill named `help`
-        // exists in the `zed` worktree (it's an MCP command).
+        // exists in the `lineloft` worktree (it's an MCP command).
         let err =
-            MessageEditor::validate_slash_commands("/zed:help", &commands, &skills, &agent_id)
+            MessageEditor::validate_slash_commands("/lineloft:help", &commands, &skills, &agent_id)
                 .expect_err(
-                    "/zed:help should fail — `help` is an MCP command, not a worktree skill",
+                    "/lineloft:help should fail — `help` is an MCP command, not a worktree skill",
                 );
         let err_message = err.to_string();
         assert!(
-            err_message.contains("/zed:help"),
+            err_message.contains("/lineloft:help"),
             "error should mention the typed command: {err_message}"
         );
         // Error listing shows qualified forms for skills so users see
@@ -2510,7 +2517,7 @@ mod tests {
             "error listing should show qualified global form: {err_message}"
         );
         assert!(
-            err_message.contains("/zed:deploy"),
+            err_message.contains("/lineloft:deploy"),
             "error listing should show qualified worktree form: {err_message}"
         );
         assert!(
@@ -2540,7 +2547,7 @@ mod tests {
     #[test]
     fn test_parse_mention_links() {
         // Single file mention
-        let text = "[@bundle-mac](file:///Users/test/zed/script/bundle-mac)";
+        let text = "[@bundle-mac](file:///Users/test/lineloft/script/bundle-mac)";
         let mentions = parse_mention_links(text, PathStyle::local());
         assert_eq!(mentions.len(), 1);
         assert_eq!(mentions[0].0, 0..text.len());
@@ -2722,7 +2729,7 @@ mod tests {
         fs.insert_tree(
             "/test",
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "tasks.json": r#"[{"label": "test", "command": "echo"}]"#
                 },
                 "src": {
@@ -5818,8 +5825,12 @@ mod tests {
             .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
             .expect("decode png");
         let file_name = match extension {
-            Some(extension) => format!("zed-agent-ui-test-{}.{}", uuid::Uuid::new_v4(), extension),
-            None => format!("zed-agent-ui-test-{}", uuid::Uuid::new_v4()),
+            Some(extension) => format!(
+                "lineloft-agent-ui-test-{}.{}",
+                uuid::Uuid::new_v4(),
+                extension
+            ),
+            None => format!("lineloft-agent-ui-test-{}", uuid::Uuid::new_v4()),
         };
         let path = std::env::temp_dir().join(file_name);
         std::fs::write(&path, bytes).expect("write temp png");

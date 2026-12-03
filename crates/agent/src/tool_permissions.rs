@@ -317,7 +317,7 @@ impl ToolPermissionDecision {
                     // hidden sub-commands that bypass the allow patterns.
                     return ToolPermissionDecision::Deny(format!(
                         "The {} shell does not support \"always allow\" patterns for the terminal \
-                         tool because Zed cannot parse its command chaining syntax. Please remove \
+                         tool because Lineloft cannot parse its command chaining syntax. Please remove \
                          the always_allow patterns from your tool_permissions settings, or switch \
                          to a POSIX-conforming shell.",
                         shell_kind
@@ -2274,15 +2274,15 @@ mod tests {
     #[test]
     fn normalize_path_collapses_dot_segments() {
         assert_eq!(
-            normalize_path("src/../.novcode/settings.json"),
-            ".novcode/settings.json"
+            normalize_path("src/../.lineloft/settings.json"),
+            ".lineloft/settings.json"
         );
         assert_eq!(normalize_path("a/b/../c"), "a/c");
         assert_eq!(normalize_path("a/./b/c"), "a/b/c");
         assert_eq!(normalize_path("a/b/./c/../d"), "a/b/d");
         assert_eq!(
-            normalize_path(".novcode/settings.json"),
-            ".novcode/settings.json"
+            normalize_path(".lineloft/settings.json"),
+            ".lineloft/settings.json"
         );
         assert_eq!(normalize_path("a/b/c"), "a/b/c");
     }
@@ -2355,8 +2355,8 @@ mod tests {
     fn decide_permission_for_path_denies_traversal_to_denied_dir() {
         let decision = path_perm(
             "copy_path",
-            "src/../.novcode/settings.json",
-            &["^\\.novcode/"],
+            "src/../.lineloft/settings.json",
+            &["^\\.lineloft/"],
             &[],
             &[],
         );
@@ -2367,10 +2367,10 @@ mod tests {
     fn decide_permission_for_path_confirms_traversal_to_confirmed_dir() {
         let decision = path_perm(
             "copy_path",
-            "src/../.novcode/settings.json",
+            "src/../.lineloft/settings.json",
             &[],
             &[],
-            &["^\\.novcode/"],
+            &["^\\.lineloft/"],
         );
         assert!(matches!(decision, ToolPermissionDecision::Confirm));
     }
@@ -2385,8 +2385,8 @@ mod tests {
     fn decide_permission_for_path_most_restrictive_wins() {
         let decision = path_perm(
             "copy_path",
-            "allowed/../.novcode/settings.json",
-            &["^\\.novcode/"],
+            "allowed/../.lineloft/settings.json",
+            &["^\\.lineloft/"],
             &["^allowed/"],
             &[],
         );
@@ -2397,8 +2397,8 @@ mod tests {
     fn decide_permission_for_path_dot_segment_only() {
         let decision = path_perm(
             "delete_path",
-            "./.novcode/settings.json",
-            &["^\\.novcode/"],
+            "./.lineloft/settings.json",
+            &["^\\.lineloft/"],
             &[],
             &[],
         );
@@ -2410,8 +2410,8 @@ mod tests {
         // When path has no `.` or `..` segments, behavior matches decide_permission_from_settings
         let decision = path_perm(
             "copy_path",
-            ".novcode/settings.json",
-            &["^\\.novcode/"],
+            ".lineloft/settings.json",
+            &["^\\.lineloft/"],
             &[],
             &[],
         );

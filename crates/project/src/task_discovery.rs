@@ -229,7 +229,7 @@ async fn discover_directory(
         || fs.is_file(&directory.join("environment.yml")).await
         || fs.is_file(&directory.join("environment.yaml")).await
     {
-        let report = ".novcode/test-results/pytest.xml";
+        let report = ".lineloft/test-results/pytest.xml";
         let mut test = candidate(
             "Python: Test",
             "python",
@@ -414,11 +414,11 @@ mod tests {
         let root = PathBuf::from(util::path!("/workspace with spaces"));
         fs.insert_tree(&root,serde_json::json!({
             "mvnw":"", "mvnw.cmd":"",
-            ".novcode":{"settings.json":r#"{"project_environment":{"prefer_wrapper":false}}"#},
+            ".lineloft":{"settings.json":r#"{"project_environment":{"prefer_wrapper":false}}"#},
             "backend":{"pom.xml":"<spring-boot/>"},
             "frontend":{"package.json":r#"{"scripts":{"dev":"vite"},"packageManager":"pnpm@10.0.0"}"#},
-            "python":{"pyproject.toml":"", "uv.lock":"", ".novcode":{"settings.json":r#"{"project_environment":{"python_path":"python.exe"}}"#}},
-            "disabled":{"go.mod":"module example", ".novcode":{"settings.json":r#"{"project_environment":{"discover_tasks":false}}"#}},
+            "python":{"pyproject.toml":"", "uv.lock":"", ".lineloft":{"settings.json":r#"{"project_environment":{"python_path":"python.exe"}}"#}},
+            "disabled":{"go.mod":"module example", ".lineloft":{"settings.json":r#"{"project_environment":{"discover_tasks":false}}"#}},
             "node_modules":{"hidden":{"package.json":r#"{"scripts":{"do-not-run":"bad"}}"#}}
         })).await;
         let project = crate::Project::test(fs, [root.as_path()], cx).await;
@@ -471,7 +471,7 @@ mod tests {
             "package.json":r#"{"packageManager":"pnpm@9.0.0","scripts":{"test":"echo test","dev;echo bad":"danger","--bad":"danger"}}"#
         })).await;
         let fs: Arc<dyn Fs> = fs;
-        let tasks = discover_directory(&fs, &root, &root, "$ZED_WORKTREE_ROOT", true).await;
+        let tasks = discover_directory(&fs, &root, &root, "$LINELOFT_WORKTREE_ROOT", true).await;
         assert_eq!(tasks.len(), 5);
         assert!(tasks[0].command.replace('\\', "/").starts_with("./mvnw"));
         assert!(tasks[2].command.replace('\\', "/").starts_with("./gradlew"));
@@ -501,7 +501,7 @@ mod tests {
             &fs,
             &directory,
             &root,
-            "$ZED_WORKTREE_ROOT/packages/app",
+            "$LINELOFT_WORKTREE_ROOT/packages/app",
             true,
         )
         .await;
@@ -524,7 +524,7 @@ mod tests {
                 .all(|task| task.save == task::SaveStrategy::All)
         );
         let tasks =
-            discover_directory(&fs, &directory, &directory, "$ZED_WORKTREE_ROOT", true).await;
+            discover_directory(&fs, &directory, &directory, "$LINELOFT_WORKTREE_ROOT", true).await;
         assert_eq!(tasks[0].command, "mvn");
         assert_eq!(tasks[2].command, "gradle");
         assert_eq!(tasks[4].command, "npm");

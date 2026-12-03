@@ -129,7 +129,7 @@ impl Workspace {
         let mut spawn_in_terminal = resolved_task.resolved.clone();
         if let Some(cwd) = &spawn_in_terminal.cwd
             && cwd.is_relative()
-            && let Some(root) = spawn_in_terminal.env.get("ZED_WORKTREE_ROOT")
+            && let Some(root) = spawn_in_terminal.env.get("LINELOFT_WORKTREE_ROOT")
         {
             spawn_in_terminal.cwd = Some(util::paths::normalize_path(
                 &std::path::Path::new(root).join(cwd),

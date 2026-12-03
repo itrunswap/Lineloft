@@ -384,12 +384,14 @@ impl Render for ActiveToolchain {
                             .max_by_key(|path| path.as_unix_str().len())
                             .unwrap_or_else(RelPath::empty_arc);
                         window.dispatch_action(
-                            zed_actions::OpenSettingsAt {
+                            lineloft_actions::OpenSettingsAt {
                                 path: format!("project_environment.{field}"),
-                                target: Some(zed_actions::OpenSettingsAtTarget::ProjectDirectory {
-                                    worktree_id: *worktree_id,
-                                    path: scope.as_unix_str().into(),
-                                }),
+                                target: Some(
+                                    lineloft_actions::OpenSettingsAtTarget::ProjectDirectory {
+                                        worktree_id: *worktree_id,
+                                        path: scope.as_unix_str().into(),
+                                    },
+                                ),
                             }
                             .boxed_clone(),
                             cx,

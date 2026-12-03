@@ -1,4 +1,4 @@
-//! Provides constructs for the Zed app version and release channel.
+//! Provides constructs for the Lineloft app version and release channel.
 
 #![deny(missing_docs)]
 
@@ -7,30 +7,30 @@ use std::{env, str::FromStr, sync::LazyLock};
 use gpui::{App, Global};
 use semver::Version;
 
-const ZED_DOCS_URL: &str = "https://zed.dev/docs";
-
 /// stable | dev | nightly | preview
 pub static RELEASE_CHANNEL_NAME: LazyLock<String> = LazyLock::new(|| {
     if cfg!(debug_assertions) {
-        env::var("ZED_RELEASE_CHANNEL").unwrap_or_else(|_| compile_time_release_channel_name())
+        env::var("LINELOFT_RELEASE_CHANNEL").unwrap_or_else(|_| compile_time_release_channel_name())
     } else {
         compile_time_release_channel_name()
     }
 });
 
-/// When a crate in zed is used as a dependency that uses the `crane` nix
+/// When a crate in lineloft is used as a dependency that uses the `crane` nix
 /// library, it vendors each crate separately and builds it in isolation, which
 /// makes the `include_str!` fail.
 ///
-/// The build script checks for `$ZED_RELEASE_CHANNEL` and emits the `cfg`
-#[cfg(__do_not_set_zed_release_channel)]
+/// The build script checks for `$LINELOFT_RELEASE_CHANNEL` and emits the `cfg`
+#[cfg(__do_not_set_lineloft_release_channel)]
 fn compile_time_release_channel_name() -> String {
-    env!("ZED_RELEASE_CHANNEL").trim().to_string()
+    env!("LINELOFT_RELEASE_CHANNEL").trim().to_string()
 }
 
-#[cfg(not(__do_not_set_zed_release_channel))]
+#[cfg(not(__do_not_set_lineloft_release_channel))]
 fn compile_time_release_channel_name() -> String {
-    include_str!("../../zed/RELEASE_CHANNEL").trim().to_string()
+    include_str!("../../lineloft/RELEASE_CHANNEL")
+        .trim()
+        .to_string()
 }
 
 #[doc(hidden)]
@@ -46,7 +46,7 @@ pub fn app_identifier() -> &'static str {
     RELEASE_CHANNEL.identity().instance_id
 }
 
-/// The Git commit SHA that Zed was built at.
+/// The Git commit SHA that Lineloft was built at.
 #[derive(Clone, Eq, Debug, PartialEq)]
 pub struct AppCommitSha(String);
 
@@ -86,7 +86,7 @@ struct GlobalAppVersion(Version);
 
 impl Global for GlobalAppVersion {}
 
-/// The version of Zed.
+/// The version of Lineloft.
 pub struct AppVersion;
 
 impl AppVersion {
@@ -96,8 +96,8 @@ impl AppVersion {
         build_id: Option<&str>,
         commit_sha: Option<AppCommitSha>,
     ) -> Version {
-        let mut version: Version = if let Ok(from_env) = env::var("ZED_APP_VERSION") {
-            from_env.parse().expect("invalid ZED_APP_VERSION")
+        let mut version: Version = if let Ok(from_env) = env::var("LINELOFT_APP_VERSION") {
+            from_env.parse().expect("invalid LINELOFT_APP_VERSION")
         } else {
             pkg_version.parse().expect("invalid version in Cargo.toml")
         };
@@ -129,12 +129,12 @@ impl AppVersion {
     }
 }
 
-/// A Zed release channel.
+/// A Lineloft release channel.
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Default)]
 pub enum ReleaseChannel {
     /// The development release channel.
     ///
-    /// Used for local debug builds of Zed.
+    /// Used for local debug builds of Lineloft.
     #[default]
     Dev,
 
@@ -164,7 +164,7 @@ pub fn init_test(app_version: Version, release_channel: ReleaseChannel, cx: &mut
     cx.set_global(GlobalReleaseChannel(release_channel))
 }
 
-/// Returns the Zed docs URL for the current release channel for the given
+/// Returns the Lineloft docs URL for the current release channel for the given
 /// `slug`.
 pub fn docs_url(slug: &str, cx: &App) -> String {
     ReleaseChannel::try_global(cx)
@@ -224,7 +224,7 @@ impl ReleaseChannel {
 
     /// Returns the application ID that's used by Wayland as application ID
     /// and WM_CLASS on X11.
-    /// This also has to match the bundle identifier for Zed on macOS.
+    /// This also has to match the bundle identifier for Lineloft on macOS.
     pub fn app_id(&self) -> &'static str {
         self.identity().app_id
     }
@@ -239,21 +239,23 @@ impl ReleaseChannel {
         }
     }
 
-    /// Returns the Zed docs URL for this [`ReleaseChannel`] for the given
-    /// `slug`.
+    /// Returns the documentation page for `slug` in the product repository.
     pub fn docs_url(&self, slug: &str) -> String {
-        let channel_path_segment = match self {
-            Self::Dev | Self::Nightly => Some("nightly"),
-            Self::Preview => Some("preview"),
-            Self::Stable => None,
-        };
-
-        match channel_path_segment {
-            Some(channel) if slug.is_empty() => format!("{ZED_DOCS_URL}/{channel}"),
-            Some(channel) => format!("{ZED_DOCS_URL}/{channel}/{slug}"),
-            None if slug.is_empty() => ZED_DOCS_URL.to_string(),
-            None => format!("{ZED_DOCS_URL}/{slug}"),
+        if slug.is_empty() {
+            return product_config::USER_GUIDE_URL.to_string();
         }
+        let (page, anchor) = slug.split_once('#').unwrap_or((slug, ""));
+        let page = if page == "settings" {
+            "reference/all-settings"
+        } else {
+            page
+        };
+        let mut url = format!("{}/{page}.md", product_config::DOCS_ROOT_URL);
+        if !anchor.is_empty() {
+            url.push('#');
+            url.push_str(anchor);
+        }
+        url
     }
 }
 
@@ -281,21 +283,15 @@ mod tests {
 
     #[test]
     fn test_docs_url_for_release_channel() {
-        assert_eq!(
-            ReleaseChannel::Dev.docs_url("settings"),
-            "https://zed.dev/docs/nightly/settings"
-        );
-        assert_eq!(
-            ReleaseChannel::Nightly.docs_url("settings"),
-            "https://zed.dev/docs/nightly/settings"
-        );
-        assert_eq!(
-            ReleaseChannel::Preview.docs_url("settings"),
-            "https://zed.dev/docs/preview/settings"
-        );
-        assert_eq!(
-            ReleaseChannel::Stable.docs_url("settings"),
-            "https://zed.dev/docs/settings"
-        );
+        for channel in ReleaseChannel::ALL {
+            assert_eq!(channel.docs_url(""), product_config::USER_GUIDE_URL);
+            assert_eq!(
+                channel.docs_url("tasks#custom-git-commands"),
+                format!(
+                    "{}/tasks.md#custom-git-commands",
+                    product_config::DOCS_ROOT_URL
+                ),
+            );
+        }
     }
 }

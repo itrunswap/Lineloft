@@ -58,7 +58,7 @@ from github_helpers import (
 )
 
 REPO_OWNER = "zed-industries"
-REPO_NAME = "zed"
+REPO_NAME = "lineloft"
 STAFF_TEAM_SLUG = "staff"
 
 SKIP_LABELS = {"staff", "bot"}

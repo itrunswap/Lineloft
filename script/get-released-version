@@ -1,21 +1,9 @@
 #!/usr/bin/env bash
+set -euo pipefail
 
-channel="$1"
-
-query=""
-case $channel in
-  stable)
-    ;;
-  preview)
-    query="&preview=1"
-    ;;
-  nightly)
-    query="&nightly=1"
-    ;;
-  *)
-    echo "this must be run on either of stable|preview|nightly release branches" >&2
-    exit 1
-    ;;
+case "${1:-stable}" in
+    stable) gh release view --repo itrunswap/Lineloft --json tagName --jq '.tagName | ltrimstr("v")' ;;
+    *)
+        echo "Only the stable channel is published by the Lineloft release workflow." >&2
+        exit 1 ;;
 esac
-
-curl -s "https://cloud.zed.dev/releases/$channel/latest/asset?asset=zed&os=macos&arch=aarch64" | jq -r .version

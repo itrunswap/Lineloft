@@ -1,4 +1,4 @@
-use super::register_zed_scheme;
+use super::register_lineloft_scheme;
 use anyhow::Result;
 use gpui::{AppContext as _, AsyncApp, Context, PromptLevel, Window, actions};
 use release_channel::ReleaseChannel;
@@ -12,12 +12,13 @@ use workspace::{Toast, Workspace};
 actions!(
     cli,
     [
-        /// Installs the NovCode CLI tool to the system PATH.
+        /// Installs the Lineloft CLI tool to the system PATH.
         InstallCliBinary,
     ]
 );
 
-const CANT_INSTALL_DOCS_URL: &str = "https://zed.dev/docs/macos#cant-install-cli";
+const CANT_INSTALL_DOCS_URL: &str =
+    "https://github.com/itrunswap/Lineloft/blob/main/docs/src/macos.md#cant-install-cli";
 
 /// Attempts to install the CLI symlink. Returns the installed path on success,
 /// or `None` if the user dismissed the macOS administrator authentication
@@ -25,7 +26,7 @@ const CANT_INSTALL_DOCS_URL: &str = "https://zed.dev/docs/macos#cant-install-cli
 /// commonly because the user is not an admin.
 async fn install_script(cx: &AsyncApp) -> Result<Option<PathBuf>> {
     let cli_path = cx.update(|cx| cx.path_for_auxiliary_executable("cli"))?;
-    let link_path = Path::new("/usr/local/bin/novcode");
+    let link_path = Path::new("/usr/local/bin/lineloft");
     let bin_dir_path = link_path.parent().unwrap();
 
     // Don't re-create symlink if it points to the same CLI binary.
@@ -80,7 +81,7 @@ async fn install_script(cx: &AsyncApp) -> Result<Option<PathBuf>> {
 }
 
 pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
-    const LINUX_PROMPT_DETAIL: &str = "Add the bin directory from your NovCode package to PATH, or create a symlink named novcode in ~/.local/bin.\n\nThe CLI and editor executable must retain the package directory layout.";
+    const LINUX_PROMPT_DETAIL: &str = "Add the bin directory from your Lineloft package to PATH, or create a symlink named lineloft in ~/.local/bin.\n\nThe CLI and editor executable must retain the package directory layout.";
 
     cx.spawn_in(window, async move |workspace, cx| {
         if cfg!(any(target_os = "linux", target_os = "freebsd")) {
@@ -98,7 +99,7 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
             // The user dismissed the administrator prompt; nothing to do.
             Ok(None) => return Ok(()),
             Err(error) => {
-                log::error!("failed to install NovCode CLI: {error:#}");
+                log::error!("failed to install Lineloft CLI: {error:#}");
                 workspace.update(cx, |workspace, cx| {
                     struct CliInstallFailed;
 
@@ -108,10 +109,10 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
                         |cx| {
                             cx.new(|cx| {
                                 MessageNotification::new(
-                                    "You can add `novcode` to your PATH manually.",
+                                    "You can add `lineloft` to your PATH manually.",
                                     cx,
                                 )
-                                .with_title("Couldn't install the NovCode CLI")
+                                .with_title("Couldn't install the Lineloft CLI")
                                 .more_info_message("Show me how")
                                 .more_info_url(CANT_INSTALL_DOCS_URL)
                             })
@@ -123,13 +124,13 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
         };
 
         workspace.update_in(cx, |workspace, _, cx| {
-            struct InstalledZedCli;
+            struct InstalledLineloftCli;
 
             workspace.show_toast(
                 Toast::new(
-                    NotificationId::unique::<InstalledZedCli>(),
+                    NotificationId::unique::<InstalledLineloftCli>(),
                     format!(
-                        "Installed `novcode` to {}. You can launch {} from your terminal.",
+                        "Installed `lineloft` to {}. You can launch {} from your terminal.",
                         path.to_string_lossy(),
                         ReleaseChannel::global(cx).display_name()
                     ),
@@ -137,8 +138,10 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
                 cx,
             )
         })?;
-        register_zed_scheme(cx).await.log_err();
+        register_lineloft_scheme(cx).await.log_err();
         Ok(())
     })
-    .detach_and_prompt_err("Cannot install the NovCode CLI", window, cx, |_, _, _| None);
+    .detach_and_prompt_err("Cannot install the Lineloft CLI", window, cx, |_, _, _| {
+        None
+    });
 }

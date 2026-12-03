@@ -36,7 +36,7 @@ use workspace::{
 };
 
 use anyhow::{Result, anyhow};
-use zed_actions::assistant::InlineAssist;
+use lineloft_actions::assistant::InlineAssist;
 
 const TERMINAL_PANEL_KEY: &str = "TerminalPanel";
 
@@ -167,7 +167,7 @@ impl TerminalPanel {
                                         // context menu will be gone the moment we spawn the modal.
                                         .action(
                                             "Spawn Task",
-                                            zed_actions::Spawn::modal().boxed_clone(),
+                                            lineloft_actions::Spawn::modal().boxed_clone(),
                                         )
                                 });
 
@@ -1572,10 +1572,13 @@ impl Render for FailedToSpawnTerminal {
             .menu(move |window, cx| {
                 Some(ContextMenu::build(window, cx, |context_menu, _, _| {
                     context_menu
-                        .action("Open Settings", zed_actions::OpenSettings.boxed_clone())
+                        .action(
+                            "Open Settings",
+                            lineloft_actions::OpenSettings.boxed_clone(),
+                        )
                         .action(
                             "Edit settings.json",
-                            zed_actions::OpenSettingsFile.boxed_clone(),
+                            lineloft_actions::OpenSettingsFile.boxed_clone(),
                         )
                 }))
             })
@@ -1609,7 +1612,10 @@ impl Render for FailedToSpawnTerminal {
                         ButtonLike::new("open-settings-ui")
                             .child(Label::new("Edit Settings").size(LabelSize::Small))
                             .on_click(|_, window, cx| {
-                                window.dispatch_action(zed_actions::OpenSettings.boxed_clone(), cx);
+                                window.dispatch_action(
+                                    lineloft_actions::OpenSettings.boxed_clone(),
+                                    cx,
+                                );
                             }),
                         popover_menu.into_any_element(),
                     )),
@@ -2042,7 +2048,7 @@ struct InlineAssistTabBarButton {
 impl RenderOnce for InlineAssistTabBarButton {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let focus_handle = self.focus_handle;
-        IconButton::new("terminal_inline_assistant", IconName::ZedAssistant)
+        IconButton::new("terminal_inline_assistant", IconName::LineloftAssistant)
             .icon_size(IconSize::Small)
             .on_click({
                 let focus_handle = focus_handle.clone();
@@ -2584,7 +2590,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn test_prepare_script_like_task() {
-        let user_command = r#"REPO_URL=$(git remote get-url origin | sed -e \"s/^git@\\(.*\\):\\(.*\\)\\.git$/https:\\/\\/\\1\\/\\2/\"); COMMIT_SHA=$(git log -1 --format=\"%H\" -- \"${ZED_RELATIVE_FILE}\"); echo \"${REPO_URL}/blob/${COMMIT_SHA}/${ZED_RELATIVE_FILE}#L${ZED_ROW}-$(echo $(($(wc -l <<< \"$ZED_SELECTED_TEXT\") + $ZED_ROW - 1)))\" | xclip -selection clipboard"#.to_string();
+        let user_command = r#"REPO_URL=$(git remote get-url origin | sed -e \"s/^git@\\(.*\\):\\(.*\\)\\.git$/https:\\/\\/\\1\\/\\2/\"); COMMIT_SHA=$(git log -1 --format=\"%H\" -- \"${LINELOFT_RELATIVE_FILE}\"); echo \"${REPO_URL}/blob/${COMMIT_SHA}/${LINELOFT_RELATIVE_FILE}#L${LINELOFT_ROW}-$(echo $(($(wc -l <<< \"$LINELOFT_SELECTED_TEXT\") + $LINELOFT_ROW - 1)))\" | xclip -selection clipboard"#.to_string();
         let expected_cwd = PathBuf::from("/some/work");
 
         let input = SpawnInTerminal {
@@ -3722,7 +3728,7 @@ mod tests {
         cx.run_until_parked();
 
         let button_bounds = cx
-            .debug_bounds("ICON-ZedAssistant")
+            .debug_bounds("ICON-LineloftAssistant")
             .expect("inline assist button should be rendered in the terminal tab bar");
         cx.simulate_mouse_move(button_bounds.center(), None, Modifiers::default());
 

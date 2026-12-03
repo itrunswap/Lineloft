@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Holds a process-shared installation lock until the returned file is dropped.
 pub async fn acquire_install_lock(directory: &Path) -> Result<std::fs::File> {
     fs::create_dir_all(directory).await?;
-    let path = directory.join(".novcode-install.lock");
+    let path = directory.join(".lineloft-install.lock");
     let file = smol::unblock(move || {
         std::fs::OpenOptions::new()
             .create(true)

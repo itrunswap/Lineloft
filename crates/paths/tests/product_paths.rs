@@ -2,7 +2,7 @@ use std::{error::Error, fs};
 
 #[test]
 fn custom_profile_contains_all_product_state() -> Result<(), Box<dyn Error>> {
-    let directory = std::env::temp_dir().join(format!("novcode-paths-{}", std::process::id()));
+    let directory = std::env::temp_dir().join(format!("lineloft-paths-{}", std::process::id()));
     fs::create_dir(&directory)?;
     let directory_text = directory.to_str().ok_or("test directory is not UTF-8")?;
     let root = paths::set_custom_data_dir(directory_text);
@@ -26,18 +26,18 @@ fn custom_profile_contains_all_product_state() -> Result<(), Box<dyn Error>> {
             root.display()
         );
     }
-    assert_eq!(paths::local_settings_folder_name(), ".novcode");
+    assert_eq!(paths::local_settings_folder_name(), ".lineloft");
     assert_eq!(
         paths::local_settings_file_relative_path().as_unix_str(),
-        ".novcode/settings.json"
+        ".lineloft/settings.json"
     );
     assert_eq!(
         paths::local_tasks_file_relative_path().as_unix_str(),
-        ".novcode/tasks.json"
+        ".lineloft/tasks.json"
     );
     assert_eq!(
         paths::local_debug_file_relative_path().as_unix_str(),
-        ".novcode/debug.json"
+        ".lineloft/debug.json"
     );
     fs::remove_dir(&directory)?;
     Ok(())

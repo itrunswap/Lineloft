@@ -29,11 +29,11 @@ pub fn home_dir() -> &'static PathBuf {
     HOME_DIR.get_or_init(|| {
         if cfg!(test) {
             if cfg!(target_os = "macos") {
-                PathBuf::from("/Users/zed")
+                PathBuf::from("/Users/lineloft")
             } else if cfg!(target_os = "windows") {
-                PathBuf::from("C:\\Users\\zed")
+                PathBuf::from("C:\\Users\\lineloft")
             } else {
-                PathBuf::from("/home/zed")
+                PathBuf::from("/home/lineloft")
             }
         } else {
             dirs::home_dir().expect("failed to determine home directory")
@@ -178,7 +178,7 @@ pub fn path_ends_with(base: &Path, suffix: &Path) -> bool {
 
 /// Case-insensitive ASCII comparison of a path component to a literal
 /// folder name. macOS and Windows use case-insensitive filesystems by
-/// default, so a path like `.ZED/settings.json` resolves to the same
+/// default, so a path like `.LINELOFT/settings.json` resolves to the same
 /// inode as the lowercase form. A case-sensitive `==` check would miss
 /// those and let a malicious settings author bypass classifiers with
 /// unusual casing. Callers should restrict `name` to ASCII; for ASCII
@@ -2702,9 +2702,9 @@ mod tests {
         );
 
         assert_eq!(
-            PathWithPosition::parse_str("app-editors:zed-0.143.6:20240710-201212.log:34:"),
+            PathWithPosition::parse_str("app-editors:lineloft-0.143.6:20240710-201212.log:34:"),
             PathWithPosition {
-                path: PathBuf::from("app-editors:zed-0.143.6:20240710-201212.log"),
+                path: PathBuf::from("app-editors:lineloft-0.143.6:20240710-201212.log"),
                 row: Some(34),
                 column: None,
             }
@@ -2947,7 +2947,7 @@ mod tests {
 
     // #[perf]
     // fn project_search() {
-    //     let path = Path::new("/Users/someonetoignore/work/zed/zed.dev/node_modules");
+    //     let path = Path::new("/Users/someonetoignore/work/lineloft/lineloft.dev/node_modules");
     //     let path_matcher =
     //         PathMatcher::new(&["**/node_modules/**".to_owned()], PathStyle::Unix).unwrap();
     //     assert!(

@@ -1,4 +1,5 @@
 mod components;
+mod display_language_picker;
 mod environment_page;
 mod page_data;
 pub mod pages;
@@ -50,15 +51,15 @@ use ui::{
     prelude::*,
 };
 
+#[cfg(feature = "ai")]
+use lineloft_actions::AGENT_SKILLS_SETTINGS_PATH;
+use lineloft_actions::{
+    OpenProjectSettings, OpenSettings, OpenSettingsAt, OpenSettingsAtTarget, OpenSettingsPage,
+};
 use util::{ResultExt as _, paths::PathStyle, rel_path::RelPath};
 use workspace::{
     AppState, MultiWorkspace, OpenOptions, OpenVisible, Workspace, WorkspaceSettings,
     client_side_decorations,
-};
-#[cfg(feature = "ai")]
-use zed_actions::AGENT_SKILLS_SETTINGS_PATH;
-use zed_actions::{
-    OpenProjectSettings, OpenSettings, OpenSettingsAt, OpenSettingsAtTarget, OpenSettingsPage,
 };
 
 use crate::components::{
@@ -85,7 +86,7 @@ actions!(
     [
         /// Minimizes the settings UI window.
         Minimize,
-        /// Opens the display language setting for all windows.
+        /// Opens the display language picker for all windows.
         ChangeDisplayLanguage,
         /// Toggles focus between the navbar and the main content.
         ToggleFocusNav,
@@ -495,19 +496,14 @@ pub fn init(cx: &mut App) {
         open_settings_editor(None, None, None, cx);
     });
     cx.on_action(|_: &ChangeDisplayLanguage, cx| {
-        open_settings_editor_at_target(
-            Some("ui_language"),
-            Some(SettingsFileTarget::User),
-            None,
-            cx,
-        );
+        workspace::with_active_or_new_workspace(cx, display_language_picker::toggle);
     });
     #[cfg(feature = "ai")]
     {
-        cx.on_action(|_: &zed_actions::assistant::OpenSkillCreator, cx| {
+        cx.on_action(|_: &lineloft_actions::assistant::OpenSkillCreator, cx| {
             open_skill_creator(pages::SkillCreatorOpenMode::Form, None, cx);
         });
-        cx.on_action(|_: &zed_actions::assistant::CreateSkillFromUrl, cx| {
+        cx.on_action(|_: &lineloft_actions::assistant::CreateSkillFromUrl, cx| {
             let initial_url = pages::skill_url_from_clipboard(cx);
             open_skill_creator(pages::SkillCreatorOpenMode::Url { initial_url }, None, cx);
         });
@@ -534,14 +530,6 @@ pub fn init(cx: &mut App) {
                 );
             })
             .register_action(set_project_smart_mode)
-            .register_action(|_, _: &ChangeDisplayLanguage, window, cx| {
-                open_settings_editor_at_target(
-                    Some("ui_language"),
-                    Some(SettingsFileTarget::User),
-                    window.window_handle().downcast::<MultiWorkspace>(),
-                    cx,
-                );
-            })
             .register_action(|_, _: &OpenSettings, window, cx| {
                 let window_handle = window.window_handle().downcast::<MultiWorkspace>();
                 open_settings_editor(None, None, window_handle, cx);
@@ -564,13 +552,13 @@ pub fn init(cx: &mut App) {
         {
             workspace
                 .register_action(
-                    |_, _: &zed_actions::assistant::OpenSkillCreator, window, cx| {
+                    |_, _: &lineloft_actions::assistant::OpenSkillCreator, window, cx| {
                         let window_handle = window.window_handle().downcast::<MultiWorkspace>();
                         open_skill_creator(pages::SkillCreatorOpenMode::Form, window_handle, cx);
                     },
                 )
                 .register_action(
-                    |_, _: &zed_actions::assistant::CreateSkillFromUrl, window, cx| {
+                    |_, _: &lineloft_actions::assistant::CreateSkillFromUrl, window, cx| {
                         let window_handle = window.window_handle().downcast::<MultiWorkspace>();
                         let initial_url = pages::skill_url_from_clipboard(cx);
                         open_skill_creator(
@@ -1016,7 +1004,7 @@ fn open_settings_editor_with(
         let scaled_bounds: gpui::Size<Pixels> = default_bounds.map(|axis| axis * scale_factor);
 
         let app_id = ReleaseChannel::global(cx).app_id();
-        let window_decorations = match std::env::var("ZED_WINDOW_DECORATIONS") {
+        let window_decorations = match std::env::var("LINELOFT_WINDOW_DECORATIONS") {
             Ok(val) if val == "server" => gpui::WindowDecorations::Server,
             Ok(val) if val == "client" => gpui::WindowDecorations::Client,
             _ => match WorkspaceSettings::get_global(cx).window_decorations {
@@ -1864,7 +1852,7 @@ fn render_settings_item_link(
                 .tooltip(Tooltip::text(translate(cx, "Copy Link")))
                 .when_some(json_path, |this, path| {
                     this.on_click(cx.listener(move |this, _, _, cx| {
-                        let link = format!("novcode://settings/{}", path);
+                        let link = format!("lineloft://settings/{}", path);
                         cx.write_to_clipboard(ClipboardItem::new_string(link));
                         this.last_copied_link_path = Some(path);
                         cx.notify();
@@ -2014,7 +2002,7 @@ fn all_language_names(cx: &App) -> Vec<SharedString> {
         .languages
         .language_names()
         .into_iter()
-        .filter(|name| name.as_ref() != "Zed Keybind Context")
+        .filter(|name| name.as_ref() != "Lineloft Keybind Context")
         .map(Into::into)
         .collect()
 }
@@ -4806,7 +4794,7 @@ impl SettingsWindow {
 
                 let worktree_id = *worktree_id;
 
-                // TODO: move zed::open_local_file() APIs to this crate, and
+                // TODO: move lineloft::open_local_file() APIs to this crate, and
                 // re-implement the "initial_contents" behavior
                 let workspace_weak = corresponding_workspace.downgrade();
                 workspace_window
@@ -5309,7 +5297,7 @@ struct SettingsViewState {
 
 impl SettingsViewState {
     fn key(workspace_id: workspace::WorkspaceId) -> String {
-        format!("novcode:settings-view:v1:{}", i64::from(workspace_id))
+        format!("lineloft:settings-view:v1:{}", i64::from(workspace_id))
     }
 }
 
@@ -5331,7 +5319,7 @@ impl workspace::Item for SettingsWindow {
 
 impl workspace::SerializableItem for SettingsWindow {
     fn serialized_item_kind() -> &'static str {
-        "NovCodeSettings"
+        "LineloftSettings"
     }
 
     fn cleanup(
@@ -5736,7 +5724,7 @@ struct ProjectSettingsUpdateEntry {
 
 fn set_project_smart_mode(
     workspace: &mut Workspace,
-    action: &zed_actions::SetProjectSmartMode,
+    action: &lineloft_actions::SetProjectSmartMode,
     _: &mut Window,
     cx: &mut Context<Workspace>,
 ) {
@@ -6222,7 +6210,7 @@ fn render_workbench_ui(
         )
         .when(active.launch_override, |this| {
             this.child(
-                Label::new(translate(cx, "NOVCODE_UI override is active"))
+                Label::new(translate(cx, "LINELOFT_UI override is active"))
                     .size(LabelSize::Small)
                     .color(Color::Warning),
             )
@@ -8092,7 +8080,7 @@ pub mod test {
         });
         app_state.fs.as_fake().insert_tree("/projects", serde_json::json!({
             "first": {
-                "common":{"pom.xml":"<project/>", ".novcode":{"settings.json":"{\"project_environment\":{\"java_home\":\"module-jdk\"}}"}}},
+                "common":{"pom.xml":"<project/>", ".lineloft":{"settings.json":"{\"project_environment\":{\"java_home\":\"module-jdk\"}}"}}},
             "second": {"package.json":"{}"}
         })).await;
         let first = cx.update(|cx| {
@@ -8230,7 +8218,7 @@ pub mod test {
         let root_content = app_state
             .fs
             .load(std::path::Path::new(
-                "/projects/first/.novcode/settings.json",
+                "/projects/first/.lineloft/settings.json",
             ))
             .await
             .unwrap();
@@ -8238,7 +8226,7 @@ pub mod test {
         let module_content = app_state
             .fs
             .load(std::path::Path::new(
-                "/projects/first/common/.novcode/settings.json",
+                "/projects/first/common/.lineloft/settings.json",
             ))
             .await
             .unwrap();
@@ -8250,7 +8238,7 @@ pub mod test {
         let rejected = cx.update(|_, cx| {
             update_project_setting_file(
                 foreign_worktree,
-                RelPath::from_unix_str(".novcode/settings.json")
+                RelPath::from_unix_str(".lineloft/settings.json")
                     .unwrap()
                     .into(),
                 &mut || Box::new(|_, _| panic!("foreign project update must not run")),
@@ -8780,8 +8768,8 @@ pub mod test {
         multi_workspace.update_in(cx, |_, window, cx| {
             let actions = window.available_actions(cx);
             for name in [
-                zed_actions::assistant::OpenSkillCreator.name(),
-                zed_actions::assistant::CreateSkillFromUrl.name(),
+                lineloft_actions::assistant::OpenSkillCreator.name(),
+                lineloft_actions::assistant::CreateSkillFromUrl.name(),
             ] {
                 assert_eq!(
                     actions.iter().any(|action| action.name() == name),
@@ -8794,7 +8782,7 @@ pub mod test {
         // Dispatch the action the way the command palette does: on the
         // workspace window.
         multi_workspace.update_in(cx, |_multi_workspace, window, cx| {
-            window.dispatch_action(Box::new(zed_actions::assistant::OpenSkillCreator), cx);
+            window.dispatch_action(Box::new(lineloft_actions::assistant::OpenSkillCreator), cx);
         });
 
         cx.run_until_parked();
@@ -8877,7 +8865,7 @@ pub mod test {
         cx.simulate_resize(gpui::size(px(1200.), px(800.)));
         for _ in 0..2 {
             multi_workspace.update_in(cx, |_, window, cx| {
-                window.dispatch_action(Box::new(zed_actions::OpenSettings), cx)
+                window.dispatch_action(Box::new(lineloft_actions::OpenSettings), cx)
             });
             cx.run_until_parked();
             workspace.read_with(cx, |workspace, cx| {
@@ -9148,7 +9136,7 @@ mod project_settings_update_tests {
         let fs = FakeFs::new(cx.executor());
         let tree = if let Some(settings_content) = initial_settings {
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "settings.json": settings_content
                 },
                 "src": { "main.rs": "" }
@@ -9165,7 +9153,7 @@ mod project_settings_update_tests {
             (worktree.read(cx).id(), worktree.downgrade())
         });
 
-        let rel_path: Arc<RelPath> = RelPath::from_unix_str(".novcode/settings.json")
+        let rel_path: Arc<RelPath> = RelPath::from_unix_str(".lineloft/settings.json")
             .expect("valid path")
             .into_arc();
         let project_path = ProjectPath {
@@ -9242,7 +9230,7 @@ mod project_settings_update_tests {
                     workspace.update(cx, |workspace, cx| {
                         set_project_smart_mode(
                             workspace,
-                            &zed_actions::SetProjectSmartMode {
+                            &lineloft_actions::SetProjectSmartMode {
                                 worktree_id: setup.worktree_id.to_usize(),
                                 enabled,
                             },
@@ -9454,7 +9442,7 @@ mod project_settings_update_tests {
 
         let file_content = setup
             .fs
-            .load("/project/.novcode/settings.json".as_ref())
+            .load("/project/.lineloft/settings.json".as_ref())
             .await
             .unwrap();
         assert_eq!(
@@ -9487,7 +9475,7 @@ mod project_settings_update_tests {
         setup
             .fs
             .save(
-                "/project/.novcode/settings.json".as_ref(),
+                "/project/.lineloft/settings.json".as_ref(),
                 &r#"{ "tab_size": 99 }"#.into(),
                 Default::default(),
             )

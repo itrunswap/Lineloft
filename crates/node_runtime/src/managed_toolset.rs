@@ -37,7 +37,7 @@ impl ManagedToolset {
                     .and_then(|values| values.get(package))
             })
             .and_then(Value::as_str)
-            .context("Package is absent from the NovCode tool manifest")?;
+            .context("Package is absent from the Lineloft tool manifest")?;
         Ok(semver::Version::parse(version)?)
     }
 
@@ -50,7 +50,7 @@ impl ManagedToolset {
     }
 
     pub fn directory(self, container: &Path) -> PathBuf {
-        container.join(format!("novcode-{}", self.fingerprint()))
+        container.join(format!("lineloft-{}", self.fingerprint()))
     }
 
     pub async fn cached(self, container: &Path) -> Option<PathBuf> {
@@ -106,7 +106,7 @@ impl ManagedToolset {
 
     async fn validate_installation(self, directory: &Path) -> Result<()> {
         ensure!(
-            fs::read_to_string(directory.join(".novcode-complete")).await? == self.fingerprint(),
+            fs::read_to_string(directory.join(".lineloft-complete")).await? == self.fingerprint(),
             "Incomplete language tools"
         );
         let manifest: Value = serde_json::from_str(self.files().0)?;
@@ -141,7 +141,7 @@ impl ManagedToolset {
         let container = container.to_path_buf();
         let staging = smol::unblock(move || {
             tempfile::Builder::new()
-                .prefix(".novcode-install-")
+                .prefix(".lineloft-install-")
                 .tempdir_in(container)
         })
         .await?;
@@ -169,7 +169,11 @@ impl ManagedToolset {
             "Language tool installation failed: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        fs::write(staging.path().join(".novcode-complete"), self.fingerprint()).await?;
+        fs::write(
+            staging.path().join(".lineloft-complete"),
+            self.fingerprint(),
+        )
+        .await?;
         self.validate_installation(staging.path()).await?;
         let container = staging
             .path()
@@ -179,7 +183,7 @@ impl ManagedToolset {
         if fs::metadata(&destination).await.is_ok() {
             // A damaged same-version cache is retained for inspection. Never remove a running installation.
             let quarantine = tempfile::Builder::new()
-                .prefix(".novcode-damaged-")
+                .prefix(".lineloft-damaged-")
                 .tempdir_in(container)?;
             fs::rename(&destination, quarantine.path().join("tools")).await?;
             let retained = quarantine.keep();
@@ -200,10 +204,10 @@ mod tests {
     #[ignore = "requires explicit Node/npm paths and a disposable cache; may download locked npm packages"]
     fn managed_toolset_installs_and_reuses_real_tools() {
         smol::block_on(async {
-            let node = std::env::var_os("NOVCODE_TEST_NODE").expect("NOVCODE_TEST_NODE");
-            let npm = std::env::var_os("NOVCODE_TEST_NPM").expect("NOVCODE_TEST_NPM");
+            let node = std::env::var_os("LINELOFT_TEST_NODE").expect("LINELOFT_TEST_NODE");
+            let npm = std::env::var_os("LINELOFT_TEST_NPM").expect("LINELOFT_TEST_NPM");
             let cache = PathBuf::from(
-                std::env::var_os("NOVCODE_TEST_TOOL_CACHE").expect("NOVCODE_TEST_TOOL_CACHE"),
+                std::env::var_os("LINELOFT_TEST_TOOL_CACHE").expect("LINELOFT_TEST_TOOL_CACHE"),
             );
             let options = crate::NodeBinaryOptions {
                 use_paths: Some((node.into(), npm.into())),
@@ -262,7 +266,7 @@ mod tests {
             fs::create_dir_all(cache.join("node_modules/basedpyright"))
                 .await
                 .unwrap();
-            fs::write(cache.join(".novcode-complete"), toolset.fingerprint())
+            fs::write(cache.join(".lineloft-complete"), toolset.fingerprint())
                 .await
                 .unwrap();
             fs::write(

@@ -1,5 +1,5 @@
 [package]
-name = "zed_test_extension"
+name = "lineloft_test_extension"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
@@ -14,4 +14,4 @@ crate-type = ["cdylib"]
 test = false
 
 [dependencies]
-zed_extension_api = { path = "../../crates/extension_api" }
+lineloft_extension_api = { path = "../../crates/extension_api" }

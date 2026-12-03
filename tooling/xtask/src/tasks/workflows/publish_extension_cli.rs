@@ -18,7 +18,7 @@ pub fn publish_extension_cli() -> Workflow {
     );
 
     let publish = publish_job();
-    let update_sha_in_zed = update_sha_in_zed(&publish, &message);
+    let update_sha_in_lineloft = update_sha_in_lineloft(&publish, &message);
     let update_sha_in_extensions = update_sha_in_extensions(&publish, &message);
 
     named::workflow()
@@ -29,7 +29,7 @@ pub fn publish_extension_cli() -> Workflow {
         .add_env(("CARGO_TERM_COLOR", "always"))
         .add_env(("CARGO_INCREMENTAL", 0))
         .add_job(publish.name, publish.job)
-        .add_job(update_sha_in_zed.name, update_sha_in_zed.job)
+        .add_job(update_sha_in_lineloft.name, update_sha_in_lineloft.job)
         .add_job(update_sha_in_extensions.name, update_sha_in_extensions.job)
 }
 
@@ -84,21 +84,23 @@ fn publish_job() -> NamedJob {
     )
 }
 
-fn update_sha_in_zed(publish_job: &NamedJob, message: &WorkflowInput) -> NamedJob {
-    let (generate_token, generated_token) =
-        generate_token(vars::ZED_ZIPPY_APP_ID, vars::ZED_ZIPPY_APP_PRIVATE_KEY)
-            .for_repository(RepositoryTarget::current())
-            .with_permissions([
-                (TokenPermissions::Contents, Level::Write),
-                (TokenPermissions::Issues, Level::Write),
-                (TokenPermissions::PullRequests, Level::Write),
-                (TokenPermissions::Workflows, Level::Write),
-            ])
-            .into();
+fn update_sha_in_lineloft(publish_job: &NamedJob, message: &WorkflowInput) -> NamedJob {
+    let (generate_token, generated_token) = generate_token(
+        vars::LINELOFT_ZIPPY_APP_ID,
+        vars::LINELOFT_ZIPPY_APP_PRIVATE_KEY,
+    )
+    .for_repository(RepositoryTarget::current())
+    .with_permissions([
+        (TokenPermissions::Contents, Level::Write),
+        (TokenPermissions::Issues, Level::Write),
+        (TokenPermissions::PullRequests, Level::Write),
+        (TokenPermissions::Workflows, Level::Write),
+    ])
+    .into();
 
     fn replace_sha() -> Step<Run> {
         named::bash(indoc! {r#"
-            sed -i "s/ZED_EXTENSION_CLI_SHA: &str = \"[a-f0-9]*\"/ZED_EXTENSION_CLI_SHA: \&str = \"$GITHUB_SHA\"/" \
+            sed -i "s/LINELOFT_EXTENSION_CLI_SHA: &str = \"[a-f0-9]*\"/LINELOFT_EXTENSION_CLI_SHA: \&str = \"$GITHUB_SHA\"/" \
                 tooling/xtask/src/tasks/workflows/extension_tests.rs
         "#})
     }
@@ -120,7 +122,7 @@ fn update_sha_in_zed(publish_job: &NamedJob, message: &WorkflowInput) -> NamedJo
             .add_step(get_short_sha_step)
             .add_step(replace_sha())
             .add_step(regenerate_workflows())
-            .add_step(create_pull_request_zed(
+            .add_step(create_pull_request_lineloft(
                 &generated_token,
                 &short_sha,
                 message,
@@ -128,7 +130,7 @@ fn update_sha_in_zed(publish_job: &NamedJob, message: &WorkflowInput) -> NamedJo
     )
 }
 
-fn create_pull_request_zed(
+fn create_pull_request_lineloft(
     generated_token: &StepOutput,
     short_sha: &StepOutput,
     message: &WorkflowInput,
@@ -155,16 +157,18 @@ fn create_pull_request_zed(
 
 fn update_sha_in_extensions(publish_job: &NamedJob, message: &WorkflowInput) -> NamedJob {
     let extensions_repo = RepositoryTarget::new("zed-industries", &["extensions"]);
-    let (generate_token, generated_token) =
-        generate_token(vars::ZED_ZIPPY_APP_ID, vars::ZED_ZIPPY_APP_PRIVATE_KEY)
-            .for_repository(extensions_repo)
-            .with_permissions([
-                (TokenPermissions::Contents, Level::Write),
-                (TokenPermissions::Issues, Level::Write),
-                (TokenPermissions::PullRequests, Level::Write),
-                (TokenPermissions::Workflows, Level::Write),
-            ])
-            .into();
+    let (generate_token, generated_token) = generate_token(
+        vars::LINELOFT_ZIPPY_APP_ID,
+        vars::LINELOFT_ZIPPY_APP_PRIVATE_KEY,
+    )
+    .for_repository(extensions_repo)
+    .with_permissions([
+        (TokenPermissions::Contents, Level::Write),
+        (TokenPermissions::Issues, Level::Write),
+        (TokenPermissions::PullRequests, Level::Write),
+        (TokenPermissions::Workflows, Level::Write),
+    ])
+    .into();
 
     fn checkout_extensions_repo(token: &StepOutput) -> Step<Use> {
         named::uses(
@@ -178,7 +182,7 @@ fn update_sha_in_extensions(publish_job: &NamedJob, message: &WorkflowInput) -> 
 
     fn replace_sha() -> Step<Run> {
         named::bash(indoc! {r#"
-            sed -i "s/ZED_EXTENSION_CLI_SHA: [a-f0-9]*/ZED_EXTENSION_CLI_SHA: $GITHUB_SHA/" \
+            sed -i "s/LINELOFT_EXTENSION_CLI_SHA: [a-f0-9]*/LINELOFT_EXTENSION_CLI_SHA: $GITHUB_SHA/" \
                 .github/workflows/ci.yml
         "#})
     }

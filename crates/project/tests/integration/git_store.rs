@@ -1251,7 +1251,8 @@ mod git_worktrees {
 
         // Valid: subdirectory
         assert!(
-            worktrees_directory_for_repo(work_dir, ".git/zed-worktrees", PathStyle::Unix).is_ok()
+            worktrees_directory_for_repo(work_dir, ".git/lineloft-worktrees", PathStyle::Unix)
+                .is_ok()
         );
         assert!(worktrees_directory_for_repo(work_dir, "my-worktrees", PathStyle::Unix).is_ok());
 
@@ -1307,9 +1308,9 @@ mod git_worktrees {
         );
 
         assert_eq!(
-            worktrees_directory_for_repo(anchor, ".git\\zed-worktrees", PathStyle::Windows)
+            worktrees_directory_for_repo(anchor, ".git\\lineloft-worktrees", PathStyle::Windows)
                 .unwrap(),
-            PathBuf::from(r"C:\Users\user\dev\lsp-tests\.git\zed-worktrees")
+            PathBuf::from(r"C:\Users\user\dev\lsp-tests\.git\lineloft-worktrees")
         );
     }
 
@@ -1318,7 +1319,7 @@ mod git_worktrees {
         init_test(cx);
         let fs = FakeFs::new(cx.background_executor.clone());
         fs.insert_tree(
-            path!("/zed"),
+            path!("/lineloft"),
             json!({
                 ".bare": {
                     "worktrees": {
@@ -1328,14 +1329,14 @@ mod git_worktrees {
                     },
                 },
                 "main": {
-                    ".git": "gitdir: /zed/.bare/worktrees/main",
+                    ".git": "gitdir: /lineloft/.bare/worktrees/main",
                     "file.txt": "content",
                 },
             }),
         )
         .await;
 
-        let project = Project::test(fs, [path!("/zed/main").as_ref()], cx).await;
+        let project = Project::test(fs, [path!("/lineloft/main").as_ref()], cx).await;
         cx.executor().run_until_parked();
 
         let repository = project.read_with(cx, |project, cx| {
@@ -1354,11 +1355,11 @@ mod git_worktrees {
 
         assert_eq!(
             default_path,
-            PathBuf::from(path!("/worktrees/zed/plum-warbler/zed"))
+            PathBuf::from(path!("/worktrees/lineloft/plum-warbler/lineloft"))
         );
         assert_eq!(
             repository_relative_path,
-            PathBuf::from(path!("/zed/worktrees/plum-warbler/zed"))
+            PathBuf::from(path!("/lineloft/worktrees/plum-warbler/lineloft"))
         );
     }
 
@@ -1532,7 +1533,7 @@ mod git_worktrees {
         init_test(cx);
         let fs = FakeFs::new(cx.background_executor.clone());
         fs.insert_tree(
-            path!("/zed"),
+            path!("/lineloft"),
             json!({
                 ".bare": {
                     "worktrees": {
@@ -1542,14 +1543,14 @@ mod git_worktrees {
                     },
                 },
                 "main": {
-                    ".git": "gitdir: /zed/.bare/worktrees/main",
+                    ".git": "gitdir: /lineloft/.bare/worktrees/main",
                     "file.txt": "content",
                 },
             }),
         )
         .await;
 
-        let project = Project::test(fs.clone(), [path!("/zed/main").as_ref()], cx).await;
+        let project = Project::test(fs.clone(), [path!("/lineloft/main").as_ref()], cx).await;
         cx.executor().run_until_parked();
 
         let repository = project.read_with(cx, |project, cx| {
@@ -1560,13 +1561,13 @@ mod git_worktrees {
                 .path_for_new_linked_worktree("feature/nested", "../worktrees")
                 .unwrap()
         });
-        let worktree_parent = PathBuf::from(path!("/worktrees/zed/feature/nested"));
-        let worktree_intermediate_parent = PathBuf::from(path!("/worktrees/zed/feature"));
-        let worktree_base = PathBuf::from(path!("/worktrees/zed"));
+        let worktree_parent = PathBuf::from(path!("/worktrees/lineloft/feature/nested"));
+        let worktree_intermediate_parent = PathBuf::from(path!("/worktrees/lineloft/feature"));
+        let worktree_base = PathBuf::from(path!("/worktrees/lineloft"));
 
         assert_eq!(
             worktree_path,
-            PathBuf::from(path!("/worktrees/zed/feature/nested/zed"))
+            PathBuf::from(path!("/worktrees/lineloft/feature/nested/lineloft"))
         );
 
         cx.update(|cx| {
@@ -1932,11 +1933,11 @@ mod resolve_worktree_tests {
     fn test_repo_identity_path() {
         let examples = [
             // Normal checkout: `.git` starts with `.`, so parent is the worktree
-            ("/home/bob/zed/.git", "/home/bob/zed"),
+            ("/home/bob/lineloft/.git", "/home/bob/lineloft"),
             // Bare clone named `.bare`: starts with `.`, so parent is the project dir
             ("/repos/project/.bare", "/repos/project"),
             // Bare clone with `.git` extension: does not start with `.`, kept as-is
-            ("/repos/zed.git", "/repos/zed.git"),
+            ("/repos/lineloft.git", "/repos/lineloft.git"),
             // Bare clone with arbitrary plain name: kept as-is
             ("/repos/project", "/repos/project"),
         ];
@@ -1952,10 +1953,10 @@ mod resolve_worktree_tests {
     #[test]
     fn test_windows_remote_identity_path() {
         let examples = [
-            (r"C:\Users\zed\.git", r"C:\Users\zed"),
+            (r"C:\Users\lineloft\.git", r"C:\Users\lineloft"),
             (r"C:\Users\project\.bare", r"C:\Users\project"),
-            (r"C:\Users\zed.git", r"C:\Users\zed.git"),
-            (r"C:\Users\zed", r"C:\Users\zed"),
+            (r"C:\Users\lineloft.git", r"C:\Users\lineloft.git"),
+            (r"C:\Users\lineloft", r"C:\Users\lineloft"),
         ];
         for (common_dir, expected) in examples {
             assert_eq!(
@@ -1970,32 +1971,37 @@ mod resolve_worktree_tests {
     fn test_linked_worktree_short_name() {
         let examples = [
             (
-                "/home/bob/zed",
-                "/home/bob/worktrees/olivetti/zed",
+                "/home/bob/lineloft",
+                "/home/bob/worktrees/olivetti/lineloft",
                 PathStyle::Unix,
                 Some("olivetti".into()),
             ),
             (
-                "/home/bob/zed",
+                "/home/bob/lineloft",
                 "/home/bob/zed2",
                 PathStyle::Unix,
                 Some("zed2".into()),
             ),
             (
-                "/home/bob/zed",
-                "/home/bob/worktrees/zed/selectric",
+                "/home/bob/lineloft",
+                "/home/bob/worktrees/lineloft/selectric",
                 PathStyle::Unix,
                 Some("selectric".into()),
             ),
-            ("/home/bob/zed", "/home/bob/zed", PathStyle::Unix, None),
             (
-                r"C:\Users\bob\dev\zed",
-                r"C:\Users\bob\dev\worktrees\zed\olivetti\zed",
+                "/home/bob/lineloft",
+                "/home/bob/lineloft",
+                PathStyle::Unix,
+                None,
+            ),
+            (
+                r"C:\Users\bob\dev\lineloft",
+                r"C:\Users\bob\dev\worktrees\lineloft\olivetti\lineloft",
                 PathStyle::Windows,
                 Some("olivetti".into()),
             ),
             (
-                r"C:\Users\bob\dev\zed",
+                r"C:\Users\bob\dev\lineloft",
                 r"C:\Users\bob\dev\zed2",
                 PathStyle::Windows,
                 Some("zed2".into()),

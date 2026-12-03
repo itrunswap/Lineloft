@@ -1488,16 +1488,16 @@ mod tests {
     async fn test_streaming_authorize(cx: &mut TestAppContext) {
         let (edit_tool, _project, _action_log, _fs, _thread) = setup_test(cx, json!({})).await;
 
-        // Test 1: Path with .zed component should require confirmation
+        // Test 1: Path with .lineloft component should require confirmation
         let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
         let _auth = cx.update(|cx| {
-            edit_tool.authorize(&PathBuf::from(".novcode/settings.json"), &stream_tx, cx)
+            edit_tool.authorize(&PathBuf::from(".lineloft/settings.json"), &stream_tx, cx)
         });
 
         let event = stream_rx.expect_authorization().await;
         assert_eq!(
             event.tool_call.title,
-            MaybeUndefined::Value("Edit `.novcode/settings.json` (local settings)".into())
+            MaybeUndefined::Value("Edit `.lineloft/settings.json` (local settings)".into())
         );
 
         // Test 2: Path outside project should require confirmation
@@ -1511,22 +1511,22 @@ mod tests {
             MaybeUndefined::Value("Edit `/etc/hosts`".into())
         );
 
-        // Test 3: Relative path without .zed should not require confirmation
+        // Test 3: Relative path without .lineloft should not require confirmation
         let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
         cx.update(|cx| edit_tool.authorize(&PathBuf::from("root/src/main.rs"), &stream_tx, cx))
             .await
             .unwrap();
         assert!(stream_rx.try_recv().is_err());
 
-        // Test 4: Path with .zed in the middle should require confirmation
+        // Test 4: Path with .lineloft in the middle should require confirmation
         let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
         let _auth = cx.update(|cx| {
-            edit_tool.authorize(&PathBuf::from("root/.novcode/tasks.json"), &stream_tx, cx)
+            edit_tool.authorize(&PathBuf::from("root/.lineloft/tasks.json"), &stream_tx, cx)
         });
         let event = stream_rx.expect_authorization().await;
         assert_eq!(
             event.tool_call.title,
-            MaybeUndefined::Value("Edit `root/.novcode/tasks.json` (local settings)".into())
+            MaybeUndefined::Value("Edit `root/.lineloft/tasks.json` (local settings)".into())
         );
 
         // Test 5: When global default is allow, sensitive and outside-project
@@ -1537,15 +1537,15 @@ mod tests {
             agent_settings::AgentSettings::override_global(settings, cx);
         });
 
-        // 5.1: .novcode/settings.json is a sensitive path — still prompts
+        // 5.1: .lineloft/settings.json is a sensitive path — still prompts
         let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
         let _auth = cx.update(|cx| {
-            edit_tool.authorize(&PathBuf::from(".novcode/settings.json"), &stream_tx, cx)
+            edit_tool.authorize(&PathBuf::from(".lineloft/settings.json"), &stream_tx, cx)
         });
         let event = stream_rx.expect_authorization().await;
         assert_eq!(
             event.tool_call.title,
-            MaybeUndefined::Value("Edit `.novcode/settings.json` (local settings)".into())
+            MaybeUndefined::Value("Edit `.lineloft/settings.json` (local settings)".into())
         );
 
         // 5.2: /etc/hosts is outside the project, but Allow auto-approves
@@ -1671,9 +1671,9 @@ mod tests {
         );
     }
 
-    /// `.novcode/foo/../../safe.json` similarly sidesteps the consecutive-
-    /// component scan for `.novcode/`, so the canonical-path recheck has to
-    /// catch it. (We escape *out* of `.novcode/` here and back in via `..`,
+    /// `.lineloft/foo/../../safe.json` similarly sidesteps the consecutive-
+    /// component scan for `.lineloft/`, so the canonical-path recheck has to
+    /// catch it. (We escape *out* of `.lineloft/` here and back in via `..`,
     /// just to confirm the recheck doesn't naively trust the raw scan.)
     #[gpui::test]
     async fn test_streaming_authorize_blocks_dotdot_settings_bypass(cx: &mut TestAppContext) {
@@ -1682,7 +1682,7 @@ mod tests {
         fs.insert_tree(
             path!("/root"),
             json!({
-                ".novcode": { "foo": {}, "settings.json": "{}" },
+                ".lineloft": { "foo": {}, "settings.json": "{}" },
             }),
         )
         .await;
@@ -1692,7 +1692,7 @@ mod tests {
         let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
         let _auth = cx.update(|cx| {
             edit_tool.authorize(
-                &PathBuf::from(path!("/root/.novcode/foo/../settings.json")),
+                &PathBuf::from(path!("/root/.lineloft/foo/../settings.json")),
                 &stream_tx,
                 cx,
             )
@@ -1704,13 +1704,13 @@ mod tests {
                 .title
                 .value()
                 .is_some_and(|title| title.ends_with("(local settings)")),
-            "`..` traversal into .zed must still prompt: {:?}",
+            "`..` traversal into .lineloft must still prompt: {:?}",
             event.tool_call.title,
         );
     }
 
-    /// An intra-project symlink like `safe -> .zed` keeps a path's
-    /// raw components clean of `.zed`, and `resolve_project_path`
+    /// An intra-project symlink like `safe -> .lineloft` keeps a path's
+    /// raw components clean of `.lineloft`, and `resolve_project_path`
     /// (correctly) doesn't flag the symlink as an escape because the
     /// target stays inside the worktree. The canonical-path recheck is
     /// the only thing standing between the agent and a silent settings
@@ -1722,11 +1722,11 @@ mod tests {
         fs.insert_tree(
             path!("/root"),
             json!({
-                ".novcode": { "settings.json": "{}" },
+                ".lineloft": { "settings.json": "{}" },
             }),
         )
         .await;
-        fs.insert_symlink(path!("/root/safe"), PathBuf::from(".novcode"))
+        fs.insert_symlink(path!("/root/safe"), PathBuf::from(".lineloft"))
             .await;
         let (edit_tool, _project, _action_log, _fs, _thread) =
             setup_test_with_fs(cx, fs, &[path!("/root").as_ref()]).await;
@@ -1746,7 +1746,7 @@ mod tests {
                 .title
                 .value()
                 .is_some_and(|title| title.ends_with("(local settings)")),
-            "Intra-project symlink to .zed must still prompt: {:?}",
+            "Intra-project symlink to .lineloft must still prompt: {:?}",
             event.tool_call.title,
         );
     }
@@ -2059,7 +2059,7 @@ mod tests {
         fs.insert_tree(
             "/workspace/shared",
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "settings.json": "{}"
                 }
             }),
@@ -2080,9 +2080,9 @@ mod tests {
             ("frontend/src/main.js", false, "File in first worktree"),
             ("backend/src/main.rs", false, "File in second worktree"),
             (
-                "shared/.novcode/settings.json",
+                "shared/.lineloft/settings.json",
                 true,
-                ".zed file in third worktree",
+                ".lineloft file in third worktree",
             ),
             ("/etc/hosts", true, "Absolute path outside all worktrees"),
             (
@@ -2117,11 +2117,11 @@ mod tests {
         fs.insert_tree(
             "/project",
             json!({
-                ".novcode": {
+                ".lineloft": {
                     "settings.json": "{}"
                 },
                 "src": {
-                    ".novcode": {
+                    ".lineloft": {
                         "local.json": "{}"
                     }
                 }
@@ -2178,7 +2178,7 @@ mod tests {
             "/project",
             json!({
                 "existing.txt": "content",
-                ".novcode": {
+                ".lineloft": {
                     "settings.json": "{}"
                 }
             }),
@@ -2190,11 +2190,11 @@ mod tests {
         let modes = vec![EditSessionMode::Edit, EditSessionMode::Write];
 
         for _mode in modes {
-            // Test .zed path with different modes
+            // Test .lineloft path with different modes
             let (stream_tx, mut stream_rx) = ToolCallEventStream::test();
             let _auth = cx.update(|cx| {
                 edit_tool.authorize(
-                    &PathBuf::from("project/.novcode/settings.json"),
+                    &PathBuf::from("project/.lineloft/settings.json"),
                     &stream_tx,
                     cx,
                 )

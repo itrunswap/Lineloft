@@ -26,7 +26,7 @@ impl Global for ActiveWorkbenchUi {}
 impl ActiveWorkbenchUi {
     pub fn init(cx: &mut App) {
         let requested = WorkbenchUiSettings::get_global(cx).mode;
-        let launch_override = std::env::var("NOVCODE_UI").ok();
+        let launch_override = std::env::var("LINELOFT_UI").ok();
         Self::resolve(requested, launch_override.as_deref()).activate(cx);
     }
 
@@ -36,9 +36,10 @@ impl ActiveWorkbenchUi {
             // Apply the Classic preset to the defaults before merging user settings.
             crate::SettingsStore::update_global(cx, |store, cx| {
                 store.update_default_settings(cx, |settings| {
-                    settings.theme.ui_font_family = Some(crate::FontFamilyName(".ZedSans".into()));
+                    settings.theme.ui_font_family =
+                        Some(crate::FontFamilyName(".LineloftSans".into()));
                     settings.theme.buffer_font_family =
-                        Some(crate::FontFamilyName(".ZedMono".into()));
+                        Some(crate::FontFamilyName(".LineloftMono".into()));
                     settings.theme.buffer_font_size = Some(15.0.into());
                     settings.theme.buffer_line_height = Some(crate::BufferLineHeight::Comfortable);
                     let tabs = settings.tabs.get_or_insert_default();
@@ -60,7 +61,7 @@ impl ActiveWorkbenchUi {
             Some("classic") => WorkbenchUi::Classic,
             Some("fleet") => WorkbenchUi::Fleet,
             Some(_) => {
-                log::warn!("Invalid NOVCODE_UI override; using the classic workbench");
+                log::warn!("Invalid LINELOFT_UI override; using the classic workbench");
                 WorkbenchUi::Classic
             }
         };
@@ -147,7 +148,7 @@ mod tests {
                     .unwrap()
                     .0
                     .as_ref(),
-                ".ZedMono"
+                ".LineloftMono"
             );
             let tabs = classic.tabs.as_ref().unwrap();
             assert_eq!(tabs.file_icons, Some(true));

@@ -30,6 +30,7 @@ enum CliCommand {
     SetupWebrtc(tasks::setup_webrtc::SetupWebrtcArgs),
     /// Builds GPUI web examples and serves them.
     WebExamples(tasks::web_examples::WebExamplesArgs),
+    /// Refreshes extension workflows and exports upstream examples to the local cache.
     Workflows(tasks::workflows::GenerateWorkflowArgs),
     CheckWorkflows(tasks::workflow_checks::WorkflowValidationArgs),
 }

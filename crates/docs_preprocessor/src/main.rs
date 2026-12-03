@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 mod ai_discovery;
 
 use ai_discovery::{
-    add_markdown_alternate_link, docs_pages, rewrite_docs_links, write_ai_discovery_artifacts,
+    add_markdown_alternate_link, docs_pages, write_ai_discovery_artifacts,
     write_markdown_redirect_aliases, write_pages_redirects,
 };
 use mdbook::BookItem;
@@ -67,7 +67,7 @@ impl KeymapOverlay {
     }
 }
 
-const FRONT_MATTER_COMMENT: &str = "<!-- ZED_META {} -->";
+const FRONT_MATTER_COMMENT: &str = "<!-- LINELOFT_META {} -->";
 
 fn main() -> Result<()> {
     zlog::init();
@@ -689,8 +689,10 @@ fn handle_postprocessing() -> Result<()> {
         .expect("has output")
         .as_table_mut()
         .expect("output is table");
-    let zed_html = output.remove("zed-html").expect("zed-html output defined");
-    let redirects = zed_html
+    let lineloft_html = output
+        .remove("lineloft-html")
+        .expect("lineloft-html output defined");
+    let redirects = lineloft_html
         .get("redirect")
         .and_then(|redirects| redirects.as_table())
         .map(|redirects| {
@@ -703,20 +705,18 @@ fn handle_postprocessing() -> Result<()> {
                 })
                 .collect::<Vec<_>>()
         });
-    let default_description = zed_html
+    let default_description = lineloft_html
         .get("default-description")
         .expect("Default description not found")
         .as_str()
         .expect("Default description not a string")
         .to_string();
-    let default_title = zed_html
+    let default_title = lineloft_html
         .get("default-title")
         .expect("Default title not found")
         .as_str()
         .expect("Default title not a string")
         .to_string();
-    let amplitude_key = std::env::var("DOCS_AMPLITUDE_API_KEY").unwrap_or_default();
-    let consent_io_instance = std::env::var("DOCS_CONSENT_IO_INSTANCE").unwrap_or_default();
     let docs_channel = std::env::var("DOCS_CHANNEL").unwrap_or_else(|_| "stable".to_string());
     let site_url = std::env::var("MDBOOK_BOOK__SITE_URL")
         .ok()
@@ -735,7 +735,7 @@ fn handle_postprocessing() -> Result<()> {
         ""
     };
 
-    output.insert("html".to_string(), zed_html);
+    output.insert("html".to_string(), lineloft_html);
     mdbook::Renderer::render(&mdbook::renderer::HtmlHandlebars::new(), &ctx)?;
     let ignore_list = ["toc.html"];
 
@@ -804,10 +804,7 @@ fn handle_postprocessing() -> Result<()> {
         let meta_title = format!("{} | {}", page_title, meta_title);
         zlog::trace!(logger => "Updating {:?}", pretty_path(&file, &root_dir));
         let contents = contents.replace("#description#", meta_description);
-        let contents = contents.replace("#amplitude_key#", &amplitude_key);
-        let contents = contents.replace("#consent_io_instance#", &consent_io_instance);
         let contents = contents.replace("#noindex#", noindex);
-        let contents = rewrite_docs_links(&contents, &site_url);
         let contents = add_markdown_alternate_link(&contents, file, &root_dir, &site_url);
         let contents = title_regex()
             .replace(&contents, |_: &regex::Captures| {
@@ -836,7 +833,7 @@ fn handle_postprocessing() -> Result<()> {
 
         title_tag_contents
             .trim()
-            .strip_suffix("- Zed")
+            .strip_suffix("- Lineloft")
             .unwrap_or(title_tag_contents)
             .trim()
             .to_string()

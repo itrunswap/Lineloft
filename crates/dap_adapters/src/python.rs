@@ -148,7 +148,7 @@ impl PythonDebugAdapter {
 
         let mut configuration = task_definition.config.clone();
         if let Some(object) = configuration.as_object_mut() {
-            // Use built-in Zed terminal if user did not explicitly provide a setting for console.
+            // Use built-in Lineloft terminal if user did not explicitly provide a setting for console.
             let console = object.entry("console").or_insert(Value::Null);
             if console.is_null() {
                 *console = Value::String("integratedTerminal".into());
@@ -236,9 +236,9 @@ impl PythonDebugAdapter {
         // Python's vendored debugger has deeply nested modules. Keep the
         // directory short enough for Windows hosts without long paths enabled;
         // the full digest remains in the completion marker and is checked below.
-        let directory = container.join(format!("novcode-{version}-{key:.16}"));
+        let directory = container.join(format!("lineloft-{version}-{key:.16}"));
         let adapter = directory.join("debugpy/adapter");
-        if smol::fs::read_to_string(directory.join(".novcode-complete"))
+        if smol::fs::read_to_string(directory.join(".lineloft-complete"))
             .await
             .is_ok_and(|value| value == key)
             && smol::fs::metadata(adapter.join("__main__.py"))
@@ -354,7 +354,7 @@ impl PythonDebugAdapter {
             "The verified debugger cannot run with this interpreter or cache path: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        smol::fs::write(staging.path().join(".novcode-complete"), &key).await?;
+        smol::fs::write(staging.path().join(".lineloft-complete"), &key).await?;
         if smol::fs::metadata(&directory).await.is_ok() {
             let quarantine = tempfile::Builder::new()
                 .prefix(".debugpy-damaged-")
@@ -499,9 +499,12 @@ impl DebugAdapter for PythonDebugAdapter {
         Some(SharedString::new_static("Python").into())
     }
 
-    async fn config_from_zed_format(&self, zed_scenario: ZedDebugConfig) -> Result<DebugScenario> {
+    async fn config_from_lineloft_format(
+        &self,
+        lineloft_scenario: LineloftDebugConfig,
+    ) -> Result<DebugScenario> {
         let mut args = json!({
-            "request": match zed_scenario.request {
+            "request": match lineloft_scenario.request {
                 DebugRequest::Launch(_) => "launch",
                 DebugRequest::Attach(_) => "attach",
             },
@@ -510,7 +513,7 @@ impl DebugAdapter for PythonDebugAdapter {
         });
 
         let map = args.as_object_mut().unwrap();
-        match &zed_scenario.request {
+        match &lineloft_scenario.request {
             DebugRequest::Attach(attach) => {
                 map.insert("processId".into(), attach.process_id.into());
             }
@@ -521,7 +524,7 @@ impl DebugAdapter for PythonDebugAdapter {
                     map.insert("env".into(), launch.env_json());
                 }
 
-                if let Some(stop_on_entry) = zed_scenario.stop_on_entry {
+                if let Some(stop_on_entry) = lineloft_scenario.stop_on_entry {
                     map.insert("stopOnEntry".into(), stop_on_entry.into());
                 }
                 if let Some(cwd) = launch.cwd.as_ref() {
@@ -532,8 +535,8 @@ impl DebugAdapter for PythonDebugAdapter {
 
         Ok(DebugScenario {
             before_launch: Default::default(),
-            adapter: zed_scenario.adapter,
-            label: zed_scenario.label,
+            adapter: lineloft_scenario.adapter,
+            label: lineloft_scenario.label,
             config: args,
             build: None,
             tcp_connection: None,
@@ -619,7 +622,7 @@ impl DebugAdapter for PythonDebugAdapter {
                         "label": "Path mapping",
                         "properties": {
                             "localRoot": {
-                                "default": "${ZED_WORKTREE_ROOT}",
+                                "default": "${LINELOFT_WORKTREE_ROOT}",
                                 "label": "Local source root.",
                                 "type": "string"
                             },
@@ -781,7 +784,7 @@ impl DebugAdapter for PythonDebugAdapter {
                                 ]
                             },
                             "cwd": {
-                                "default": "${ZED_WORKTREE_ROOT}",
+                                "default": "${LINELOFT_WORKTREE_ROOT}",
                                 "description": "Absolute path to the working directory of the program being debugged. Default is the root directory of the file (leave empty).",
                                 "type": "string"
                             },
@@ -799,7 +802,7 @@ impl DebugAdapter for PythonDebugAdapter {
                                 "type": "object"
                             },
                             "envFile": {
-                                "default": "${ZED_WORKTREE_ROOT}/.env",
+                                "default": "${LINELOFT_WORKTREE_ROOT}/.env",
                                 "description": "Absolute path to a file containing environment variable definitions.",
                                 "type": "string"
                             },
@@ -814,7 +817,7 @@ impl DebugAdapter for PythonDebugAdapter {
                                 "type": "string"
                             },
                             "program": {
-                                "default": "${ZED_FILE}",
+                                "default": "${LINELOFT_FILE}",
                                 "description": "Absolute path to the program.",
                                 "type": "string"
                             },
@@ -915,7 +918,7 @@ impl DebugAdapter for PythonDebugAdapter {
             })
             .chain(
                 // While Debugpy's wiki saids absolute paths are required, but it actually supports relative paths when cwd is passed in.
-                // (Which should always be the case because Zed defaults to the cwd worktree root)
+                // (Which should always be the case because Lineloft defaults to the cwd worktree root)
                 // So we want to check that these relative paths find toolchains as well. Otherwise, they won't be checked
                 // because the strip prefix in the iteration above will return an error
                 config
@@ -1000,8 +1003,8 @@ mod tests {
     #[test]
     #[ignore = "downloads a verified wheel; requires explicit Python and disposable data directory"]
     fn managed_debugpy_installs_for_selected_interpreter() {
-        let python = std::env::var("NOVCODE_TEST_PYTHON").expect("NOVCODE_TEST_PYTHON");
-        let directory = std::env::var("NOVCODE_TEST_DATA_DIR").expect("NOVCODE_TEST_DATA_DIR");
+        let python = std::env::var("LINELOFT_TEST_PYTHON").expect("LINELOFT_TEST_PYTHON");
+        let directory = std::env::var("LINELOFT_TEST_DATA_DIR").expect("LINELOFT_TEST_DATA_DIR");
         paths::set_custom_data_dir(&directory);
         smol::block_on(async {
             let toolchain = Toolchain {
@@ -1233,7 +1236,7 @@ mod tests {
         fs.insert_tree(
             "/project",
             serde_json::json!({
-                ".env": "IDE=zed\nLLM=claude\n"
+                ".env": "IDE=lineloft\nLLM=claude\n"
             }),
         )
         .await;
@@ -1251,7 +1254,7 @@ mod tests {
             .get("env")
             .and_then(|v| v.as_object())
             .expect("env should be set");
-        assert_eq!(env.get("IDE").and_then(|v| v.as_str()), Some("zed"));
+        assert_eq!(env.get("IDE").and_then(|v| v.as_str()), Some("lineloft"));
         assert_eq!(env.get("LLM").and_then(|v| v.as_str()), Some("claude"));
     }
 
@@ -1261,7 +1264,7 @@ mod tests {
         fs.insert_tree(
             "/project",
             serde_json::json!({
-                // .env file suggests VS Code, but the explicit config overrides it with Zed
+                // .env file suggests VS Code, but the explicit config overrides it with Lineloft
                 ".env": "IDE=vscode\nLLM=openai\n"
             }),
         )
@@ -1271,7 +1274,7 @@ mod tests {
         config.insert("envFile".to_string(), Value::String(".env".to_string()));
         config.insert(
             "env".to_string(),
-            serde_json::json!({ "IDE": "zed", "LLM": "claude" }),
+            serde_json::json!({ "IDE": "lineloft", "LLM": "claude" }),
         );
 
         handle_envs(&mut config, Some(Path::new("/project")), fs).await;
@@ -1282,7 +1285,7 @@ mod tests {
             .expect("env should be set");
         assert_eq!(
             env.get("IDE").and_then(|v| v.as_str()),
-            Some("zed"),
+            Some("lineloft"),
             "explicit env should take precedence over envFile"
         );
         assert_eq!(

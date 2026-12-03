@@ -104,7 +104,7 @@ impl FileIcons {
             && settings::ActiveWorkbenchUi::is_fleet(cx)
             && self.icon_theme.name == theme::DEFAULT_ICON_THEME_NAME
         {
-            return Some("icons/file_icons/novcode_java.svg".into());
+            return Some("icons/file_icons/lineloft_java.svg".into());
         }
         fn get_icon_for_type(icon_theme: &Arc<IconTheme>, typ: &str) -> Option<SharedString> {
             icon_theme
@@ -125,7 +125,7 @@ impl FileIcons {
             return None;
         }
         let color = match path {
-            "icons/file_icons/novcode_java.svg"
+            "icons/file_icons/lineloft_java.svg"
             | "icons/file_icons/typescript.svg"
             | "icons/file_icons/tsx.svg" => 0x419bff,
             "icons/file_icons/javascript.svg"

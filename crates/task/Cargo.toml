@@ -36,7 +36,7 @@ sha2.workspace = true
 shellexpand.workspace = true
 url.workspace = true
 util.workspace = true
-zed_actions.workspace = true
+lineloft_actions.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

@@ -16,7 +16,7 @@ use std::{
 };
 use task::{Shell, ShellBuilder, ShellKind, SpawnInTerminal};
 use terminal::{
-    Terminal, TerminalBuilder, TerminalMode, insert_zed_terminal_env,
+    Terminal, TerminalBuilder, TerminalMode, insert_lineloft_terminal_env,
     terminal_settings::TerminalSettings,
 };
 use util::{
@@ -192,7 +192,7 @@ impl Project {
                 if let Some(toolchain) = toolchain.await {
                     if let Some(kind) = toolchain
                         .as_json
-                        .get("novcode_runtime")
+                        .get("lineloft_runtime")
                         .and_then(|value| value.as_str())
                     {
                         if runtime_kinds.insert(kind.to_owned()) {
@@ -390,14 +390,14 @@ impl Project {
     }
 
     /// Creates a local terminal even if the project is remote.
-    /// In remote projects: opens in Zed's launch directory (bypasses SSH).
+    /// In remote projects: opens in Lineloft's launch directory (bypasses SSH).
     /// In local projects: opens in the project directory (same as regular terminals).
     pub fn create_local_terminal(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Task<Result<Entity<Terminal>>> {
         let working_directory = if self.remote_client.is_some() {
-            // Remote project: don't use remote paths, let shell use Zed's cwd
+            // Remote project: don't use remote paths, let shell use Lineloft's cwd
             None
         } else {
             // Local project: use project directory like normal terminals
@@ -509,7 +509,7 @@ impl Project {
                 if let Some(toolchain) = toolchain.await {
                     if let Some(kind) = toolchain
                         .as_json
-                        .get("novcode_runtime")
+                        .get("lineloft_runtime")
                         .and_then(|value| value.as_str())
                     {
                         if runtime_kinds.insert(kind.to_owned()) {
@@ -659,7 +659,7 @@ impl Project {
             .cwd
             .as_ref()
             .and_then(|cwd| self.find_worktree(cwd, cx))
-            .or_else(|| self.find_worktree(Path::new(task.env.get("ZED_WORKTREE_ROOT")?), cx))
+            .or_else(|| self.find_worktree(Path::new(task.env.get("LINELOFT_WORKTREE_ROOT")?), cx))
             .or_else(|| {
                 if task.cwd.is_some() {
                     return None;
@@ -816,7 +816,7 @@ fn create_remote_shell(
     remote_client: Entity<RemoteClient>,
     cx: &mut App,
 ) -> Result<(Shell, HashMap<String, String>)> {
-    insert_zed_terminal_env(&mut env, &release_channel::AppVersion::global(cx));
+    insert_lineloft_terminal_env(&mut env, &release_channel::AppVersion::global(cx));
 
     let (program, args) = match spawn_command {
         Some((program, args)) => (Some(program.clone()), args),

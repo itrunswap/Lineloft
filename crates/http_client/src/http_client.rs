@@ -277,8 +277,8 @@ impl HttpClientWithUrl {
         format!("{}{}", self.base_url(), path)
     }
 
-    /// Builds a Zed API URL using the given path.
-    pub fn build_zed_api_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
+    /// Builds a Lineloft API URL using the given path.
+    pub fn build_lineloft_api_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
         let base_url = self.base_url();
         let base_api_url = match base_url.as_ref() {
             "https://zed.dev" => "https://api.zed.dev",
@@ -293,8 +293,19 @@ impl HttpClientWithUrl {
         )?)
     }
 
-    /// Builds a Zed Cloud URL using the given path.
-    pub fn build_zed_cloud_url(&self, path: &str) -> Result<Url> {
+    /// Uses the compatible public extension registry unless a service was configured.
+    pub fn extension_registry_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
+        if self.base_url().is_empty() {
+            return Ok(Url::parse_with_params(
+                &format!("https://api.zed.dev{path}"),
+                query,
+            )?);
+        }
+        self.build_lineloft_api_url(path, query)
+    }
+
+    /// Builds a Lineloft Cloud URL using the given path.
+    pub fn build_lineloft_cloud_url(&self, path: &str) -> Result<Url> {
         let base_url = self.base_url();
         let base_api_url = match base_url.as_ref() {
             "https://zed.dev" => "https://cloud.zed.dev",
@@ -306,8 +317,12 @@ impl HttpClientWithUrl {
         Ok(Url::parse(&format!("{}{}", base_api_url, path))?)
     }
 
-    /// Builds a Zed Cloud URL using the given path and query params.
-    pub fn build_zed_cloud_url_with_query(&self, path: &str, query: impl Serialize) -> Result<Url> {
+    /// Builds a Lineloft Cloud URL using the given path and query params.
+    pub fn build_lineloft_cloud_url_with_query(
+        &self,
+        path: &str,
+        query: impl Serialize,
+    ) -> Result<Url> {
         let base_url = self.base_url();
         let base_api_url = match base_url.as_ref() {
             "https://zed.dev" => "https://cloud.zed.dev",
@@ -319,8 +334,8 @@ impl HttpClientWithUrl {
         Ok(Url::parse(&format!("{}{}?{}", base_api_url, path, query))?)
     }
 
-    /// Builds a Zed LLM URL using the given path.
-    pub fn build_zed_llm_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
+    /// Builds a Lineloft LLM URL using the given path.
+    pub fn build_lineloft_llm_url(&self, path: &str, query: &[(&str, &str)]) -> Result<Url> {
         let base_url = self.base_url();
         let base_api_url = match base_url.as_ref() {
             "https://zed.dev" => "https://cloud.zed.dev",

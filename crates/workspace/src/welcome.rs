@@ -13,14 +13,14 @@ use gpui::{
 use gpui::{WeakEntity, linear_color_stop, linear_gradient};
 use menu::{SelectNext, SelectPrevious};
 
+use lineloft_actions::{
+    Extensions, OpenKeymap, OpenOnboarding, OpenSettings, assistant::ToggleFocus, command_palette,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use settings::{DefaultOpenBehavior, Settings};
-use ui::{ButtonLike, Divider, DividerColor, KeyBinding, Vector, VectorName, prelude::*};
+use ui::{ButtonLike, Divider, DividerColor, KeyBinding, prelude::*};
 use util::ResultExt;
-use zed_actions::{
-    Extensions, OpenKeymap, OpenOnboarding, OpenSettings, assistant::ToggleFocus, command_palette,
-};
 
 #[derive(PartialEq, Clone, Debug, Deserialize, Serialize, JsonSchema, Action)]
 #[action(namespace = welcome)]
@@ -30,9 +30,9 @@ pub struct OpenRecentProject {
 }
 
 actions!(
-    zed,
+    lineloft,
     [
-        /// Show the Zed welcome screen
+        /// Show the Lineloft welcome screen
         ShowWelcome
     ]
 );
@@ -327,7 +327,7 @@ impl WelcomePage {
                         })
                         .log_err();
                 } else {
-                    use zed_actions::OpenRecent;
+                    use lineloft_actions::OpenRecent;
                     window.dispatch_action(OpenRecent::default().boxed_clone(), cx);
                 }
             }
@@ -355,7 +355,7 @@ impl WelcomePage {
                 h_flex()
                     .gap_1p5()
                     .child(
-                        Icon::new(IconName::ZedAssistant)
+                        Icon::new(IconName::LineloftAssistant)
                             .color(Color::Muted)
                             .size(IconSize::Small),
                     )
@@ -459,9 +459,9 @@ impl Render for WelcomePage {
         };
 
         let welcome_label = if self.fallback_to_recent_projects {
-            "Welcome back to NovCode"
+            "Welcome back to Lineloft"
         } else {
-            "Welcome to NovCode"
+            "Welcome to Lineloft"
         };
 
         h_flex()
@@ -489,17 +489,16 @@ impl Render for WelcomePage {
                             .justify_center()
                             .mb_4()
                             .gap_4()
-                            .child(Vector::square(
-                                VectorName::NovcodeLogo,
-                                rems_from_px(45_f32),
-                            ))
+                            .child(
+                                gpui::img("images/lineloft_badge.png").size(rems_from_px(45_f32)),
+                            )
                             .child(
                                 v_flex()
                                     .child(Headline::new(gpui::i18n::translate(cx, welcome_label)))
                                     .child(
                                         Label::new(gpui::i18n::translate(
                                             cx,
-                                            "A multi-language editor, built on Zed",
+                                            "A multi-language code editor",
                                         ))
                                         .size(LabelSize::Small)
                                         .color(Color::Muted)
@@ -748,8 +747,8 @@ mod tests {
     #[test]
     fn test_project_name_multiple() {
         // PathList sorts lexicographically, so filenames appear in alpha order
-        let paths = PathList::new(&["/home/user/zed", "/home/user/api"]);
-        assert_eq!(project_name(&paths), "api, zed");
+        let paths = PathList::new(&["/home/user/lineloft", "/home/user/api"]);
+        assert_eq!(project_name(&paths), "api, lineloft");
     }
 
     #[test]

@@ -384,6 +384,7 @@ mod tests {
     };
     use language::{Buffer, Capability, OutlineItem, highlight_ranges_from_text};
     use languages::rust_lang;
+    use lineloft_actions::editor::MoveDown;
     use lsp::LanguageServerId;
     use multi_buffer::{ExcerptRange, MultiBuffer, PathKey, ToPoint};
     use project::{lsp_store::TokenType, project_settings::DiagnosticSeverity};
@@ -392,7 +393,6 @@ mod tests {
     use theme::SyntaxTheme;
     use util::path;
     use workspace::item::{Item, ItemEvent};
-    use zed_actions::editor::MoveDown;
 
     use super::highlights_from_buffer;
     use crate::{

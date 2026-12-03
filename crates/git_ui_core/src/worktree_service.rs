@@ -11,6 +11,7 @@ use gpui::{
     AsyncWindowContext, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, SharedString,
     Task, TaskExt, WeakEntity,
 };
+use lineloft_actions::NewWorktreeBranchTarget;
 use project::Project;
 use project::git_store::Repository;
 use project::project_settings::ProjectSettings;
@@ -21,7 +22,6 @@ use ui::prelude::*;
 use workspace::{
     MultiWorkspace, OpenMode, PreviousWorkspaceState, ToastView, Workspace, dock::DockPosition,
 };
-use zed_actions::NewWorktreeBranchTarget;
 
 use git::repository::{FetchOptions, Remote};
 
@@ -268,7 +268,7 @@ impl Render for WorktreeFetchFailedToast {
                         workspace.update(cx, |workspace, cx| {
                             let task = create_worktree_workspace_inner(
                                 workspace,
-                                &zed_actions::CreateWorktree {
+                                &lineloft_actions::CreateWorktree {
                                     worktree_name: worktree_name.clone(),
                                     branch_target: branch_target.clone(),
                                 },
@@ -455,7 +455,7 @@ async fn fetch_remote_for_worktree_base(
 ///
 /// Multiple entries in `git_repos` can be linked worktrees of the *same*
 /// underlying repository (e.g. a project that has both the main checkout and
-/// one of its linked worktrees open as separate Zed worktrees). Those entries
+/// one of its linked worktrees open as separate Lineloft worktrees). Those entries
 /// resolve to the same target path via [`project::git_store::RepositorySnapshot::path_for_new_linked_worktree`],
 /// so we create the new worktree only once and remap every contributing
 /// work directory onto it. Without this dedup, the second `git worktree add`
@@ -687,7 +687,7 @@ fn maybe_propagate_worktree_trust(
 /// workspace (e.g., the `create_thread` agent tool spawns a thread in it).
 pub fn handle_create_worktree(
     workspace: &mut Workspace,
-    action: &zed_actions::CreateWorktree,
+    action: &lineloft_actions::CreateWorktree,
     window: &mut gpui::Window,
     fallback_focused_dock: Option<DockPosition>,
     cx: &mut gpui::Context<Workspace>,
@@ -709,7 +709,7 @@ pub fn handle_create_worktree(
 pub struct CreatedWorktreeWorkspace {
     /// The newly opened workspace.
     pub workspace: Entity<Workspace>,
-    /// True when the project contained more than one Zed worktree backed by
+    /// True when the project contained more than one Lineloft worktree backed by
     /// the same underlying git repository, so they were consolidated into a
     /// single new worktree (they resolve to the same target path). Callers
     /// that care — like the `create_thread` agent tool — can use this to warn
@@ -735,7 +735,7 @@ pub struct CreatedWorktreeWorkspace {
 /// background rather than yanking the user away from what they're doing.
 pub fn create_worktree_workspace(
     workspace: &mut Workspace,
-    action: &zed_actions::CreateWorktree,
+    action: &lineloft_actions::CreateWorktree,
     window: &mut gpui::Window,
     fallback_focused_dock: Option<DockPosition>,
     cx: &mut gpui::Context<Workspace>,
@@ -754,7 +754,7 @@ pub fn create_worktree_workspace(
 
 fn create_worktree_workspace_inner(
     workspace: &mut Workspace,
-    action: &zed_actions::CreateWorktree,
+    action: &lineloft_actions::CreateWorktree,
     window: &mut gpui::Window,
     fallback_focused_dock: Option<DockPosition>,
     remote_branch_fetch_mode: RemoteBranchFetchMode,
@@ -896,7 +896,7 @@ fn create_worktree_workspace_inner(
 
 pub fn handle_switch_worktree(
     workspace: &mut Workspace,
-    action: &zed_actions::SwitchWorktree,
+    action: &lineloft_actions::SwitchWorktree,
     window: &mut gpui::Window,
     fallback_focused_dock: Option<DockPosition>,
     cx: &mut gpui::Context<Workspace>,
@@ -1065,7 +1065,7 @@ async fn do_create_worktree(
     let created_paths = await_and_rollback_on_failure(creation_infos, fs, cx).await?;
 
     // Record each created worktree so thread archival can later verify that
-    // Zed created it before deleting it from disk. Failures are non-fatal:
+    // Lineloft created it before deleting it from disk. Failures are non-fatal:
     // the worktree just won't be eligible for automatic archival.
     for (repo, path) in creation_pairs {
         crate::created_worktrees::record_created_worktree_for_repo(
@@ -1477,7 +1477,7 @@ mod tests {
                     .update_file_based_tasks(
                         TaskSettingsLocation::Worktree(SettingsLocation {
                             worktree_id,
-                            path: rel_path(".novcode"),
+                            path: rel_path(".lineloft"),
                         }),
                         Some(hook_tasks_json),
                     )
@@ -1500,7 +1500,7 @@ mod tests {
             json!({
                 "project": {
                     ".git": {},
-                    ".novcode": {
+                    ".lineloft": {
                         "tasks.json": hook_tasks_json,
                     },
                     "src": {
@@ -1538,7 +1538,7 @@ mod tests {
         main_workspace.update_in(cx, |workspace, window, cx| {
             handle_create_worktree(
                 workspace,
-                &zed_actions::CreateWorktree {
+                &lineloft_actions::CreateWorktree {
                     worktree_name: Some("feature".to_string()),
                     branch_target: NewWorktreeBranchTarget::CurrentBranch,
                 },
@@ -1577,7 +1577,7 @@ mod tests {
         active_workspace.update_in(cx, |workspace, window, cx| {
             handle_switch_worktree(
                 workspace,
-                &zed_actions::SwitchWorktree {
+                &lineloft_actions::SwitchWorktree {
                     path: main_project_root.clone(),
                     display_name: "project".to_string(),
                 },
@@ -1672,7 +1672,7 @@ mod tests {
         main_workspace.update_in(cx, |workspace, window, cx| {
             handle_create_worktree(
                 workspace,
-                &zed_actions::CreateWorktree {
+                &lineloft_actions::CreateWorktree {
                     worktree_name: Some("feature".to_string()),
                     branch_target: NewWorktreeBranchTarget::CurrentBranch,
                 },

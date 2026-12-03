@@ -1029,7 +1029,7 @@ mod tests {
         let fs = FakeFs::new(cx.executor());
         fs.insert_tree(
             path!("/project"),
-            json!({".novcode": {"tasks.json": "[{\"label\":\"Debug\",\"command\":\"echo\"}]"}}),
+            json!({".lineloft": {"tasks.json": "[{\"label\":\"Debug\",\"command\":\"echo\"}]"}}),
         )
         .await;
         let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
@@ -1096,7 +1096,7 @@ mod tests {
         let fs = FakeFs::new(cx.executor());
         fs.insert_tree(
             path!("/project"),
-            json!({".novcode": {"tasks.json": "[{\"label\":\"Edit service\",\"command\":\"echo\"}]"}}),
+            json!({".lineloft": {"tasks.json": "[{\"label\":\"Edit service\",\"command\":\"echo\"}]"}}),
         )
         .await;
         let project = Project::test(fs, [path!("/project").as_ref()], cx).await;
@@ -1134,8 +1134,8 @@ mod tests {
     async fn run_menu_loads_only_current_project_and_dismisses(cx: &mut gpui::TestAppContext) {
         crate::tests::init_test(cx);
         let fs = FakeFs::new(cx.executor());
-        fs.insert_tree(path!("/first"), json!({".novcode": {"tasks.json": "[{\"label\":\"First service\",\"command\":\"first\"}]"}})).await;
-        fs.insert_tree(path!("/second"), json!({".novcode": {"tasks.json": "[{\"label\":\"Second service\",\"command\":\"second\"}]"}})).await;
+        fs.insert_tree(path!("/first"), json!({".lineloft": {"tasks.json": "[{\"label\":\"First service\",\"command\":\"first\"}]"}})).await;
+        fs.insert_tree(path!("/second"), json!({".lineloft": {"tasks.json": "[{\"label\":\"Second service\",\"command\":\"second\"}]"}})).await;
         let first = Project::test(fs.clone(), [path!("/first").as_ref()], cx).await;
         let second = Project::test(fs, [path!("/second").as_ref()], cx).await;
         let _first_window = crate::tests::init_test_workspace(&first, cx).await;

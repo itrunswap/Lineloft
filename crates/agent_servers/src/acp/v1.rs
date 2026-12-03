@@ -80,7 +80,7 @@ pub struct AcpConnection {
     auth_methods: Vec<acp_v2::AuthMethod>,
     agent_server_store: WeakEntity<AgentServerStore>,
     agent_capabilities: acp::AgentCapabilities,
-    /// Whether Zed advertised the subagents RFD, so the agent reports subagents with it.
+    /// Whether Lineloft advertised the subagents RFD, so the agent reports subagents with it.
     accepts_subagent_updates: bool,
     request_elicitations: Entity<ElicitationStore>,
     defaults: AcpConnectionDefaults,
@@ -479,7 +479,7 @@ fn client_builder(
         )
 }
 
-/// `offer_subagents` advertises the unstable subagents RFD, which Zed only offers v1 agents
+/// `offer_subagents` advertises the unstable subagents RFD, which Lineloft only offers v1 agents
 /// behind the `acp-beta` flag.
 fn client_capabilities_for_agent(
     agent_id: &AgentId,
@@ -592,7 +592,7 @@ impl AcpConnection {
 
         let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
         let connection_future = connect_client_future(
-            "zed",
+            "lineloft",
             transport,
             dispatch_tx.clone(),
             connection_tx,
@@ -635,7 +635,7 @@ impl AcpConnection {
                 acp::InitializeRequest::new(ProtocolVersion::V1)
                     .client_capabilities(client_capabilities)
                     .client_info(
-                        acp::Implementation::new("zed", version)
+                        acp::Implementation::new("lineloft", version)
                             .title(release_channel.map(ToOwned::to_owned)),
                     ),
             )
@@ -1852,7 +1852,7 @@ pub mod test_support {
 
     impl crate::AgentServer for FakeAcpAgentServer {
         fn logo(&self) -> ui::IconName {
-            ui::IconName::ZedAgent
+            ui::IconName::LineloftAgent
         }
 
         fn agent_id(&self) -> AgentId {
@@ -2243,7 +2243,7 @@ pub mod test_support {
 
         let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
         let client_future = connect_client_future(
-            "zed-test",
+            "lineloft-test",
             client_transport,
             dispatch_tx.clone(),
             connection_tx,
@@ -5466,7 +5466,7 @@ mod tests {
                         url_elicitation_id.clone(),
                         "https://auth.example.com/device",
                     ),
-                    "Authorize Zed in your browser",
+                    "Authorize Lineloft in your browser",
                 ),
                 acp::CompleteElicitationNotification::new(url_elicitation_id),
                 cx,
@@ -7172,7 +7172,7 @@ mod tests {
             ),
         });
         // Like claude-agent-acp, this agent reports a subagent while it works on a prompt.
-        // It sends the announcement whatever Zed advertised, so the test also covers Zed
+        // It sends the announcement whatever Lineloft advertised, so the test also covers Lineloft
         // ignoring subagent updates it did not ask for.
         let script = format!(
             r#"
@@ -7230,7 +7230,7 @@ exec cat >/dev/null
                         }
                         _ => None,
                     })
-                    .expect("Zed's initialize request is logged");
+                    .expect("Lineloft's initialize request is logged");
                 assert_eq!(
                     initialize.pointer("/clientCapabilities/subagents"),
                     enabled.then(|| serde_json::json!({})).as_ref(),
@@ -7724,7 +7724,7 @@ exit 7
 
         let (connection_tx, connection_rx) = futures::channel::oneshot::channel();
         let client_future = connect_client_future(
-            "zed-test",
+            "lineloft-test",
             client_transport,
             dispatch_tx.clone(),
             connection_tx,
@@ -10276,7 +10276,7 @@ fn handle_session_notification(
     ) && !ctx.accepts_subagent_updates
     {
         log::warn!(
-            "Ignoring a subagents update for {session_id:?}: Zed did not advertise the subagents capability"
+            "Ignoring a subagents update for {session_id:?}: Lineloft did not advertise the subagents capability"
         );
         return;
     }

@@ -274,14 +274,14 @@ mod tests {
     #[test]
     fn test_parse_remote_url_given_ssh_url() {
         let parsed_remote = Forgejo::public_instance()
-            .parse_remote_url("git@codeberg.org:zed-industries/zed.git")
+            .parse_remote_url("git@codeberg.org:example-org/editor.git")
             .unwrap();
 
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
@@ -289,21 +289,21 @@ mod tests {
     #[test]
     fn test_parse_remote_url_given_https_url() {
         let parsed_remote = Forgejo::public_instance()
-            .parse_remote_url("https://codeberg.org/zed-industries/zed.git")
+            .parse_remote_url("https://codeberg.org/example-org/editor.git")
             .unwrap();
 
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
 
     #[test]
     fn test_parse_remote_url_given_self_hosted_ssh_url() {
-        let remote_url = "git@forgejo.my-enterprise.com:zed-industries/zed.git";
+        let remote_url = "git@forgejo.my-enterprise.com:example-org/editor.git";
 
         let parsed_remote = Forgejo::from_remote_url(remote_url)
             .unwrap()
@@ -313,15 +313,15 @@ mod tests {
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
 
     #[test]
     fn test_parse_remote_url_given_self_hosted_https_url() {
-        let remote_url = "https://forgejo.my-enterprise.com/zed-industries/zed.git";
+        let remote_url = "https://forgejo.my-enterprise.com/example-org/editor.git";
         let parsed_remote = Forgejo::from_remote_url(remote_url)
             .unwrap()
             .parse_remote_url(remote_url)
@@ -330,8 +330,8 @@ mod tests {
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
@@ -340,8 +340,8 @@ mod tests {
     fn test_build_codeberg_permalink() {
         let permalink = Forgejo::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -350,7 +350,7 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://codeberg.org/zed-industries/zed/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://codeberg.org/example-org/editor/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
@@ -358,8 +358,8 @@ mod tests {
     fn test_build_codeberg_permalink_with_single_line_selection() {
         let permalink = Forgejo::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -368,7 +368,7 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://codeberg.org/zed-industries/zed/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs#L7";
+        let expected_url = "https://codeberg.org/example-org/editor/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs#L7";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
@@ -376,8 +376,8 @@ mod tests {
     fn test_build_codeberg_permalink_with_multi_line_selection() {
         let permalink = Forgejo::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -386,19 +386,19 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://codeberg.org/zed-industries/zed/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs#L24-L48";
+        let expected_url = "https://codeberg.org/example-org/editor/src/commit/faa6f979be417239b2e070dbbf6392b909224e0b/crates/editor/src/git/permalink.rs#L24-L48";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_forgejo_self_hosted_permalink_from_ssh_url() {
         let forgejo =
-            Forgejo::from_remote_url("git@forgejo.some-enterprise.com:zed-industries/zed.git")
+            Forgejo::from_remote_url("git@forgejo.some-enterprise.com:example-org/editor.git")
                 .unwrap();
         let permalink = forgejo.build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "e6ebe7974deb6bb6cc0e2595c8ec31f0c71084b7",
@@ -407,28 +407,28 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://forgejo.some-enterprise.com/zed-industries/zed/src/commit/e6ebe7974deb6bb6cc0e2595c8ec31f0c71084b7/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://forgejo.some-enterprise.com/example-org/editor/src/commit/e6ebe7974deb6bb6cc0e2595c8ec31f0c71084b7/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_forgejo_self_hosted_permalink_from_https_url() {
         let forgejo =
-            Forgejo::from_remote_url("https://forgejo-instance.big-co.com/zed-industries/zed.git")
+            Forgejo::from_remote_url("https://forgejo-instance.big-co.com/example-org/editor.git")
                 .unwrap();
         let permalink = forgejo.build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "b2efec9824c45fcc90c9a7eb107a50d1772a60aa",
-                &repo_path("crates/zed/src/main.rs"),
+                &repo_path("crates/editor/src/main.rs"),
                 None,
             ),
         );
 
-        let expected_url = "https://forgejo-instance.big-co.com/zed-industries/zed/src/commit/b2efec9824c45fcc90c9a7eb107a50d1772a60aa/crates/zed/src/main.rs";
+        let expected_url = "https://forgejo-instance.big-co.com/example-org/editor/src/commit/b2efec9824c45fcc90c9a7eb107a50d1772a60aa/crates/editor/src/main.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 }

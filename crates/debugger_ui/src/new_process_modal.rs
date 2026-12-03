@@ -22,7 +22,7 @@ use gpui::{
 use itertools::Itertools as _;
 use picker::{Picker, PickerDelegate, highlighted_match_with_paths::HighlightedMatch};
 use project::{DebugScenarioContext, Project, TaskContexts, TaskSourceKind, task_store::TaskStore};
-use task::{DebugScenario, RevealTarget, SharedTaskContext, VariableName, ZedDebugConfig};
+use task::{DebugScenario, LineloftDebugConfig, RevealTarget, SharedTaskContext, VariableName};
 use ui::{
     ContextMenu, DropdownMenu, IconWithIndicator, Indicator, KeyBinding, ListItem, ListItemSpacing,
     Switch, SwitchLabelPosition, ToggleButtonGroup, ToggleButtonSimple, ToggleState, Tooltip,
@@ -345,7 +345,7 @@ impl NewProcessModal {
             None
         };
 
-        let session_scenario = ZedDebugConfig {
+        let session_scenario = LineloftDebugConfig {
             adapter: debugger.to_owned().into(),
             label,
             request,
@@ -356,7 +356,12 @@ impl NewProcessModal {
             .global::<DapRegistry>()
             .adapter(&session_scenario.adapter);
 
-        cx.spawn(async move |_| adapter?.config_from_zed_format(session_scenario).await.ok())
+        cx.spawn(async move |_| {
+            adapter?
+                .config_from_lineloft_format(session_scenario)
+                .await
+                .ok()
+        })
     }
 
     fn start_new_session(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -638,21 +643,21 @@ impl Render for NewProcessModal {
                                                 })
                                                 .unwrap_or_default();
                                             return Some(
-                                            zed_actions::OpenSettingsAtTarget::ProjectDirectory {
+                                            lineloft_actions::OpenSettingsAtTarget::ProjectDirectory {
                                                 worktree_id: active_path.worktree_id.to_usize(),
                                                 path: scope,
                                             },
                                         );
                                         }
                                         project.visible_worktrees(cx).next().map(|worktree| {
-                                            zed_actions::OpenSettingsAtTarget::Project {
+                                            lineloft_actions::OpenSettingsAtTarget::Project {
                                                 worktree_id: worktree.read(cx).id().to_usize(),
                                             }
                                         })
                                     });
                                     cx.emit(DismissEvent);
                                     window.dispatch_action(
-                                        zed_actions::OpenSettingsPage {
+                                        lineloft_actions::OpenSettingsPage {
                                             page: "Toolchains".into(),
                                             target,
                                         }
@@ -913,14 +918,14 @@ pub(super) struct ConfigureMode {
 impl ConfigureMode {
     pub(super) fn new(window: &mut Window, cx: &mut App) -> Entity<Self> {
         let program = cx.new(|cx| {
-            InputField::new(window, cx, "ENV=Zed ~/bin/program --option")
+            InputField::new(window, cx, "ENV=Lineloft ~/bin/program --option")
                 .label(translate(cx, "Program"))
                 .tab_stop(true)
                 .tab_index(1)
         });
 
         let cwd = cx.new(|cx| {
-            InputField::new(window, cx, "Ex: $ZED_WORKTREE_ROOT")
+            InputField::new(window, cx, "Ex: $LINELOFT_WORKTREE_ROOT")
                 .label(translate(cx, "Working Directory"))
                 .tab_stop(true)
                 .tab_index(2)
@@ -1044,7 +1049,7 @@ impl ConfigureMode {
 
 #[derive(Clone)]
 pub(super) struct AttachMode {
-    pub(super) definition: ZedDebugConfig,
+    pub(super) definition: LineloftDebugConfig,
     pub(super) attach_picker: Entity<AttachModal>,
 }
 
@@ -1056,7 +1061,7 @@ impl AttachMode {
         window: &mut Window,
         cx: &mut Context<NewProcessModal>,
     ) -> Entity<Self> {
-        let definition = ZedDebugConfig {
+        let definition = LineloftDebugConfig {
             adapter: debugger.unwrap_or(DebugAdapterName("".into())).0,
             label: "Attach New Session Setup".into(),
             request: dap::DebugRequest::Attach(task::AttachRequest { process_id: None }),
@@ -1153,7 +1158,7 @@ impl DebugDelegate {
                     };
 
                     match path.components().next_back() {
-                        Some(".novcode") => {
+                        Some(".lineloft") => {
                             path.push(RelPath::from_unix_str("debug.json").unwrap());
                         }
                         Some(".vscode") => {
@@ -1250,7 +1255,7 @@ impl DebugDelegate {
                         id: _,
                         directory_in_worktree: dir,
                         id_base: _,
-                    } => dir.ends_with(RelPath::from_unix_str(".novcode").unwrap()),
+                    } => dir.ends_with(RelPath::from_unix_str(".lineloft").unwrap()),
                     _ => false,
                 });
 
@@ -1578,7 +1583,7 @@ impl PickerDelegate for DebugDelegate {
                     Button::new("edit-debug-json", translate(cx, "Edit debug.json")).on_click(
                         cx.listener(|_picker, _, window, cx| {
                             window.dispatch_action(
-                                zed_actions::OpenProjectDebugTasks.boxed_clone(),
+                                lineloft_actions::OpenProjectDebugTasks.boxed_clone(),
                                 cx,
                             );
                             cx.emit(DismissEvent);
@@ -1706,7 +1711,7 @@ pub(crate) fn resolve_path(path: &mut String) {
         *path = trimmed_path.replacen('~', &home, 1);
     } else if let Some(strip_path) = path.strip_prefix(&format!(".{}", std::path::MAIN_SEPARATOR)) {
         *path = format!(
-            "$ZED_WORKTREE_ROOT{}{}",
+            "$LINELOFT_WORKTREE_ROOT{}{}",
             std::path::MAIN_SEPARATOR,
             strip_path
         );

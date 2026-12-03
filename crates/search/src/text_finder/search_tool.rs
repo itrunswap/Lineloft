@@ -192,7 +192,7 @@ impl Panel for SearchTool {
         Some("Search")
     }
     fn toggle_action(&self) -> Box<dyn Action> {
-        Box::new(zed_actions::text_finder::Toggle)
+        Box::new(lineloft_actions::text_finder::Toggle)
     }
     fn activation_focus_handle(&self, cx: &App) -> FocusHandle {
         self.finder.focus_handle(cx)

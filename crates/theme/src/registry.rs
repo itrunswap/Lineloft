@@ -119,9 +119,9 @@ impl ThemeRegistry {
             assets,
         };
 
-        // We're loading the Zed default theme, as we need a theme to be loaded
+        // We're loading the Lineloft default theme, as we need a theme to be loaded
         // for tests.
-        registry.insert_theme_families([crate::fallback_themes::zed_default_themes()]);
+        registry.insert_theme_families([crate::fallback_themes::lineloft_default_themes()]);
 
         let default_icon_theme = crate::default_icon_theme();
         registry
@@ -219,8 +219,12 @@ impl ThemeRegistry {
             .get(name)
             .or_else(|| {
                 state.themes.get(match name {
-                    "NovCode Dark" => "NovCode Islands Dark",
-                    "NovCode Light" => "NovCode Islands Light",
+                    "NovCode Dark" | "NovCode Islands Dark" | "Lineloft Dark" => {
+                        "Lineloft Islands Dark"
+                    }
+                    "NovCode Light" | "NovCode Islands Light" | "Lineloft Light" => {
+                        "Lineloft Islands Light"
+                    }
                     _ => name,
                 })
             })
@@ -248,6 +252,10 @@ impl ThemeRegistry {
 
     /// Returns the icon theme with the specified name.
     pub fn get_icon_theme(&self, name: &str) -> Result<Arc<IconTheme>, IconThemeNotFoundError> {
+        let name = match name {
+            "Zed (Default)" => DEFAULT_ICON_THEME_NAME,
+            _ => name,
+        };
         self.state
             .read()
             .icon_themes

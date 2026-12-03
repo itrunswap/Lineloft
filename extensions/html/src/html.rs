@@ -1,6 +1,6 @@
+use lineloft::settings::LspSettings;
+use lineloft_extension_api::{self as lineloft, LanguageServerId, Result, serde_json::json};
 use std::{env, fs};
-use zed::settings::LspSettings;
-use zed_extension_api::{self as zed, LanguageServerId, Result, serde_json::json};
 
 const BINARY_NAME: &str = "vscode-html-language-server";
 const SERVER_PATH: &str =
@@ -22,20 +22,20 @@ impl HtmlExtension {
             return Ok(SERVER_PATH.to_string());
         }
 
-        zed::set_language_server_installation_status(
+        lineloft::set_language_server_installation_status(
             language_server_id,
-            &zed::LanguageServerInstallationStatus::CheckingForUpdate,
+            &lineloft::LanguageServerInstallationStatus::CheckingForUpdate,
         );
-        let version = zed::npm_package_latest_version(PACKAGE_NAME)?;
+        let version = lineloft::npm_package_latest_version(PACKAGE_NAME)?;
 
         if !server_exists
-            || zed::npm_package_installed_version(PACKAGE_NAME)?.as_ref() != Some(&version)
+            || lineloft::npm_package_installed_version(PACKAGE_NAME)?.as_ref() != Some(&version)
         {
-            zed::set_language_server_installation_status(
+            lineloft::set_language_server_installation_status(
                 language_server_id,
-                &zed::LanguageServerInstallationStatus::Downloading,
+                &lineloft::LanguageServerInstallationStatus::Downloading,
             );
-            let result = zed::npm_install_package(PACKAGE_NAME, &version);
+            let result = lineloft::npm_install_package(PACKAGE_NAME, &version);
             match result {
                 Ok(()) => {
                     if !self.server_exists() {
@@ -65,10 +65,10 @@ impl zed::Extension for HtmlExtension {
     fn language_server_command(
         &mut self,
         language_server_id: &LanguageServerId,
-        worktree: &zed::Worktree,
-    ) -> Result<zed::Command> {
+        worktree: &lineloft::Worktree,
+    ) -> Result<lineloft::Command> {
         let server_path = if let Some(path) = worktree.which(BINARY_NAME) {
-            return Ok(zed::Command {
+            return Ok(lineloft::Command {
                 command: path,
                 args: vec!["--stdio".to_string()],
                 env: Default::default(),
@@ -83,8 +83,8 @@ impl zed::Extension for HtmlExtension {
         };
         self.cached_binary_path = Some(server_path.clone());
 
-        Ok(zed::Command {
-            command: zed::node_binary_path()?,
+        Ok(lineloft::Command {
+            command: lineloft::node_binary_path()?,
             args: vec![server_path, "--stdio".to_string()],
             env: Default::default(),
         })
@@ -93,8 +93,8 @@ impl zed::Extension for HtmlExtension {
     fn language_server_workspace_configuration(
         &mut self,
         server_id: &LanguageServerId,
-        worktree: &zed::Worktree,
-    ) -> Result<Option<zed::serde_json::Value>> {
+        worktree: &lineloft::Worktree,
+    ) -> Result<Option<lineloft::serde_json::Value>> {
         LspSettings::for_worktree(server_id.as_ref(), worktree)
             .map(|lsp_settings| lsp_settings.settings)
     }
@@ -102,11 +102,11 @@ impl zed::Extension for HtmlExtension {
     fn language_server_initialization_options(
         &mut self,
         _server_id: &LanguageServerId,
-        _worktree: &zed_extension_api::Worktree,
-    ) -> Result<Option<zed_extension_api::serde_json::Value>> {
+        _worktree: &lineloft_extension_api::Worktree,
+    ) -> Result<Option<lineloft_extension_api::serde_json::Value>> {
         let initialization_options = json!({"provideFormatter": true });
         Ok(Some(initialization_options))
     }
 }
 
-zed::register_extension!(HtmlExtension);
+lineloft::register_extension!(HtmlExtension);

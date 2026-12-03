@@ -1,14 +1,7 @@
 ---
-title: Business Support - Zed Business
-description: How to contact Zed for business inquiries and support.
+title: Support
 ---
 
-# Business Support
+# Support
 
-For billing and business support (account setup, invoices, organization questions), email [billing-support@zed.dev](mailto:billing-support@zed.dev). Business support is prioritized relative to other support channels.
-
-For general questions, email [hi@zed.dev](mailto:hi@zed.dev).
-
-## Open-source issues
-
-Questions and bugs about the Zed editor itself (features, extensions, language support, crashes) go through the main Zed project on [GitHub](https://github.com/zed-industries/zed/issues).
+Report editor bugs through [GitHub Issues](https://github.com/itrunswap/Lineloft/issues). Include the editor version, operating system and steps to reproduce the issue.

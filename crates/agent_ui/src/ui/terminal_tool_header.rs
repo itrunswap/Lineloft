@@ -308,7 +308,7 @@ impl Component for TerminalToolHeader {
     }
 
     fn preview(_window: &mut Window, cx: &mut App) -> AnyElement {
-        let working_dir = "/Users/you/projects/zed";
+        let working_dir = "/Users/you/projects/lineloft";
 
         let card = |_id: &'static str, header: TerminalToolHeader| {
             v_flex()
@@ -332,7 +332,8 @@ impl Component for TerminalToolHeader {
         let sandbox_warning = || TerminalSandboxWarning {
             title: "Ran without sandbox".into(),
             detail: "Unsandboxed execution is allowed for the rest of this thread.".into(),
-            docs_url: "https://zed.dev/docs/ai/sandboxing".into(),
+            docs_url: "https://github.com/itrunswap/Lineloft/blob/main/docs/src/ai/sandboxing.md"
+                .into(),
         };
 
         v_flex()

@@ -558,7 +558,7 @@ fn codex_extra_headers(
     let mut header_pairs: Vec<(HeaderName, HeaderValue)> = vec![
         (
             HeaderName::from_static("originator"),
-            HeaderValue::from_static("zed"),
+            HeaderValue::from_static("lineloft"),
         ),
         (
             HeaderName::from_static("openai-beta"),
@@ -1102,7 +1102,7 @@ async fn do_oauth_flow(
         .append_pair("id_token_add_organizations", "true")
         .append_pair("state", &oauth_state)
         .append_pair("codex_cli_simplified_flow", "true")
-        .append_pair("originator", "zed");
+        .append_pair("originator", "lineloft");
 
     // Open browser AFTER the listener is ready
     cx.update(|cx| cx.open_url(auth_url.as_str()));
@@ -1787,7 +1787,7 @@ mod tests {
                     .headers()
                     .get("originator")
                     .and_then(|value| value.to_str().ok()),
-                Some("zed")
+                Some("lineloft")
             );
             Ok(http_client::Response::builder()
                 .status(200)

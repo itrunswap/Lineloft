@@ -3537,7 +3537,7 @@ fn image_fallback_element(
         .min_w_0()
         .child(Label::new(label).color(Color::Warning).underline())
         .tooltip(Tooltip::text(
-            "Image failed to load. Open `zed: log` for more details.",
+            "Image failed to load. Open `lineloft: log` for more details.",
         ))
         .when(open_image_url_on_click, |this| {
             this.cursor_pointer()
@@ -5402,29 +5402,29 @@ mod tests {
     fn test_copy_code_block_uses_parsed_text(cx: &mut TestAppContext) {
         for (source, expected) in [
             (
-                "> ```bash\n> echo \"Zed is awesome!\"\n> ```",
-                "echo \"Zed is awesome!\"\n",
+                "> ```bash\n> echo \"Lineloft is awesome!\"\n> ```",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             (
-                "> Level 1\n> > Level 2\n> > ```bash\n> > echo \"Zed is awesome!\"\n> > ```",
-                "echo \"Zed is awesome!\"\n",
+                "> Level 1\n> > Level 2\n> > ```bash\n> > echo \"Lineloft is awesome!\"\n> > ```",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             (
-                "> [!NOTE]\n> This is a note containing code:\n> ```bash\n> echo \"Zed is awesome!\"\n> ```",
-                "echo \"Zed is awesome!\"\n",
+                "> [!NOTE]\n> This is a note containing code:\n> ```bash\n> echo \"Lineloft is awesome!\"\n> ```",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             (
-                "> * Indentation plus quote:\n>   ```bash\n>   echo \"Zed is awesome!\"\n>   ```",
-                "echo \"Zed is awesome!\"\n",
+                "> * Indentation plus quote:\n>   ```bash\n>   echo \"Lineloft is awesome!\"\n>   ```",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             (
-                "* Here is a list item:\n  ```bash\n  echo \"Zed is awesome!\"\n  ```",
-                "echo \"Zed is awesome!\"\n",
+                "* Here is a list item:\n  ```bash\n  echo \"Lineloft is awesome!\"\n  ```",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             ("> ~~~text\n> > comparison\n> ~~~", "> comparison\n"),
             (
-                "> ```bash\n> echo \"Zed is awesome!\"\n",
-                "echo \"Zed is awesome!\"\n",
+                "> ```bash\n> echo \"Lineloft is awesome!\"\n",
+                "echo \"Lineloft is awesome!\"\n",
             ),
             ("> ```text\n>\n> value\n>\n> ```", "\nvalue\n\n"),
         ] {
@@ -6019,7 +6019,7 @@ mod tests {
     #[gpui::test]
     fn test_frontmatter_falls_back_to_code_block_for_nested_yaml(cx: &mut TestAppContext) {
         let rendered = render_markdown_with_options(
-            "---\ntags:\n  - zed\n---\nBody",
+            "---\ntags:\n  - lineloft\n---\nBody",
             None,
             MarkdownOptions {
                 render_metadata_blocks: true,
@@ -6027,7 +6027,7 @@ mod tests {
             },
             cx,
         );
-        assert_eq!(rendered.text_for_range(0..26), "tags:\n  - zed\nBody");
+        assert_eq!(rendered.text_for_range(0..26), "tags:\n  - lineloft\nBody");
     }
 
     #[gpui::test]
@@ -6415,11 +6415,11 @@ mod tests {
         for alignment in ["---", ":---", ":---:", "---:"] {
             for (cell, surrounding_words) in [
                 (
-                    "[https://zed.dev/docs/über/条件/🙂/markdown/preview/tables/wrapped-links](https://zed.dev/docs/markdown/unicode)",
+                    "[https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md](https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md)",
                     None,
                 ),
                 (
-                    "before [https://zed.dev/docs/markdown/preview/tables/wrapped-link-hit-testing-and-selection](https://zed.dev/docs/markdown/links) after",
+                    "before [https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md](https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md) after",
                     Some(["before", "after"]),
                 ),
             ] {
@@ -6867,8 +6867,14 @@ mod tests {
             collect_image_alt_text(&events[image_start..], markdown)
         };
 
-        assert_eq!(alt_text("![Zed logo](logo.png)"), Some("Zed logo".into()));
-        assert_eq!(alt_text("![Zed *logo*](logo.png)"), Some("Zed logo".into()));
+        assert_eq!(
+            alt_text("![Lineloft logo](logo.png)"),
+            Some("Lineloft logo".into())
+        );
+        assert_eq!(
+            alt_text("![Lineloft *logo*](logo.png)"),
+            Some("Lineloft logo".into())
+        );
         assert_eq!(
             alt_text("![logo](logo.png) trailing text"),
             Some("logo".into())
@@ -8381,8 +8387,8 @@ mod tests {
     const WRAPPED_LINK_TABLE: &str = indoc::indoc! {r#"
         | # | Link |
         | --- | --- |
-        | 1 | [https://zed.dev/docs/markdown/preview/tables/wrapped-link-hit-testing-and-selection](https://zed.dev/docs/markdown/preview/tables/wrapped-link-hit-testing-and-selection) |
-        | 2 | [https://zed.dev/docs/editor/appearance/themes/configuring-editor-colors](https://zed.dev/docs/editor/appearance/themes/configuring-editor-colors) |
+        | 1 | [https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md](https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md) |
+        | 2 | [https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md](https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md) |
     "#};
 
     fn wrapped_link_table_with_columns(
@@ -8402,11 +8408,11 @@ mod tests {
         for (number, url) in [
             (
                 "1",
-                "https://zed.dev/docs/markdown/preview/tables/wrapped-link-hit-testing-and-selection",
+                "https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md",
             ),
             (
                 "2",
-                "https://zed.dev/docs/editor/appearance/themes/configuring-editor-colors",
+                "https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md",
             ),
         ] {
             let mut cells = vec![number.to_string(); column_count];

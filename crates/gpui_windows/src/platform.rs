@@ -658,13 +658,13 @@ impl Platform for WindowsPlatform {
             return;
         };
         let script = r#"
-            $pidToWaitFor = $env:ZED_RESTART_PID
-            $exePath = $env:ZED_RESTART_EXECUTABLE
-            $argumentList = $env:ZED_RESTART_ARGUMENTS
+            $pidToWaitFor = $env:LINELOFT_RESTART_PID
+            $exePath = $env:LINELOFT_RESTART_EXECUTABLE
+            $argumentList = $env:LINELOFT_RESTART_ARGUMENTS
 
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_PID", $null)
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_EXECUTABLE", $null)
-            [Environment]::SetEnvironmentVariable("ZED_RESTART_ARGUMENTS", $null)
+            [Environment]::SetEnvironmentVariable("LINELOFT_RESTART_PID", $null)
+            [Environment]::SetEnvironmentVariable("LINELOFT_RESTART_EXECUTABLE", $null)
+            [Environment]::SetEnvironmentVariable("LINELOFT_RESTART_ARGUMENTS", $null)
 
             while ($true) {
                 $process = Get-Process -Id $pidToWaitFor -ErrorAction SilentlyContinue
@@ -696,9 +696,9 @@ impl Platform for WindowsPlatform {
                 command
                     .arg("-command")
                     .arg(script)
-                    .env("ZED_RESTART_PID", pid.to_string())
-                    .env("ZED_RESTART_EXECUTABLE", app_path)
-                    .env("ZED_RESTART_ARGUMENTS", arguments);
+                    .env("LINELOFT_RESTART_PID", pid.to_string())
+                    .env("LINELOFT_RESTART_EXECUTABLE", app_path)
+                    .env("LINELOFT_RESTART_ARGUMENTS", arguments);
                 #[allow(
                     clippy::disallowed_methods,
                     reason = "We are restarting ourselves, using std command thus is fine"
@@ -1836,7 +1836,7 @@ fn handle_gpu_device_lost(
     Ok(())
 }
 
-const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = w!("Zed::PlatformWindow");
+const PLATFORM_WINDOW_CLASS_NAME: PCWSTR = w!("Lineloft::PlatformWindow");
 
 fn register_platform_window_class() {
     let wc = WNDCLASSW {
@@ -1973,7 +1973,7 @@ mod tests {
 
     fn round_trip_credential(username: Option<&str>, secret: &[u8]) -> (String, Vec<u8>) {
         let mut target_name: Vec<u16> = format!(
-            "zed-test-{}-{}",
+            "lineloft-test-{}-{}",
             std::process::id(),
             username.unwrap_or_default()
         )
@@ -2014,9 +2014,9 @@ mod tests {
         assert_eq!(
             encode_restart_arguments(&[
                 OsString::from("--user-data-dir"),
-                OsString::from(r"C:\Zed Data"),
+                OsString::from(r"C:\Lineloft Data"),
             ]),
-            OsStr::new(r#""--user-data-dir" "C:\Zed Data""#)
+            OsStr::new(r#""--user-data-dir" "C:\Lineloft Data""#)
         );
         assert_eq!(
             encode_restart_arguments(&[OsString::from(r"C:\")]),

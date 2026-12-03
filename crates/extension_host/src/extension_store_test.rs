@@ -49,7 +49,7 @@ use std::{
     },
     time::{Duration, SystemTime},
 };
-use task::{SpawnInTerminal, ZedDebugConfig};
+use task::{LineloftDebugConfig, SpawnInTerminal};
 use theme::ThemeRegistry;
 use util::{rel_path::rel_path_buf, test::TempTree};
 
@@ -280,10 +280,10 @@ async fn test_extension_store(cx: &mut TestAppContext) {
         "/the-extension-dir",
         json!({
             "installed": {
-                "zed-monokai": {
+                "lineloft-monokai": {
                     "extension.json": r#"{
-                        "id": "zed-monokai",
-                        "name": "Zed Monokai",
+                        "id": "lineloft-monokai",
+                        "name": "Lineloft Monokai",
                         "version": "2.0.0",
                         "themes": {
                             "Monokai Dark": "themes/monokai.json",
@@ -327,10 +327,10 @@ async fn test_extension_store(cx: &mut TestAppContext) {
                         }"#,
                     }
                 },
-                "zed-ruby": {
+                "lineloft-ruby": {
                     "extension.json": r#"{
-                        "id": "zed-ruby",
-                        "name": "Zed Ruby",
+                        "id": "lineloft-ruby",
+                        "name": "Lineloft Ruby",
                         "version": "1.0.0",
                         "grammars": {
                             "ruby": "grammars/ruby.wasm",
@@ -373,11 +373,11 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     let mut expected_index = ExtensionIndex {
         extensions: [
             (
-                "zed-ruby".into(),
+                "lineloft-ruby".into(),
                 ExtensionIndexEntry {
                     manifest: Arc::new(ExtensionManifest {
-                        id: "zed-ruby".into(),
-                        name: "Zed Ruby".into(),
+                        id: "lineloft-ruby".into(),
+                        name: "Lineloft Ruby".into(),
                         version: "1.0.0".into(),
                         schema_version: SchemaVersion::ZERO,
                         description: None,
@@ -409,11 +409,11 @@ async fn test_extension_store(cx: &mut TestAppContext) {
                 },
             ),
             (
-                "zed-monokai".into(),
+                "lineloft-monokai".into(),
                 ExtensionIndexEntry {
                     manifest: Arc::new(ExtensionManifest {
-                        id: "zed-monokai".into(),
-                        name: "Zed Monokai".into(),
+                        id: "lineloft-monokai".into(),
+                        name: "Lineloft Monokai".into(),
                         version: "2.0.0".into(),
                         schema_version: SchemaVersion::ZERO,
                         description: None,
@@ -446,7 +446,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
             (
                 "ERB".into(),
                 ExtensionIndexLanguageEntry {
-                    extension: "zed-ruby".into(),
+                    extension: "lineloft-ruby".into(),
                     path: "languages/erb".into(),
                     grammar: Some("embedded_template".into()),
                     hidden: false,
@@ -462,7 +462,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
             (
                 "Ruby".into(),
                 ExtensionIndexLanguageEntry {
-                    extension: "zed-ruby".into(),
+                    extension: "lineloft-ruby".into(),
                     path: "languages/ruby".into(),
                     grammar: Some("ruby".into()),
                     hidden: false,
@@ -482,28 +482,28 @@ async fn test_extension_store(cx: &mut TestAppContext) {
             (
                 "Monokai Dark".into(),
                 ExtensionIndexThemeEntry {
-                    extension: "zed-monokai".into(),
+                    extension: "lineloft-monokai".into(),
                     path: "themes/monokai.json".into(),
                 },
             ),
             (
                 "Monokai Light".into(),
                 ExtensionIndexThemeEntry {
-                    extension: "zed-monokai".into(),
+                    extension: "lineloft-monokai".into(),
                     path: "themes/monokai.json".into(),
                 },
             ),
             (
                 "Monokai Pro Dark".into(),
                 ExtensionIndexThemeEntry {
-                    extension: "zed-monokai".into(),
+                    extension: "lineloft-monokai".into(),
                     path: "themes/monokai-pro.json".into(),
                 },
             ),
             (
                 "Monokai Pro Light".into(),
                 ExtensionIndexThemeEntry {
-                    extension: "zed-monokai".into(),
+                    extension: "lineloft-monokai".into(),
                     path: "themes/monokai-pro.json".into(),
                 },
             ),
@@ -570,11 +570,11 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     });
 
     fs.insert_tree(
-        "/the-extension-dir/installed/zed-gruvbox",
+        "/the-extension-dir/installed/lineloft-gruvbox",
         json!({
             "extension.json": r#"{
-                "id": "zed-gruvbox",
-                "name": "Zed Gruvbox",
+                "id": "lineloft-gruvbox",
+                "name": "Lineloft Gruvbox",
                 "version": "1.0.0",
                 "themes": {
                     "Gruvbox": "themes/gruvbox.json"
@@ -598,11 +598,11 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     .await;
 
     expected_index.extensions.insert(
-        "zed-gruvbox".into(),
+        "lineloft-gruvbox".into(),
         ExtensionIndexEntry {
             manifest: Arc::new(ExtensionManifest {
-                id: "zed-gruvbox".into(),
-                name: "Zed Gruvbox".into(),
+                id: "lineloft-gruvbox".into(),
+                name: "Lineloft Gruvbox".into(),
                 version: "1.0.0".into(),
                 schema_version: SchemaVersion::ZERO,
                 description: None,
@@ -628,7 +628,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     expected_index.themes.insert(
         "Gruvbox".into(),
         ExtensionIndexThemeEntry {
-            extension: "zed-gruvbox".into(),
+            extension: "lineloft-gruvbox".into(),
             path: "themes/gruvbox.json".into(),
         },
     );
@@ -668,7 +668,7 @@ async fn test_extension_store(cx: &mut TestAppContext) {
     let prev_fs_metadata_call_count = fs.metadata_call_count();
     let prev_fs_read_dir_call_count = fs.read_dir_call_count();
 
-    // Create new extension store, as if Zed were restarting.
+    // Create new extension store, as if Lineloft were restarting.
     drop(store);
     let store = cx.new(|cx| {
         ExtensionStore::new(
@@ -737,12 +737,12 @@ async fn test_extension_store(cx: &mut TestAppContext) {
 
     store.update(cx, |store, cx| {
         store
-            .uninstall_extension("zed-ruby".into(), cx)
+            .uninstall_extension("lineloft-ruby".into(), cx)
             .detach_and_log_err(cx);
     });
 
     cx.executor().advance_clock(RELOAD_DEBOUNCE_DURATION);
-    expected_index.extensions.remove("zed-ruby");
+    expected_index.extensions.remove("lineloft-ruby");
     expected_index.languages.remove("Ruby");
     expected_index.languages.remove("ERB");
 
@@ -920,7 +920,7 @@ async fn test_extension_store_with_test_extension(cx: &mut TestAppContext) {
     });
     let user_agent = cx.update(|cx| {
         format!(
-            "Zed/{} ({}; {})",
+            "Lineloft/{} ({}; {})",
             AppVersion::global(cx),
             std::env::consts::OS,
             std::env::consts::ARCH
@@ -4354,7 +4354,7 @@ impl Extension for FakeExtension {
 
     async fn dap_config_to_scenario(
         &self,
-        _config: ZedDebugConfig,
+        _config: LineloftDebugConfig,
     ) -> anyhow::Result<DebugScenario> {
         anyhow::bail!("not supported by FakeExtension")
     }

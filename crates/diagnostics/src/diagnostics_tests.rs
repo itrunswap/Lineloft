@@ -2491,7 +2491,7 @@ async fn fleet_files_scoped_diagnostics_follow_only_the_selected_path(cx: &mut T
             .unwrap()
             .id;
         window.dispatch_action(
-            Box::new(zed_actions::ShowEntryDiagnostics {
+            Box::new(lineloft_actions::ShowEntryDiagnostics {
                 entry_id: entry.to_proto(),
             }),
             cx,

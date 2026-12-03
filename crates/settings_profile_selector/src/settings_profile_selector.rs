@@ -8,11 +8,13 @@ use ui::{HighlightedLabel, ListItem, ListItemSpacing, prelude::*};
 use workspace::{ModalView, Workspace};
 
 pub fn init(cx: &mut App) {
-    cx.on_action(|_: &zed_actions::settings_profile_selector::Toggle, cx| {
-        workspace::with_active_or_new_workspace(cx, |workspace, window, cx| {
-            toggle_settings_profile_selector(workspace, window, cx);
-        });
-    });
+    cx.on_action(
+        |_: &lineloft_actions::settings_profile_selector::Toggle, cx| {
+            workspace::with_active_or_new_workspace(cx, |workspace, window, cx| {
+                toggle_settings_profile_selector(workspace, window, cx);
+            });
+        },
+    );
 }
 
 fn toggle_settings_profile_selector(
@@ -287,13 +289,13 @@ mod tests {
     use super::*;
     use editor;
     use gpui::{TestAppContext, UpdateGlobal, VisualTestContext};
+    use lineloft_actions::settings_profile_selector;
     use menu::{Cancel, Confirm, SelectNext, SelectPrevious};
     use project::{FakeFs, Project};
     use serde_json::json;
     use settings::Settings;
     use theme_settings::ThemeSettings;
     use workspace::{self, AppState, MultiWorkspace};
-    use zed_actions::settings_profile_selector;
 
     async fn init_test(
         user_settings_json: serde_json::Value,

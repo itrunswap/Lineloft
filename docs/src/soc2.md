@@ -1,10 +1,7 @@
 ---
-title: SOC2 - Zed
-description: Zed's SOC2 certification status.
+title: Security and Privacy
 ---
 
-# SOC2
+# Security and Privacy
 
-Zed is working toward SOC2 Type 1 certification.
-
-For updates or compliance questions, email [sales@zed.dev](mailto:sales@zed.dev).
+See [Workspace Trust](./worktree-trust.md) for local project security, [Telemetry](./telemetry.md) for diagnostics, and the configured provider’s documentation for its service controls.

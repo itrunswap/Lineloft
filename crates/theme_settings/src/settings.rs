@@ -535,8 +535,8 @@ impl ThemeSettings {
         }
 
         let legacy_name = match arc_theme.name.as_ref() {
-            "NovCode Islands Dark" => Some("NovCode Dark"),
-            "NovCode Islands Light" => Some("NovCode Light"),
+            "Lineloft Islands Dark" => Some("Lineloft Dark"),
+            "Lineloft Islands Light" => Some("Lineloft Light"),
             _ => None,
         };
         if let Some(theme_overrides) = legacy_name.and_then(|name| self.theme_overrides.get(name)) {
@@ -829,7 +829,7 @@ mod tests {
     fn legacy_theme_overrides_apply_before_canonical_overrides() {
         let mut settings = default_theme_settings();
         settings.theme_overrides.insert(
-            "NovCode Dark".into(),
+            "Lineloft Dark".into(),
             style_with_colors(::settings::ThemeColorsContent {
                 text: Some("#ABCDEF".into()),
                 text_muted: Some("#123456".into()),
@@ -837,14 +837,14 @@ mod tests {
             }),
         );
         settings.theme_overrides.insert(
-            "NovCode Islands Dark".into(),
+            "Lineloft Islands Dark".into(),
             style_with_colors(::settings::ThemeColorsContent {
                 text: Some("#FEDCBA".into()),
                 ..Default::default()
             }),
         );
         let mut theme = theme_with_colors(Default::default());
-        theme.name = "NovCode Islands Dark".into();
+        theme.name = "Lineloft Islands Dark".into();
         let theme = settings.apply_theme_overrides(Arc::new(theme));
         assert_eq!(
             theme.colors().text,

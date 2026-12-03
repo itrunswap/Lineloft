@@ -888,7 +888,7 @@ const PYTHON_TEST_TARGET_TASK_VARIABLE: VariableName =
     VariableName::Custom(Cow::Borrowed("PYTHON_TEST_TARGET"));
 
 const PYTHON_ACTIVE_TOOLCHAIN_PATH: VariableName =
-    VariableName::Custom(Cow::Borrowed("PYTHON_ACTIVE_ZED_TOOLCHAIN"));
+    VariableName::Custom(Cow::Borrowed("PYTHON_ACTIVE_LINELOFT_TOOLCHAIN"));
 
 const PYTHON_MODULE_NAME_TASK_VARIABLE: VariableName =
     VariableName::Custom(Cow::Borrowed("PYTHON_MODULE_NAME"));
@@ -999,7 +999,7 @@ impl ContextProvider for PythonContextProvider {
                     },
                     // Run test(s) for a specific target within a file
                     TaskTemplate {
-                        label: "unittest $ZED_CUSTOM_PYTHON_TEST_TARGET".to_owned(),
+                        label: "unittest $LINELOFT_CUSTOM_PYTHON_TEST_TARGET".to_owned(),
                         command: PYTHON_ACTIVE_TOOLCHAIN_PATH.template_value(),
                         args: vec![
                             "-m".to_owned(),
@@ -1024,24 +1024,24 @@ impl ContextProvider for PythonContextProvider {
                         args: vec![
                             "-m".to_owned(),
                             "pytest".to_owned(),
-                            "--junitxml=.pytest_cache/novcode-results.xml".to_owned(),
+                            "--junitxml=.pytest_cache/lineloft-results.xml".to_owned(),
                             VariableName::File.template_value_with_whitespace(),
                         ],
                         cwd: Some(VariableName::WorktreeRoot.template_value()),
                         test_report: Some(task::test_report::TestReportConfig {
                             format: task::test_report::TestReportFormat::Junit,
-                            path: Some(".pytest_cache/novcode-results.xml".into()),
+                            path: Some(".pytest_cache/lineloft-results.xml".into()),
                         }),
                         ..TaskTemplate::default()
                     },
                     // Run test(s) for a specific target within a file
                     TaskTemplate {
-                        label: "pytest $ZED_CUSTOM_PYTHON_TEST_TARGET".to_owned(),
+                        label: "pytest $LINELOFT_CUSTOM_PYTHON_TEST_TARGET".to_owned(),
                         command: PYTHON_ACTIVE_TOOLCHAIN_PATH.template_value(),
                         args: vec![
                             "-m".to_owned(),
                             "pytest".to_owned(),
-                            "--junitxml=.pytest_cache/novcode-results.xml".to_owned(),
+                            "--junitxml=.pytest_cache/lineloft-results.xml".to_owned(),
                             PYTHON_TEST_TARGET_TASK_VARIABLE.template_value_with_whitespace(),
                         ],
                         cwd: Some(VariableName::WorktreeRoot.template_value()),
@@ -1051,7 +1051,7 @@ impl ContextProvider for PythonContextProvider {
                         ],
                         test_report: Some(task::test_report::TestReportConfig {
                             format: task::test_report::TestReportFormat::Junit,
-                            path: Some(".pytest_cache/novcode-results.xml".into()),
+                            path: Some(".pytest_cache/lineloft-results.xml".into()),
                         }),
                         ..TaskTemplate::default()
                     },

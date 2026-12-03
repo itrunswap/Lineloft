@@ -471,13 +471,13 @@ fn launch_script(
                     quote(&cwd.to_string_lossy())
                 ));
             }
-            script.push_str(&format!("$global:LASTEXITCODE = 0; & {invocation}; $novcodeExit = $LASTEXITCODE; if (-not $?) {{ if ($novcodeExit -eq 0) {{ $novcodeExit = 1 }} }}; if ($novcodeExit -ne 0) {{ Write-Output 'Launch stopped: the preceding step failed.'; exit $novcodeExit }}; "));
+            script.push_str(&format!("$global:LASTEXITCODE = 0; & {invocation}; $lineloftExit = $LASTEXITCODE; if (-not $?) {{ if ($lineloftExit -eq 0) {{ $lineloftExit = 1 }} }}; if ($lineloftExit -ne 0) {{ Write-Output 'Launch stopped: the preceding step failed.'; exit $lineloftExit }}; "));
         } else {
             script.push_str(&format!("printf '%s\\n' {}; (", quote(&message)));
             if let Some(cwd) = &step.cwd {
                 script.push_str(&format!("cd {} && ", quote(&cwd.to_string_lossy())));
             }
-            script.push_str(&format!("{invocation}); novcode_exit=$?; if [ \"$novcode_exit\" -ne 0 ]; then printf '%s\\n' 'Launch stopped: the preceding step failed.'; exit \"$novcode_exit\"; fi; "));
+            script.push_str(&format!("{invocation}); lineloft_exit=$?; if [ \"$lineloft_exit\" -ne 0 ]; then printf '%s\\n' 'Launch stopped: the preceding step failed.'; exit \"$lineloft_exit\"; fi; "));
         }
     }
     if is_windows {
@@ -640,7 +640,7 @@ mod tests {
     #[test]
     fn preparation_failure_prevents_launch_and_success_preserves_arguments_and_cwd() {
         let directory = tempfile::Builder::new()
-            .prefix("novcode launch ' spaces ")
+            .prefix("lineloft launch ' spaces ")
             .tempdir()
             .unwrap();
         let marker = directory.path().join("ran.txt");
@@ -716,7 +716,7 @@ mod tests {
                     LaunchStep {
                         command: "npm".into(),
                         args: vec!["run".into(), "build".into()],
-                        cwd: Some("$ZED_WORKTREE_ROOT/tools".into()),
+                        cwd: Some("$LINELOFT_WORKTREE_ROOT/tools".into()),
                     },
                     LaunchStep {
                         command: "npm".into(),
@@ -734,7 +734,7 @@ mod tests {
         let script = prepared.command.unwrap();
         assert!(script.contains(&root.join("tools").to_string_lossy().to_string()));
         assert!(script.contains(&directory.join("checks").to_string_lossy().to_string()));
-        assert!(!script.contains("$ZED_WORKTREE_ROOT"));
+        assert!(!script.contains("$LINELOFT_WORKTREE_ROOT"));
         assert_eq!(prepared.cwd, Some(directory));
     }
 }

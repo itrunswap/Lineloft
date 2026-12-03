@@ -15,8 +15,9 @@ use regex::Regex;
 use semver::Version;
 use serde::Deserialize;
 
-pub(crate) const ZED_ZIPPY_LOGIN: &str = "zed-zippy[bot]";
-pub(crate) const ZED_ZIPPY_EMAIL: &str = "234243425+zed-zippy[bot]@users.noreply.github.com";
+pub(crate) const LINELOFT_ZIPPY_LOGIN: &str = "lineloft-zippy[bot]";
+pub(crate) const LINELOFT_ZIPPY_EMAIL: &str =
+    "234243425+lineloft-zippy[bot]@users.noreply.github.com";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutomatedChangeKind {
@@ -27,8 +28,8 @@ pub enum AutomatedChangeKind {
 impl AutomatedChangeKind {
     pub(crate) fn expected_files(&self) -> &'static [&'static str] {
         match self {
-            Self::VersionBump => &["Cargo.lock", "crates/zed/Cargo.toml"],
-            Self::ReleaseChannelUpdate => &["crates/zed/RELEASE_CHANNEL"],
+            Self::VersionBump => &["Cargo.lock", "crates/lineloft/Cargo.toml"],
+            Self::ReleaseChannelUpdate => &["crates/lineloft/RELEASE_CHANNEL"],
         }
     }
 
@@ -198,8 +199,8 @@ impl Committer {
         }
     }
 
-    pub(crate) fn is_zed_zippy(&self) -> bool {
-        self.email == ZED_ZIPPY_EMAIL
+    pub(crate) fn is_lineloft_zippy(&self) -> bool {
+        self.email == LINELOFT_ZIPPY_EMAIL
     }
 }
 
@@ -673,7 +674,7 @@ mod tests {
     #[test]
     fn automated_change_detects_version_bump() {
         let line = format!(
-            "abc123{d}Zed Zippy{d}bot@test.com{d}Bump to 0.230.2 for @cole-miller",
+            "abc123{d}Lineloft Zippy{d}bot@test.com{d}Bump to 0.230.2 for @cole-miller",
             d = CommitDetails::FIELD_DELIMITER
         );
         let commit = CommitDetails::parse(&line, "").unwrap();
@@ -685,7 +686,7 @@ mod tests {
     #[test]
     fn automated_change_detects_stable_release_channel() {
         let line = format!(
-            "abc123{d}Zed Zippy{d}bot@test.com{d}v0.233.x stable for @cole-miller",
+            "abc123{d}Lineloft Zippy{d}bot@test.com{d}v0.233.x stable for @cole-miller",
             d = CommitDetails::FIELD_DELIMITER
         );
         let commit = CommitDetails::parse(&line, "").unwrap();
@@ -697,7 +698,7 @@ mod tests {
     #[test]
     fn automated_change_detects_preview_release_channel() {
         let line = format!(
-            "abc123{d}Zed Zippy{d}bot@test.com{d}v0.234.x preview for @cole-miller",
+            "abc123{d}Lineloft Zippy{d}bot@test.com{d}v0.234.x preview for @cole-miller",
             d = CommitDetails::FIELD_DELIMITER
         );
         let commit = CommitDetails::parse(&line, "").unwrap();
@@ -719,7 +720,7 @@ mod tests {
     #[test]
     fn automated_change_rejects_wrong_prefix() {
         let line = format!(
-            "abc123{d}Zed Zippy{d}bot@test.com{d}Fix thing for @cole-miller",
+            "abc123{d}Lineloft Zippy{d}bot@test.com{d}Fix thing for @cole-miller",
             d = CommitDetails::FIELD_DELIMITER
         );
         let commit = CommitDetails::parse(&line, "").unwrap();
@@ -729,7 +730,7 @@ mod tests {
     #[test]
     fn automated_change_rejects_trailing_text() {
         let line = format!(
-            "abc123{d}Zed Zippy{d}bot@test.com{d}Bump to 0.230.2 for @cole-miller extra",
+            "abc123{d}Lineloft Zippy{d}bot@test.com{d}Bump to 0.230.2 for @cole-miller extra",
             d = CommitDetails::FIELD_DELIMITER
         );
         let commit = CommitDetails::parse(&line, "").unwrap();
@@ -737,15 +738,15 @@ mod tests {
     }
 
     #[test]
-    fn committer_is_zed_zippy() {
-        let committer = Committer::new("Zed Zippy", ZED_ZIPPY_EMAIL);
-        assert!(committer.is_zed_zippy());
+    fn committer_is_lineloft_zippy() {
+        let committer = Committer::new("Lineloft Zippy", LINELOFT_ZIPPY_EMAIL);
+        assert!(committer.is_lineloft_zippy());
     }
 
     #[test]
-    fn committer_is_not_zed_zippy() {
+    fn committer_is_not_lineloft_zippy() {
         let committer = Committer::new("Alice", "alice@test.com");
-        assert!(!committer.is_zed_zippy());
+        assert!(!committer.is_lineloft_zippy());
     }
 
     #[test]

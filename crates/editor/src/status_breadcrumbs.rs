@@ -96,7 +96,7 @@ pub(super) fn render(
                 .on_click(move |_, window, cx| {
                     if let Some((editor, callback)) = editor
                         .upgrade()
-                        .zip(zed_actions::outline::TOGGLE_OUTLINE.get())
+                        .zip(lineloft_actions::outline::TOGGLE_OUTLINE.get())
                     {
                         callback(editor.to_any_view(), window, cx);
                     }

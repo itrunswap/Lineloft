@@ -1,6 +1,6 @@
-# Zed Schema Generator
+# Lineloft Schema Generator
 
-Prints various Zed schemas to stdout.
+Prints various Lineloft schemas to stdout.
 
 ## Usage
 

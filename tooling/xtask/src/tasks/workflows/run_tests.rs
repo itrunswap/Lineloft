@@ -146,9 +146,9 @@ pub(crate) fn run_tests() -> Workflow {
 /// Controls which features `orchestrate_impl` includes in the generated script.
 #[derive(PartialEq, Eq)]
 enum OrchestrateTarget {
-    /// For the main Zed repo: includes the cargo package filter and extension
+    /// For the main Lineloft repo: includes the cargo package filter and extension
     /// change detection, but no working-directory scoping.
-    ZedRepo,
+    LineloftRepo,
     /// For individual extension repos: scopes changed-file detection to the
     /// working directory, with no package filter or extension detection.
     Extension,
@@ -157,7 +157,7 @@ enum OrchestrateTarget {
 // Generates a bash script that checks changed files against regex patterns
 // and sets GitHub output variables accordingly
 pub fn orchestrate(rules: &[&PathCondition]) -> NamedJob {
-    orchestrate_impl(rules, OrchestrateTarget::ZedRepo)
+    orchestrate_impl(rules, OrchestrateTarget::LineloftRepo)
 }
 
 pub fn orchestrate_for_extension(rules: &[&PathCondition]) -> NamedJob {
@@ -211,7 +211,7 @@ fn orchestrate_impl(rules: &[&PathCondition], target: OrchestrateTarget) -> Name
 
     let mut outputs = IndexMap::new();
 
-    if target == OrchestrateTarget::ZedRepo {
+    if target == OrchestrateTarget::LineloftRepo {
         script.push_str(indoc::indoc! {r#"
         # Check for changes that require full rebuild (no filter)
         # Direct pushes to main/stable/preview always run full suite
@@ -302,7 +302,7 @@ fn orchestrate_impl(rules: &[&PathCondition], target: OrchestrateTarget) -> Name
         ));
     }
 
-    if target == OrchestrateTarget::ZedRepo {
+    if target == OrchestrateTarget::LineloftRepo {
         script.push_str(DETECT_CHANGED_EXTENSIONS_SCRIPT);
         script.push_str("echo \"changed_extensions=$EXTENSIONS_JSON\" >> \"$GITHUB_OUTPUT\"\n");
 
@@ -316,7 +316,7 @@ fn orchestrate_impl(rules: &[&PathCondition], target: OrchestrateTarget) -> Name
         .runs_on(runners::LINUX_SMALL)
         .with_repository_owner_guard()
         .outputs(outputs)
-        .when(target == OrchestrateTarget::ZedRepo, |this| {
+        .when(target == OrchestrateTarget::LineloftRepo, |this| {
             this.add_step(steps::harden_runner())
         })
         .add_step(steps::checkout_repo().with_deep_history_on_non_main())
@@ -415,7 +415,7 @@ pub(crate) fn fetch_ts_query_ls() -> Step<Run> {
 }
 
 pub(crate) enum RunContext {
-    ZedRepository,
+    LineloftRepository,
     Extension,
 }
 
@@ -425,12 +425,12 @@ pub(crate) fn run_ts_query_ls(context: RunContext) -> Step<Run> {
         "$GITHUB_WORKSPACE/ts_query_ls" format --check {directory} || {{
             echo "Found unformatted queries, please format them with ts_query_ls."
             echo "For easy use, install the Tree-sitter query extension:"
-            echo "zed://extension/tree-sitter-query"
+            echo "lineloft://extension/tree-sitter-query"
             false
         }}"#,
         directory = match context {
             RunContext::Extension => "languages",
-            RunContext::ZedRepository => ".",
+            RunContext::LineloftRepository => ".",
         }
     ))
 }
@@ -458,7 +458,7 @@ fn check_style() -> NamedJob {
             .add_step(steps::script("./script/check-keymaps"))
             .add_step(check_for_typos())
             .add_step(fetch_ts_query_ls())
-            .add_step(run_ts_query_ls(RunContext::ZedRepository)),
+            .add_step(run_ts_query_ls(RunContext::LineloftRepository)),
     )
 }
 

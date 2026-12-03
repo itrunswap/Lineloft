@@ -1,5 +1,5 @@
 use crate::multibuffer_hint::MultibufferHint;
-use client::{Client, UserStore, zed_urls};
+use client::{Client, UserStore, lineloft_urls};
 use cloud_api_types::Plan;
 use db::kvp::KeyValueStore;
 use fs::Fs;
@@ -16,10 +16,11 @@ use serde::Deserialize;
 use settings::{SettingsStore, VsCodeSettingsSource};
 use std::sync::Arc;
 use ui::{
-    Divider, KeyBinding, ParentElement as _, StatefulInteractiveElement, Vector, VectorName,
-    WithScrollbar as _, prelude::*, rems_from_px,
+    Divider, KeyBinding, ParentElement as _, StatefulInteractiveElement, WithScrollbar as _,
+    prelude::*, rems_from_px,
 };
 
+use lineloft_actions::OpenOnboarding;
 pub use workspace::welcome::ShowWelcome;
 use workspace::welcome::WelcomePage;
 use workspace::{
@@ -29,7 +30,6 @@ use workspace::{
     notifications::NotifyResultExt as _,
     open_new, register_serializable_item, with_active_or_new_workspace,
 };
-use zed_actions::OpenOnboarding;
 
 mod base_keymap_picker;
 mod basics_page;
@@ -38,7 +38,7 @@ mod theme_preview;
 
 /// Imports settings from Visual Studio Code.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Deserialize, JsonSchema, Action)]
-#[action(namespace = zed)]
+#[action(namespace = lineloft)]
 #[serde(deny_unknown_fields)]
 pub struct ImportVsCodeSettings {
     #[serde(default)]
@@ -47,7 +47,7 @@ pub struct ImportVsCodeSettings {
 
 /// Imports settings from Cursor editor.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Deserialize, JsonSchema, Action)]
-#[action(namespace = zed)]
+#[action(namespace = lineloft)]
 #[serde(deny_unknown_fields)]
 pub struct ImportCursorSettings {
     #[serde(default)]
@@ -63,7 +63,7 @@ actions!(
         Finish,
         /// Sign in while in the onboarding flow.
         SignIn,
-        /// Open the user account in zed.dev while in the onboarding flow.
+        /// Open the user account in lineloft.dev while in the onboarding flow.
         OpenAccount,
         /// Resets the welcome screen hints to their initial state.
         ResetHints
@@ -225,7 +225,7 @@ impl Onboarding {
         let client = Client::global(cx);
         let status = *client.status().borrow();
         let plan = workspace.user_store().read(cx).plan();
-        let zed_agent_state = if status.is_signed_out()
+        let lineloft_agent_state = if status.is_signed_out()
             || matches!(
                 status,
                 client::Status::AuthenticationError | client::Status::ConnectionError
@@ -235,12 +235,12 @@ impl Onboarding {
             "signing_in"
         } else {
             match plan {
-                Some(Plan::ZedPro) => "pro",
-                Some(Plan::ZedProTrial) => "trial",
-                Some(Plan::ZedBusiness) => "business",
-                Some(Plan::ZedVip) => "vip",
-                Some(Plan::ZedStudent) => "student",
-                Some(Plan::ZedFree) | None => "free",
+                Some(Plan::LineloftPro) => "pro",
+                Some(Plan::LineloftProTrial) => "trial",
+                Some(Plan::LineloftBusiness) => "business",
+                Some(Plan::LineloftVip) => "vip",
+                Some(Plan::LineloftStudent) => "student",
+                Some(Plan::LineloftFree) | None => "free",
             }
         };
         let agents_installed = basics_page::FEATURED_AGENT_IDS
@@ -250,7 +250,7 @@ impl Onboarding {
             .collect::<Vec<_>>();
         telemetry::event!(
             "Welcome Agent Setup Viewed",
-            zed_agent = zed_agent_state,
+            lineloft_agent = lineloft_agent_state,
             agents_installed = agents_installed,
         );
 
@@ -295,7 +295,7 @@ impl Onboarding {
 
     fn handle_open_account(_: &OpenAccount, _: &mut Window, cx: &mut App) {
         if product_config::CLOUD_ACCOUNTS {
-            cx.open_url(&zed_urls::account_url(cx));
+            cx.open_url(&lineloft_urls::account_url(cx));
         }
     }
 
@@ -350,23 +350,23 @@ impl Render for Onboarding {
                                     .child(
                                         h_flex()
                                             .gap_4()
-                                            .child(Vector::square(
-                                                VectorName::NovcodeLogo,
-                                                rems(2.5),
-                                            ))
+                                            .child(
+                                                gpui::img("images/lineloft_badge.png")
+                                                    .size(rems(2.5)),
+                                            )
                                             .child(
                                                 v_flex()
                                                     .child(
                                                         Headline::new(translate(
                                                             cx,
-                                                            "Welcome to NovCode",
+                                                            "Welcome to Lineloft",
                                                         ))
                                                         .size(HeadlineSize::Small),
                                                     )
                                                     .child(
                                                         Label::new(translate(
                                                             cx,
-                                                            "A multi-language editor, built on Zed",
+                                                            "A multi-language code editor",
                                                         ))
                                                         .color(Color::Muted)
                                                         .size(LabelSize::Small)

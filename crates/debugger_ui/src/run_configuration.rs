@@ -507,7 +507,7 @@ impl RunConfiguration {
             };
             let path = match saved_source {
                 Some(TaskSourceKind::AbsPath { abs_path, .. }) => abs_path.clone(),
-                Some(TaskSourceKind::Worktree { id, directory_in_worktree, .. }) if directory_in_worktree.as_unix_str().ends_with(".novcode") => {
+                Some(TaskSourceKind::Worktree { id, directory_in_worktree, .. }) if directory_in_worktree.as_unix_str().ends_with(".lineloft") => {
                     workspace.absolute_path_of_worktree(*id, cx).context("Project folder is no longer open")?.join(directory_in_worktree.as_std_path()).join(configuration.file_name())
                 }
                 _ => workspace.absolute_path_of_worktree(root.context("Open a project folder before creating a configuration")?, cx).context("Project folder is no longer open")?.join(paths::local_settings_folder_name()).join(configuration.file_name()),
@@ -1369,8 +1369,8 @@ impl Render for RunConfiguration {
                 .child(form_row(translate(cx, "Environment"), environment))
                 .child(h_flex().gap_2().child(Label::new(translate(cx, "JDK, Maven and interpreters inherit project settings.")).size(LabelSize::Small).color(Color::Muted))
                     .child(Button::new("run-toolchains", translate(cx, "Project Toolchains…")).on_click(cx.listener(|this, _, window, cx| {
-                        let target = this.active_project_path(cx).map(|path| zed_actions::OpenSettingsAtTarget::Project { worktree_id: path.worktree_id.to_usize() });
-                        window.dispatch_action(zed_actions::OpenSettingsPage { page: "Toolchains".into(), target }.boxed_clone(), cx);
+                        let target = this.active_project_path(cx).map(|path| lineloft_actions::OpenSettingsAtTarget::Project { worktree_id: path.worktree_id.to_usize() });
+                        window.dispatch_action(lineloft_actions::OpenSettingsPage { page: "Toolchains".into(), target }.boxed_clone(), cx);
                     }))))
                 .child(form_row(translate(cx, "Before launch"), preparation))
                 .child(div().debug_selector(|| "run-advanced-options".into()).child(Button::new("run-advanced", if self.advanced { translate(cx, "Hide Advanced Options") } else { translate(cx, "Advanced Options") }).on_click(cx.listener(|this, _, _, cx| { this.advanced = !this.advanced; cx.notify(); }))))
@@ -1409,7 +1409,7 @@ mod tests {
         fs.insert_tree(path!("/reactor"), json!({
             "pom.xml": "<project><packaging>pom</packaging><modules><module>app</module><module>common</module></modules></project>",
             "app": {"pom.xml":"<project/>","src":{"main":{"java":{"example":{"App.java": "package example; @SpringBootApplication public class App { public static void main(String[] args) {} }", "Utility.java":"package example; class Utility { public static void main(String[] args) {} }"}}}}},
-            "common": {"pom.xml":"<project/>"}, ".novcode":{"tasks.json":"[]"}
+            "common": {"pom.xml":"<project/>"}, ".lineloft":{"tasks.json":"[]"}
         })).await;
         let project = Project::test(fs.clone(), [path!("/reactor").as_ref()], cx).await;
         let window = crate::tests::init_test_workspace(&project, cx).await;
@@ -1469,7 +1469,7 @@ mod tests {
             .await
             .unwrap();
         let saved = fs
-            .load(std::path::Path::new(path!("/reactor/.novcode/tasks.json")))
+            .load(std::path::Path::new(path!("/reactor/.lineloft/tasks.json")))
             .await
             .unwrap();
         let tasks: Vec<TaskTemplate> = serde_json::from_str(&saved).unwrap();
@@ -1541,7 +1541,7 @@ mod tests {
         let fs = FakeFs::new(cx.executor());
         fs.insert_tree(
             path!("/project"),
-            json!({"main.py": "print('hello')", "module": {"pom.xml": "<project/>"}, ".novcode": {"tasks.json": "[]"}}),
+            json!({"main.py": "print('hello')", "module": {"pom.xml": "<project/>"}, ".lineloft": {"tasks.json": "[]"}}),
         )
         .await;
         let project = Project::test(fs.clone(), [path!("/project").as_ref()], cx).await;
@@ -1593,7 +1593,7 @@ mod tests {
             .await
             .unwrap();
         let saved = fs
-            .load(std::path::Path::new(path!("/project/.novcode/tasks.json")))
+            .load(std::path::Path::new(path!("/project/.lineloft/tasks.json")))
             .await
             .unwrap();
         let value: Value = serde_json::from_str(&saved).unwrap();
@@ -1620,7 +1620,7 @@ mod tests {
             .await
             .unwrap();
         let saved = fs
-            .load(std::path::Path::new(path!("/project/.novcode/tasks.json")))
+            .load(std::path::Path::new(path!("/project/.lineloft/tasks.json")))
             .await
             .unwrap();
         let tasks: Vec<TaskTemplate> = serde_json::from_str(&saved).unwrap();

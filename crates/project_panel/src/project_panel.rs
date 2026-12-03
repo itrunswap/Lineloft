@@ -31,6 +31,10 @@ use gpui::{
 };
 use itertools::Itertools;
 use language::DiagnosticSeverity;
+use lineloft_actions::{
+    project_panel::{Toggle, ToggleFocus},
+    workspace::OpenWithSystem,
+};
 use markdown_preview::markdown_preview_view::MarkdownPreviewView;
 use menu::{Confirm, SelectFirst, SelectLast, SelectNext, SelectPrevious};
 use notifications::status_toast::StatusToast;
@@ -83,10 +87,6 @@ use workspace::{
     workbench_layout::WorkbenchTokens,
 };
 use worktree::CreatedEntry;
-use zed_actions::{
-    project_panel::{Toggle, ToggleFocus},
-    workspace::OpenWithSystem,
-};
 
 use crate::{
     project_panel_settings::ProjectPanelScrollbarProxy,
@@ -1315,11 +1315,11 @@ impl ProjectPanel {
                             .separator()
                             .action(
                                 locale.text("Copy Path"),
-                                Box::new(zed_actions::workspace::CopyPath),
+                                Box::new(lineloft_actions::workspace::CopyPath),
                             )
                             .action(
                                 locale.text("Copy Relative Path"),
-                                Box::new(zed_actions::workspace::CopyRelativePath),
+                                Box::new(lineloft_actions::workspace::CopyRelativePath),
                             )
                             .when(has_git_repo, |menu| {
                                 menu.separator()
@@ -4149,7 +4149,7 @@ impl ProjectPanel {
 
     fn copy_path(
         &mut self,
-        _: &zed_actions::workspace::CopyPath,
+        _: &lineloft_actions::workspace::CopyPath,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -4177,7 +4177,7 @@ impl ProjectPanel {
 
     fn copy_relative_path(
         &mut self,
-        _: &zed_actions::workspace::CopyRelativePath,
+        _: &lineloft_actions::workspace::CopyRelativePath,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -4377,7 +4377,7 @@ impl ProjectPanel {
                     None => {
                         // File at root, open search with empty filter
                         window.dispatch_action(
-                            Box::new(zed_actions::search::NewSearchInDirectory::default()),
+                            Box::new(lineloft_actions::search::NewSearchInDirectory::default()),
                             cx,
                         );
                         return;
@@ -4396,7 +4396,7 @@ impl ProjectPanel {
                 .display(self.project.read(cx).path_style(cx))
                 .into_owned();
             window.dispatch_action(
-                Box::new(zed_actions::search::NewSearchInDirectory { directory }),
+                Box::new(lineloft_actions::search::NewSearchInDirectory { directory }),
                 cx,
             );
         }
@@ -8747,7 +8747,7 @@ fn diagnostic_click_target(entry: ProjectEntryId, standalone: bool) -> impl Into
         .on_click(move |_, window, cx| {
             cx.stop_propagation();
             window.dispatch_action(
-                Box::new(zed_actions::ShowEntryDiagnostics {
+                Box::new(lineloft_actions::ShowEntryDiagnostics {
                     entry_id: entry.to_proto(),
                 }),
                 cx,

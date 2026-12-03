@@ -25,7 +25,7 @@ pub struct MainClass {
 /// Older releases of the Java extension use an optional outer class between
 /// two dots. Give each runnable tag a label matching its captured class names.
 pub fn normalize_test_method_labels(templates: &mut Vec<TaskTemplate>) {
-    const LEGACY: &str = "$ZED_CUSTOM_java_class_name.${ZED_CUSTOM_java_outer_class_name:}.$ZED_CUSTOM_java_method_name";
+    const LEGACY: &str = "$LINELOFT_CUSTOM_java_class_name.${LINELOFT_CUSTOM_java_outer_class_name:}.$LINELOFT_CUSTOM_java_method_name";
     const METHOD: &str = "java-test-method";
     const NESTED_METHOD: &str = "java-test-method-nested";
     let Some(template) = templates.iter_mut().find(|template| {
@@ -37,10 +37,10 @@ pub fn normalize_test_method_labels(templates: &mut Vec<TaskTemplate>) {
         return;
     };
     let mut nested = template.clone();
-    template.label = "$ZED_CUSTOM_java_class_name.$ZED_CUSTOM_java_method_name".into();
+    template.label = "$LINELOFT_CUSTOM_java_class_name.$LINELOFT_CUSTOM_java_method_name".into();
     template.tags.retain(|tag| tag == METHOD);
     nested.label =
-        "$ZED_CUSTOM_java_outer_class_name.$ZED_CUSTOM_java_class_name.$ZED_CUSTOM_java_method_name"
+        "$LINELOFT_CUSTOM_java_outer_class_name.$LINELOFT_CUSTOM_java_class_name.$LINELOFT_CUSTOM_java_method_name"
             .into();
     nested.tags.retain(|tag| tag == NESTED_METHOD);
     templates.push(nested);
@@ -74,9 +74,9 @@ pub(crate) fn reconcile_file_history(
         }
         let env = &task.resolved.env;
         Some((
-            env.get("ZED_FILE")?.clone(),
+            env.get("LINELOFT_FILE")?.clone(),
             task.resolved_label.clone(),
-            env.get("ZED_CUSTOM_java_outer_class_name")
+            env.get("LINELOFT_CUSTOM_java_outer_class_name")
                 .cloned()
                 .unwrap_or_default(),
         ))
@@ -182,14 +182,16 @@ pub fn native_template(source: &TaskSourceKind, mut template: TaskTemplate) -> T
         && template.java.is_none()
     {
         template.command = "java".into();
-        template.tab_title.get_or_insert_with(|| "$ZED_STEM".into());
+        template
+            .tab_title
+            .get_or_insert_with(|| "$LINELOFT_STEM".into());
         template.args.clear();
         template.shell = Shell::System;
         template.literal_args = true;
         template.save = SaveStrategy::All;
-        template.cwd = Some("$ZED_WORKTREE_ROOT".into());
+        template.cwd = Some("$LINELOFT_WORKTREE_ROOT".into());
         template.java = Some(JavaLaunch {
-            source_file: Some("$ZED_FILE".into()),
+            source_file: Some("$LINELOFT_FILE".into()),
             ..Default::default()
         });
     }
@@ -415,7 +417,7 @@ pub async fn configure_run(
         && let Some(source) = &source
     {
         let candidates = parse_main_classes(&read_source(fs, source).await?, source);
-        let class = run.env.get("ZED_CUSTOM_java_class_name");
+        let class = run.env.get("LINELOFT_CUSTOM_java_class_name");
         main = if let Some(class) = class {
             candidates
                 .iter()
@@ -445,7 +447,7 @@ pub async fn configure_run(
         );
     }
     run.tab.module = Some(module.clone());
-    if template.tab_title.as_deref() == Some("$ZED_STEM")
+    if template.tab_title.as_deref() == Some("$LINELOFT_STEM")
         && template.tags.iter().any(|tag| tag == "java-main")
         && let Some(name) = main.as_deref().and_then(|class| class.rsplit('.').next())
     {
@@ -514,7 +516,7 @@ pub async fn configure_run(
             } else {
                 // Keep arbitrary program arguments out of mvn.cmd's second round of
                 // command-line parsing. Maven resolves this environment property itself.
-                "-Dexec.args=${env.NOVCODE_JAVA_ARGUMENTS}".into()
+                "-Dexec.args=${env.LINELOFT_JAVA_ARGUMENTS}".into()
             };
             run.args = vec![
                 "-f".into(),
@@ -542,7 +544,7 @@ pub async fn configure_run(
                 environment.apply_run(run, &template.env)?;
             }
             if !program_arguments.is_empty() {
-                run.env.insert("NOVCODE_JAVA_ARGUMENTS".into(), arguments);
+                run.env.insert("LINELOFT_JAVA_ARGUMENTS".into(), arguments);
             }
         }
         return Ok(true);
@@ -664,15 +666,15 @@ mod tests {
         assert!(native.literal_args);
         assert_eq!(
             native.java.unwrap().source_file.as_deref(),
-            Some("$ZED_FILE")
+            Some("$LINELOFT_FILE")
         );
     }
 
     #[gpui::test]
-    #[ignore = "Requires NOVCODE_JAVA_EXTENSION_DIR pointing to the installed Java extension"]
+    #[ignore = "Requires LINELOFT_JAVA_EXTENSION_DIR pointing to the installed Java extension"]
     fn run_picker_uses_installed_java_gutter_queries(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext as _;
-        let extension = PathBuf::from(std::env::var_os("NOVCODE_JAVA_EXTENSION_DIR").unwrap());
+        let extension = PathBuf::from(std::env::var_os("LINELOFT_JAVA_EXTENSION_DIR").unwrap());
         let assets = extension.join("languages/java");
         let wasm = std::fs::read(extension.join("grammars/java.wasm")).unwrap();
         let grammar = language::with_parser(|parser| {
@@ -910,7 +912,7 @@ mod tests {
     #[ignore = "Requires an explicitly provisioned local Maven fixture and JDK"]
     async fn run_provisioned_maven_fixture(cx: &mut gpui::TestAppContext) {
         cx.executor().allow_parking();
-        let root = PathBuf::from(std::env::var("NOVCODE_JAVA_FIXTURE").expect("fixture path"));
+        let root = PathBuf::from(std::env::var("LINELOFT_JAVA_FIXTURE").expect("fixture path"));
         let config: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(root.join("qa.json")).unwrap()).unwrap();
         let fs: Arc<dyn Fs> = fs::RealFs::new(None, cx.executor());
@@ -953,8 +955,8 @@ mod tests {
             );
             std::fs::write(root.join(format!("{}.log", template.label)), &output_text).unwrap();
             assert!(output.status.success(), "{}: {output_text}", template.label);
-            assert!(output_text.contains("NOVCODE_REACTOR_RUN_OK"));
-            assert!(output_text.contains("NOVCODE_CWD_OK"));
+            assert!(output_text.contains("LINELOFT_REACTOR_RUN_OK"));
+            assert!(output_text.contains("LINELOFT_CWD_OK"));
         }
     }
 }

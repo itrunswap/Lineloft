@@ -1,19 +1,19 @@
 ---
 title: Installing Extensions
-description: "Browse, install, and manage extensions from the Zed Extension Gallery."
+description: "Browse, install, and manage extensions from the Lineloft Extension Gallery."
 ---
 
 # Installing Extensions {#installing-extensions}
 
-Extensions add functionality to Zed, including languages, themes, and AI tools. Browse and install them from the Extension Gallery.
+Extensions add functionality to Lineloft, including languages, themes, and AI tools. Browse and install compatible extensions from the Extension Gallery. The gallery uses the public extension registry unless a registry is configured using `server_url`.
 
-Open the Extension Gallery with {#kb zed::Extensions}, or select "Zed > Extensions" from the menu bar.
+Open the Extension Gallery with {#kb lineloft::Extensions}, or select "Lineloft > Extensions" from the menu bar.
 
 ## Installation Location
 
-- On macOS, extensions are installed in `~/Library/Application Support/Zed/extensions`.
-- On Linux, they are installed in either `$XDG_DATA_HOME/zed/extensions` or `~/.local/share/zed/extensions`.
-- On Windows, the directory is `%LOCALAPPDATA%\Zed\extensions`.
+- On macOS, extensions are installed in `~/Library/Application Support/Lineloft/extensions`.
+- On Linux, they are installed in either `$XDG_DATA_HOME/lineloft/extensions` or `~/.local/share/lineloft/extensions`.
+- On Windows, the directory is `%LOCALAPPDATA%\Lineloft\extensions`.
 
 This directory contains two subdirectories:
 

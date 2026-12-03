@@ -57,7 +57,7 @@ impl JsDebugAdapter {
             .context("Missing JavaScript debugger version")?;
         let directory = adapter_path.join(format!("{}_{}", self.name(), version));
         anyhow::ensure!(
-            smol::fs::metadata(directory.join(".novcode-complete"))
+            smol::fs::metadata(directory.join(".lineloft-complete"))
                 .await
                 .is_ok(),
             "Fixed JavaScript debugger is not installed"
@@ -229,17 +229,20 @@ impl DebugAdapter for JsDebugAdapter {
         DebugAdapterName(Self::ADAPTER_NAME.into())
     }
 
-    async fn config_from_zed_format(&self, zed_scenario: ZedDebugConfig) -> Result<DebugScenario> {
+    async fn config_from_lineloft_format(
+        &self,
+        lineloft_scenario: LineloftDebugConfig,
+    ) -> Result<DebugScenario> {
         let mut args = json!({
             "type": "pwa-node",
-            "request": match zed_scenario.request {
+            "request": match lineloft_scenario.request {
                 DebugRequest::Launch(_) => "launch",
                 DebugRequest::Attach(_) => "attach",
             },
         });
 
         let map = args.as_object_mut().unwrap();
-        match &zed_scenario.request {
+        match &lineloft_scenario.request {
             DebugRequest::Attach(attach) => {
                 map.insert("processId".into(), attach.process_id.into());
             }
@@ -257,7 +260,7 @@ impl DebugAdapter for JsDebugAdapter {
                     map.insert("env".into(), launch.env_json());
                 }
 
-                if let Some(stop_on_entry) = zed_scenario.stop_on_entry {
+                if let Some(stop_on_entry) = lineloft_scenario.stop_on_entry {
                     map.insert("stopOnEntry".into(), stop_on_entry.into());
                 }
                 if let Some(cwd) = launch.cwd.as_ref() {
@@ -268,8 +271,8 @@ impl DebugAdapter for JsDebugAdapter {
 
         Ok(DebugScenario {
             before_launch: Default::default(),
-            adapter: zed_scenario.adapter,
-            label: zed_scenario.label,
+            adapter: lineloft_scenario.adapter,
+            label: lineloft_scenario.label,
             build: None,
             config: args,
             tcp_connection: None,
@@ -357,7 +360,7 @@ impl DebugAdapter for JsDebugAdapter {
                                     "items": {
                                         "type": "string"
                                     },
-                                    "default": ["${ZED_WORKTREE_ROOT}/**/*.js", "!**/node_modules/**"]
+                                    "default": ["${LINELOFT_WORKTREE_ROOT}/**/*.js", "!**/node_modules/**"]
                                 },
                                 "sourceMaps": {
                                     "type": "boolean",
@@ -403,7 +406,7 @@ impl DebugAdapter for JsDebugAdapter {
                                 "webRoot": {
                                     "type": "string",
                                     "description": "Workspace absolute path to the webserver root",
-                                    "default": "${ZED_WORKTREE_ROOT}"
+                                    "default": "${LINELOFT_WORKTREE_ROOT}"
                                 },
                                 "userDataDir": {
                                     "type": ["string", "boolean"],
@@ -491,7 +494,7 @@ impl DebugAdapter for JsDebugAdapter {
                                     "items": {
                                         "type": "string"
                                     },
-                                    "default": ["${ZED_WORKTREE_ROOT}/**/*.js", "!**/node_modules/**"]
+                                    "default": ["${LINELOFT_WORKTREE_ROOT}/**/*.js", "!**/node_modules/**"]
                                 },
                                 "url": {
                                     "type": "string",
@@ -500,7 +503,7 @@ impl DebugAdapter for JsDebugAdapter {
                                 "webRoot": {
                                     "type": "string",
                                     "description": "Workspace absolute path to the webserver root",
-                                    "default": "${ZED_WORKTREE_ROOT}"
+                                    "default": "${LINELOFT_WORKTREE_ROOT}"
                                 },
                                 "skipFiles": {
                                     "type": "array",

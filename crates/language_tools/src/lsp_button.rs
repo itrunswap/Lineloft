@@ -337,11 +337,11 @@ impl LanguageServerState {
                                     None,
                                     move |window, cx| {
                                         window.dispatch_action(
-                                            zed_actions::OpenSettingsAt {
+                                            lineloft_actions::OpenSettingsAt {
                                                 path: "project_environment.maven_settings"
                                                     .to_owned(),
                                                 target: Some(
-                                                    zed_actions::OpenSettingsAtTarget::Project {
+                                                    lineloft_actions::OpenSettingsAtTarget::Project {
                                                         worktree_id: id.to_usize(),
                                                     },
                                                 ),
@@ -497,7 +497,7 @@ impl LanguageServerState {
                     None,
                     move |window, cx| {
                         window.dispatch_action(
-                            zed_actions::SetProjectSmartMode {
+                            lineloft_actions::SetProjectSmartMode {
                                 worktree_id: id.to_usize(),
                                 enabled: Some(!enabled),
                             }
@@ -627,9 +627,11 @@ impl LanguageServerState {
                 ));
             }
             settings_target =
-                root_id.map(|worktree_id| zed_actions::OpenSettingsAtTarget::Project {
-                    worktree_id: worktree_id.to_usize(),
-                });
+                root_id.map(
+                    |worktree_id| lineloft_actions::OpenSettingsAtTarget::Project {
+                        worktree_id: worktree_id.to_usize(),
+                    },
+                );
         } else {
             menu = menu.entry(translate(cx, "Service Resources…"), None, |window, cx| {
                 window
@@ -1194,7 +1196,7 @@ impl LanguageServerState {
                             None,
                             move |window, cx| {
                                 window.dispatch_action(
-                                    zed_actions::OpenSettingsPage {
+                                    lineloft_actions::OpenSettingsPage {
                                         page: "Toolchains".into(),
                                         target: settings_target.clone(),
                                     }
@@ -1219,7 +1221,7 @@ impl LanguageServerState {
                             None,
                             move |window, cx| {
                                 window.dispatch_action(
-                                    zed_actions::SetProjectSmartMode {
+                                    lineloft_actions::SetProjectSmartMode {
                                         worktree_id: id.to_usize(),
                                         enabled: None,
                                     }
@@ -2063,7 +2065,7 @@ impl Render for LspButton {
                 .with_handle(self.popover_menu_handle.clone())
                 .trigger_with_tooltip(
                     IconButton::new(
-                        "zed-lsp-tool-button",
+                        "lineloft-lsp-tool-button",
                         if fleet {
                             IconName::WorkbenchLightning
                         } else {
@@ -2302,37 +2304,37 @@ mod tests {
         let node_server = lsp::LanguageServerBinary {
             path: "/usr/bin/node".into(),
             arguments: vec![
-                "/zed/languages/basedpyright/langserver.index.js".into(),
+                "/lineloft/languages/basedpyright/langserver.index.js".into(),
                 "--stdio".into(),
             ],
             env: None,
         };
         assert_eq!(
             tooltip_for_server_binary(&node_server, PathStyle::Unix),
-            "/zed/languages/basedpyright/langserver.index.js (node)"
+            "/lineloft/languages/basedpyright/langserver.index.js (node)"
         );
 
         let node_server_windows = lsp::LanguageServerBinary {
                 path: "C:\\Program Files\\nodejs\\node.exe".into(),
                 arguments: vec![
-                    "C:\\Users\\Zed\\languages\\basedpyright\\node_modules/basedpyright/langserver.index.js".into(),
+                    "C:\\Users\\Lineloft\\languages\\basedpyright\\node_modules/basedpyright/langserver.index.js".into(),
                     "--stdio".into(),
                 ],
                 env: None
         };
         assert_eq!(
             tooltip_for_server_binary(&node_server_windows, PathStyle::Windows),
-            "C:\\Users\\Zed\\languages\\basedpyright\\node_modules\\basedpyright\\langserver.index.js (node)"
+            "C:\\Users\\Lineloft\\languages\\basedpyright\\node_modules\\basedpyright\\langserver.index.js (node)"
         );
 
         let python_server = lsp::LanguageServerBinary {
             path: "/usr/bin/python3".into(),
-            arguments: vec!["/zed/languages/pylsp/pylsp".into(), "--stdio".into()],
+            arguments: vec!["/lineloft/languages/pylsp/pylsp".into(), "--stdio".into()],
             env: None,
         };
         assert_eq!(
             tooltip_for_server_binary(&python_server, PathStyle::Unix),
-            "/zed/languages/pylsp/pylsp (python)"
+            "/lineloft/languages/pylsp/pylsp (python)"
         );
 
         let standalone_server = lsp::LanguageServerBinary {
@@ -2349,14 +2351,14 @@ mod tests {
             path: "/usr/bin/node".into(),
             arguments: vec![
                 "--max-old-space-size=8192".into(),
-                "/zed/languages/eslint/server.js".into(),
+                "/lineloft/languages/eslint/server.js".into(),
                 "--stdio".into(),
             ],
             env: None,
         };
         assert_eq!(
             tooltip_for_server_binary(&flagged_node_server, PathStyle::Unix),
-            "/zed/languages/eslint/server.js (node)"
+            "/lineloft/languages/eslint/server.js (node)"
         );
     }
 }

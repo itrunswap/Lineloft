@@ -42,7 +42,7 @@ const URL_PREFIX: [&str; 5] = [
 struct Detect;
 
 trait InstalledApp {
-    fn zed_version_string(&self) -> String;
+    fn lineloft_version_string(&self) -> String;
     fn launch(&self, ipc_url: String, user_data_dir: Option<&str>) -> anyhow::Result<()>;
     fn run_foreground(
         &self,
@@ -56,19 +56,19 @@ trait InstalledApp {
 #[command(
     name = product_config::BINARY_NAME,
     disable_version_flag = true,
-    before_help = "The NovCode CLI binary.
-This CLI is a separate binary that invokes NovCode.
+    before_help = "The Lineloft CLI binary.
+This CLI is a separate binary that invokes Lineloft.
 
 Examples:
-    `novcode`
-          Simply opens NovCode
-    `novcode --foreground`
+    `lineloft`
+          Simply opens Lineloft
+    `lineloft --foreground`
           Runs in foreground (shows all logs)
-    `novcode path-to-your-project`
-          Open your project in NovCode
-    `novcode -n path-to-file `
+    `lineloft path-to-your-project`
+          Open your project in Lineloft
+    `lineloft -n path-to-file `
           Open file/folder in a new window",
-    after_help = "To read from stdin, append '-', e.g. 'ps axf | novcode -'"
+    after_help = "To read from stdin, append '-', e.g. 'ps axf | lineloft -'"
 )]
 struct Args {
     /// Wait for all of the given paths to be opened/closed before exiting.
@@ -85,7 +85,7 @@ struct Args {
     /// Reuse an existing window, replacing its workspace
     #[arg(short, long, overrides_with_all = ["add", "new", "existing", "classic"], hide = true)]
     reuse: bool,
-    /// Open in existing NovCode window
+    /// Open in existing Lineloft window
     #[arg(short = 'e', long = "existing", overrides_with_all = ["add", "new", "reuse", "classic"])]
     existing: bool,
     /// Use the classic open behavior: new window for directories, reuse for files
@@ -93,32 +93,32 @@ struct Args {
     classic: bool,
     /// Sets a custom directory for all user data (e.g., database, extensions, logs).
     /// This overrides the default platform-specific data directory location:
-    #[cfg_attr(target_os = "macos", doc = "`~/Library/Application Support/NovCode`.")]
-    #[cfg_attr(target_os = "windows", doc = "`%LOCALAPPDATA%\\NovCode`.")]
+    #[cfg_attr(target_os = "macos", doc = "`~/Library/Application Support/Lineloft`.")]
+    #[cfg_attr(target_os = "windows", doc = "`%LOCALAPPDATA%\\Lineloft`.")]
     #[cfg_attr(
         not(any(target_os = "windows", target_os = "macos")),
-        doc = "`$XDG_DATA_HOME/novcode`."
+        doc = "`$XDG_DATA_HOME/lineloft`."
     )]
     #[arg(long, value_name = "DIR", value_hint = clap::ValueHint::DirPath)]
     user_data_dir: Option<String>,
-    /// The paths to open in NovCode (space-separated).
+    /// The paths to open in Lineloft (space-separated).
     ///
     /// Use `path:line:column` syntax to open a file at the given line and column.
     #[arg(trailing_var_arg = true, value_hint = clap::ValueHint::AnyPath)]
     paths_with_position: Vec<String>,
-    /// Print NovCode's version and the app path.
+    /// Print Lineloft's version and the app path.
     #[arg(short, long)]
     version: bool,
-    /// Run NovCode in the foreground (useful for debugging)
+    /// Run Lineloft in the foreground (useful for debugging)
     #[arg(long)]
     foreground: bool,
-    /// Custom path to NovCode.app or the NovCode binary
-    #[arg(long = "app", visible_alias = "zed")]
-    zed: Option<PathBuf>,
+    /// Custom path to Lineloft.app or the Lineloft binary
+    #[arg(long = "app", visible_alias = "lineloft")]
+    lineloft: Option<PathBuf>,
     #[arg(long, hide = true)]
     dev_server_token: Option<String>,
     /// The username and WSL distribution to use when opening paths. If not specified,
-    /// NovCode will attempt to open the paths directly.
+    /// Lineloft will attempt to open the paths directly.
     ///
     /// The username is optional, and if not specified, the default user for the distribution
     /// will be used.
@@ -129,7 +129,7 @@ struct Args {
     #[cfg(target_os = "windows")]
     #[arg(long, value_name = "USER@DISTRO")]
     wsl: Option<String>,
-    /// Not supported in NovCode CLI, only supported on NovCode binary
+    /// Not supported in Lineloft CLI, only supported on Lineloft binary
     /// Will attempt to give the correct command to run
     #[arg(long)]
     system_specs: bool,
@@ -143,10 +143,10 @@ struct Args {
     /// When directories are provided, recurses into them and shows all changed files in a single multi-diff view.
     #[arg(long, action = clap::ArgAction::Append, num_args = 2, value_names = ["OLD_PATH", "NEW_PATH"], value_hint = clap::ValueHint::AnyPath)]
     diff: Vec<String>,
-    /// Generate shell completions for NovCode
+    /// Generate shell completions for Lineloft
     #[arg(long, value_names = ["SHELL"])]
     completions: Option<Shell>,
-    /// Uninstall NovCode from user system
+    /// Uninstall Lineloft from user system
     #[cfg(all(
         any(target_os = "linux", target_os = "macos"),
         not(feature = "no-bundled-uninstall")
@@ -155,7 +155,7 @@ struct Args {
     uninstall: bool,
 
     /// Used for SSH/Git password authentication, to remove the need for netcat as a dependency,
-    /// by having NovCode act like netcat communicating over a Unix socket.
+    /// by having Lineloft act like netcat communicating over a Unix socket.
     #[arg(long, hide = true)]
     askpass: Option<String>,
 }
@@ -166,7 +166,7 @@ struct Args {
 /// If a part of path doesn't exist, it will canonicalize the
 /// existing part and append the non-existing part.
 ///
-/// This method must return an absolute path, as many zed
+/// This method must return an absolute path, as many lineloft
 /// crates assume absolute paths.
 fn parse_path_with_position(argument_str: &str) -> anyhow::Result<String> {
     match Path::new(argument_str).canonicalize() {
@@ -208,8 +208,8 @@ fn parse_path_with_position(argument_str: &str) -> anyhow::Result<String> {
 }
 
 /// Returns whether a `--diff` argument refers to an existing path, allowing a
-/// trailing `:line:column` suffix (parsed later by the NovCode side, matching how
-/// regular `novcode path:line:column` arguments are handled).
+/// trailing `:line:column` suffix (parsed later by the Lineloft side, matching how
+/// regular `lineloft path:line:column` arguments are handled).
 fn diff_path_exists(diff_path: &str) -> bool {
     Path::new(diff_path).exists() || PathWithPosition::parse_str(diff_path).path.exists()
 }
@@ -510,14 +510,14 @@ fn run() -> Result<()> {
 
     // Must happen before clap — SSH invokes cli.exe directly as SSH_ASKPASS
     // and passes the socket path via env var to avoid argument parsing.
-    if let Ok(socket) = std::env::var("ZED_ASKPASS_SOCKET") {
+    if let Ok(socket) = std::env::var("LINELOFT_ASKPASS_SOCKET") {
         askpass::main_from_args(&socket, std::env::args().skip(1));
         return Ok(());
     }
 
     let args = Args::parse();
 
-    // `novcode --askpass` Makes zed operate in nc/netcat mode for use with askpass
+    // `lineloft --askpass` Makes lineloft operate in nc/netcat mode for use with askpass
     if let Some(socket) = &args.askpass {
         askpass::main(socket);
         return Ok(());
@@ -532,7 +532,7 @@ fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     let args = flatpak::set_bin_if_no_escape(args);
 
-    let app = Detect::detect(args.zed.as_deref()).context("Bundle detection")?;
+    let app = Detect::detect(args.lineloft.as_deref()).context("Bundle detection")?;
 
     if let Some(shell) = &args.completions {
         let file_path = std::env::current_exe()?;
@@ -549,14 +549,14 @@ fn run() -> Result<()> {
     }
 
     if args.version {
-        println!("{}", app.zed_version_string());
+        println!("{}", app.lineloft_version_string());
         return Ok(());
     }
 
     if args.system_specs {
         let path = app.path();
         let msg = [
-            "The `--system-specs` argument is not supported in the NovCode CLI, only on NovCode binary.",
+            "The `--system-specs` argument is not supported in the Lineloft CLI, only on Lineloft binary.",
             "To retrieve the system specs on the command line, run the following command:",
             &format!("{} --system-specs", path.display()),
         ];
@@ -569,12 +569,12 @@ fn run() -> Result<()> {
     ))]
     if args.uninstall {
         anyhow::bail!(
-            "Use the NovCode package manager or remove the NovCode application bundle. This CLI does not run the legacy Zed uninstaller."
+            "Uninstall Lineloft through the package manager used to install it, or remove its application bundle."
         );
     }
 
     let (server, server_name) =
-        IpcOneShotServer::<IpcHandshake>::new().context("Handshake before NovCode spawn")?;
+        IpcOneShotServer::<IpcHandshake>::new().context("Handshake before Lineloft spawn")?;
     let url = format!("{}{server_name}", product_config::CLI_URL_PREFIX);
 
     let open_behavior = if args.new {
@@ -596,7 +596,7 @@ fn run() -> Result<()> {
         {
             use collections::HashMap;
 
-            // On Linux, the desktop entry uses `cli` to spawn `novcode`.
+            // On Linux, the desktop entry uses `cli` to spawn `lineloft`.
             // We need to handle env vars correctly since std::env::vars() may not contain
             // project-specific vars (e.g. those set by direnv).
             // By setting env to None here, the LSP will use worktree env vars instead,
@@ -651,7 +651,7 @@ fn run() -> Result<()> {
     let (expanded_diff_paths, temp_dirs) = expand_directory_diff_pairs(diff_paths)?;
     diff_paths = expanded_diff_paths;
     // Prevent automatic cleanup of temp directories containing empty stub files
-    // for directory diffs. The CLI process may exit before NovCode has read these
+    // for directory diffs. The CLI process may exit before Lineloft has read these
     // files (e.g., when RPC-ing into an already-running instance). The files
     // live in the OS temp directory and will be cleaned up on reboot.
     for temp_dir in temp_dirs {
@@ -702,7 +702,7 @@ fn run() -> Result<()> {
             let exit_status = exit_status.clone();
             let user_data_dir_for_thread = user_data_dir.clone();
             move || {
-                let (_, handshake) = server.accept().context("Handshake after NovCode spawn")?;
+                let (_, handshake) = server.accept().context("Handshake after Lineloft spawn")?;
                 let (tx, rx) = (handshake.requests, handshake.responses);
 
                 #[cfg(target_os = "windows")]
@@ -834,7 +834,7 @@ fn anonymous_fd(path: &str) -> Option<fs::File> {
 }
 
 /// Shows an interactive prompt asking the user to choose the default open
-/// behavior for `novcode <path>`. Returns `None` if the prompt cannot be shown
+/// behavior for `lineloft <path>`. Returns `None` if the prompt cannot be shown
 /// (e.g. stdin is not a terminal) or the user cancels.
 fn prompt_open_behavior() -> Option<cli::CliBehaviorSetting> {
     if !std::io::stdin().is_terminal() {
@@ -844,16 +844,19 @@ fn prompt_open_behavior() -> Option<cli::CliBehaviorSetting> {
     let blue = console::Style::new().blue();
     let items = [
         format!(
-            "Add to existing NovCode window ({})",
-            blue.apply_to("novcode --existing")
+            "Add to existing Lineloft window ({})",
+            blue.apply_to("lineloft --existing")
         ),
-        format!("Open a new window ({})", blue.apply_to("novcode --classic")),
+        format!(
+            "Open a new window ({})",
+            blue.apply_to("lineloft --classic")
+        ),
     ];
 
     let prompt = format!(
         "Configure default behavior for {}\n{}",
-        blue.apply_to("novcode <path>"),
-        console::style("You can change this later in NovCode settings"),
+        blue.apply_to("lineloft <path>"),
+        console::style("You can change this later in Lineloft settings"),
     );
 
     let selection = dialoguer::Select::new()
@@ -899,12 +902,12 @@ mod linux {
                 let cli = env::current_exe()?;
                 let dir = cli.parent().context("no parent path for cli")?;
 
-                // libexec is the standard, lib/zed is for Arch (and other non-libexec distros),
-                // ./zed is for the target directory in development builds.
+                // libexec is the standard, lib/lineloft is for Arch (and other non-libexec distros),
+                // ./lineloft is for the target directory in development builds.
                 let possible_locations = [
-                    "../libexec/novcode-editor",
-                    "../lib/novcode/novcode-editor",
-                    "./novcode",
+                    "../libexec/lineloft-editor",
+                    "../lib/lineloft/lineloft-editor",
+                    "./lineloft",
                 ];
                 possible_locations
                     .iter()
@@ -919,16 +922,16 @@ mod linux {
     }
 
     impl InstalledApp for App {
-        fn zed_version_string(&self) -> String {
+        fn lineloft_version_string(&self) -> String {
             format!(
-                "NovCode {}{}{} – {}",
+                "Lineloft {}{}{} – {}",
                 if *release_channel::RELEASE_CHANNEL_NAME == "stable" {
                     "".to_string()
                 } else {
                     format!("{} ", *release_channel::RELEASE_CHANNEL_NAME)
                 },
                 option_env!("RELEASE_VERSION").unwrap_or_default(),
-                match option_env!("NOVCODE_COMMIT_SHA") {
+                match option_env!("LINELOFT_COMMIT_SHA") {
                     Some(commit_sha) => format!(" {commit_sha} "),
                     None => "".to_string(),
                 },
@@ -1030,22 +1033,22 @@ mod flatpak {
     use std::process::Command;
     use std::{env, process};
 
-    const EXTRA_LIB_ENV_NAME: &str = "ZED_FLATPAK_LIB_PATH";
-    const NO_ESCAPE_ENV_NAME: &str = "ZED_FLATPAK_NO_ESCAPE";
+    const EXTRA_LIB_ENV_NAME: &str = "LINELOFT_FLATPAK_LIB_PATH";
+    const NO_ESCAPE_ENV_NAME: &str = "LINELOFT_FLATPAK_NO_ESCAPE";
 
     fn restart_cli_args(flatpak_dir: &Path, invocation_args: &[OsString]) -> Vec<OsString> {
         let mut args = Vec::with_capacity(invocation_args.len() + 2);
 
         if !invocation_args.iter().any(|arg| {
             arg.to_str().is_some_and(|arg| {
-                matches!(arg, "--app" | "--zed")
+                matches!(arg, "--app" | "--lineloft")
                     || arg.starts_with("--app=")
-                    || arg.starts_with("--zed=")
+                    || arg.starts_with("--lineloft=")
             })
         }) {
             // Positional paths consume all following arguments, so launcher options must precede them.
             args.push("--app".into());
-            args.push(flatpak_dir.join("libexec").join("novcode-editor").into());
+            args.push(flatpak_dir.join("libexec").join("lineloft-editor").into());
         }
 
         args.extend_from_slice(invocation_args);
@@ -1072,7 +1075,9 @@ mod flatpak {
         if let Some(flatpak_dir) = get_flatpak_dir() {
             let mut args = vec!["/usr/bin/flatpak-spawn".into(), "--host".into()];
             args.append(&mut get_xdg_env_args());
-            args.push("--env=ZED_UPDATE_EXPLANATION=Please use flatpak to update zed".into());
+            args.push(
+                "--env=LINELOFT_UPDATE_EXPLANATION=Please use flatpak to update lineloft".into(),
+            );
             args.push(
                 format!(
                     "--env={EXTRA_LIB_ENV_NAME}={}",
@@ -1080,7 +1085,7 @@ mod flatpak {
                 )
                 .into(),
             );
-            args.push(flatpak_dir.join("bin").join("novcode").into());
+            args.push(flatpak_dir.join("bin").join("lineloft").into());
 
             let invocation_args = env::args_os().skip(1).collect::<Vec<_>>();
             args.extend(restart_cli_args(&flatpak_dir, &invocation_args));
@@ -1093,11 +1098,16 @@ mod flatpak {
 
     pub fn set_bin_if_no_escape(mut args: super::Args) -> super::Args {
         if env::var(NO_ESCAPE_ENV_NAME).is_ok()
-            && env::var("FLATPAK_ID").is_ok_and(|id| id.starts_with("dev.novcode.NovCode"))
-            && args.zed.is_none()
+            && env::var("FLATPAK_ID").is_ok_and(|id| id.starts_with("dev.lineloft.Lineloft"))
+            && args.lineloft.is_none()
         {
-            args.zed = Some("/app/libexec/novcode-editor".into());
-            unsafe { env::set_var("ZED_UPDATE_EXPLANATION", "Please use flatpak to update zed") };
+            args.lineloft = Some("/app/libexec/lineloft-editor".into());
+            unsafe {
+                env::set_var(
+                    "LINELOFT_UPDATE_EXPLANATION",
+                    "Please use flatpak to update lineloft",
+                )
+            };
         }
         args
     }
@@ -1108,7 +1118,7 @@ mod flatpak {
         }
 
         if let Ok(flatpak_id) = env::var("FLATPAK_ID") {
-            if !flatpak_id.starts_with("dev.novcode.NovCode") {
+            if !flatpak_id.starts_with("dev.lineloft.Lineloft") {
                 return None;
             }
 
@@ -1150,22 +1160,26 @@ mod flatpak {
         fn test_restart_cli_args() {
             let flatpak_dir = Path::new("/flatpak");
             let args = restart_cli_args(flatpak_dir, &["project".into()]);
-            let parsed =
-                crate::Args::try_parse_from(std::iter::once(OsString::from("zed")).chain(args))
-                    .unwrap();
+            let parsed = crate::Args::try_parse_from(
+                std::iter::once(OsString::from("lineloft")).chain(args),
+            )
+            .unwrap();
 
-            assert_eq!(parsed.zed, Some(flatpak_dir.join("libexec/novcode-editor")));
+            assert_eq!(
+                parsed.lineloft,
+                Some(flatpak_dir.join("libexec/lineloft-editor"))
+            );
             assert_eq!(parsed.paths_with_position, ["project"]);
 
-            let invocation_args = ["--zed".into(), "/custom/zed-editor".into()];
+            let invocation_args = ["--lineloft".into(), "/custom/lineloft-editor".into()];
             assert_eq!(
                 restart_cli_args(flatpak_dir, &invocation_args),
                 invocation_args
             );
 
             for option in [
-                "--app=/custom/novcode-editor",
-                "--zed=/custom/novcode-editor",
+                "--app=/custom/lineloft-editor",
+                "--lineloft=/custom/lineloft-editor",
             ] {
                 let invocation_args = [OsString::from(option), OsString::from("project")];
                 assert_eq!(
@@ -1214,16 +1228,16 @@ mod windows {
     struct App(PathBuf);
 
     impl InstalledApp for App {
-        fn zed_version_string(&self) -> String {
+        fn lineloft_version_string(&self) -> String {
             format!(
-                "NovCode {}{}{} – {}",
+                "Lineloft {}{}{} – {}",
                 if *release_channel::RELEASE_CHANNEL_NAME == "stable" {
                     "".to_string()
                 } else {
                     format!("{} ", *release_channel::RELEASE_CHANNEL_NAME)
                 },
                 option_env!("RELEASE_VERSION").unwrap_or_default(),
-                match option_env!("NOVCODE_COMMIT_SHA") {
+                match option_env!("LINELOFT_COMMIT_SHA") {
                     Some(commit_sha) => format!(" {commit_sha} "),
                     None => "".to_string(),
                 },
@@ -1292,12 +1306,12 @@ mod windows {
                 let cli = std::env::current_exe()?;
                 let dir = cli.parent().context("no parent path for cli")?;
 
-                // ../NovCode.exe is the standard, lib/zed is for MSYS2, ./zed.exe is for the target
+                // ../Lineloft.exe is the standard, lib/lineloft is for MSYS2, ./lineloft.exe is for the target
                 // directory in development builds.
                 let possible_locations = [
-                    "../NovCode.exe",
-                    "../lib/novcode/novcode-editor.exe",
-                    "./novcode.exe",
+                    "../Lineloft.exe",
+                    "../lib/lineloft/lineloft-editor.exe",
+                    "./lineloft.exe",
                 ];
                 possible_locations
                     .iter()
@@ -1396,8 +1410,8 @@ mod mac_os {
     }
 
     impl InstalledApp for Bundle {
-        fn zed_version_string(&self) -> String {
-            format!("NovCode {} – {}", self.version(), self.path().display(),)
+        fn lineloft_version_string(&self) -> String {
+            format!("Lineloft {} – {}", self.version(), self.path().display(),)
         }
 
         fn launch(&self, url: String, user_data_dir: Option<&str>) -> anyhow::Result<()> {
@@ -1415,7 +1429,7 @@ mod mac_os {
                             kCFStringEncodingUTF8,
                             ptr::null(),
                         ));
-                        // equivalent to: open zed-cli:... -a /Applications/NovCode\ Preview.app
+                        // equivalent to: open lineloft-cli:... -a /Applications/Lineloft\ Preview.app
                         let urls_to_open =
                             CFArray::from_copyable(&[url_to_open.as_concrete_TypeRef()]);
                         LSOpenFromURLSpec(
@@ -1433,7 +1447,7 @@ mod mac_os {
                     anyhow::ensure!(
                         status == 0,
                         "cannot start app bundle {}",
-                        self.zed_version_string()
+                        self.lineloft_version_string()
                     );
                 }
 
@@ -1442,7 +1456,7 @@ mod mac_os {
                         .parent()
                         .with_context(|| format!("Executable {executable:?} path has no parent"))?;
                     let subprocess_stdout_file = fs::File::create(
-                        executable_parent.join("novcode_dev.log"),
+                        executable_parent.join("lineloft_dev.log"),
                     )
                     .with_context(|| format!("Log file creation in {executable_parent:?}"))?;
                     let subprocess_stdin_file =
@@ -1474,7 +1488,7 @@ mod mac_os {
             user_data_dir: Option<&str>,
         ) -> io::Result<ExitStatus> {
             let path = match self {
-                Bundle::App { app_bundle, .. } => app_bundle.join("Contents/MacOS/novcode"),
+                Bundle::App { app_bundle, .. } => app_bundle.join("Contents/MacOS/lineloft"),
                 Bundle::LocalPath { executable, .. } => executable.clone(),
             };
 
@@ -1488,7 +1502,7 @@ mod mac_os {
 
         fn path(&self) -> PathBuf {
             match self {
-                Bundle::App { app_bundle, .. } => app_bundle.join("Contents/MacOS/novcode"),
+                Bundle::App { app_bundle, .. } => app_bundle.join("Contents/MacOS/lineloft"),
                 Bundle::LocalPath { executable, .. } => executable.clone(),
             }
         }

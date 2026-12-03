@@ -66,7 +66,7 @@ impl ManagedServer {
         let compatible = VersionReq::parse(requirement)?;
         ensure!(
             Version::parse(installed).is_ok_and(|version| compatible.matches(&version)),
-            "NovCode does not manage {extension} extension version {installed}. Install a compatible version ({requirement}) or configure an explicit language server command."
+            "Lineloft does not manage {extension} extension version {installed}. Install a compatible version ({requirement}) or configure an explicit language server command."
         );
         Ok(())
     }
@@ -190,7 +190,7 @@ pub(super) async fn prepare_java(
         .as_u64()
         .context("The JDTLS manifest is missing the minimum Java runtime version")?;
     let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
-    let root = paths::languages_dir().join("novcode-java");
+    let root = paths::languages_dir().join("lineloft-java");
     let java_home = if let Some(home) = config["java_home"].as_str() {
         configured_path(home, worktree.as_ref())
     } else if config["jdk_auto_download"] == false {
@@ -324,7 +324,7 @@ pub(super) async fn prepare_java(
         "-jar".into(),
         launcher.to_string_lossy().into_owned(),
         "-configuration".into(),
-        data.join(".novcode-osgi").to_string_lossy().into_owned(),
+        data.join(".lineloft-osgi").to_string_lossy().into_owned(),
         "-data".into(),
         data.to_string_lossy().into_owned(),
     ]);
@@ -411,7 +411,7 @@ async fn install_asset(state: &mut WasmState, root: &Path, artifact: &Value) -> 
         .context("Managed artifact has no filename")?;
     let _lock = util::fs::acquire_install_lock(root).await?;
     let destination = root.join(digest);
-    if smol::fs::read_to_string(destination.join(".novcode-complete"))
+    if smol::fs::read_to_string(destination.join(".lineloft-complete"))
         .await
         .ok()
         .as_deref()
@@ -421,7 +421,7 @@ async fn install_asset(state: &mut WasmState, root: &Path, artifact: &Value) -> 
         return Ok(destination);
     }
     let staging = tempfile::Builder::new()
-        .prefix(".novcode-java-")
+        .prefix(".lineloft-java-")
         .tempdir_in(root)?;
     let extracted = staging.path().join("content");
     if filename.ends_with(".jar") {
@@ -452,10 +452,10 @@ async fn install_asset(state: &mut WasmState, root: &Path, artifact: &Value) -> 
         artifact_complete(&extracted, artifact).await?,
         "Verified archive is missing required files"
     );
-    smol::fs::write(extracted.join(".novcode-complete"), digest).await?;
+    smol::fs::write(extracted.join(".lineloft-complete"), digest).await?;
     if smol::fs::metadata(&destination).await.is_ok() {
         let quarantine = tempfile::Builder::new()
-            .prefix(".novcode-damaged-")
+            .prefix(".lineloft-damaged-")
             .tempdir_in(root)?;
         smol::fs::rename(&destination, quarantine.path().join("tools")).await?;
         log::warn!(
@@ -516,7 +516,7 @@ mod tests {
             server.check_version(newer_patch).unwrap();
             for unsupported in [next_minor, "0.0.1", "999.0.0", "invalid"] {
                 let error = server.check_version(unsupported).unwrap_err().to_string();
-                assert!(error.contains(unsupported) && error.contains("NovCode does not manage"));
+                assert!(error.contains(unsupported) && error.contains("Lineloft does not manage"));
             }
         }
     }

@@ -92,11 +92,11 @@ impl TerminalView {
             let task = &state.spawned_task;
             let icon = match task.tab.kind {
                 TaskTabKind::Maven => {
-                    Icon::from_path("icons/file_icons/novcode_maven.svg").color(Color::Accent)
+                    Icon::from_path("icons/file_icons/lineloft_maven.svg").color(Color::Accent)
                 }
                 TaskTabKind::Gradle => Icon::new(IconName::ToolHammer),
                 TaskTabKind::Node => Icon::from_path("icons/file_icons/package.svg"),
-                TaskTabKind::Java => Icon::from_path("icons/file_icons/novcode_java.svg"),
+                TaskTabKind::Java => Icon::from_path("icons/file_icons/lineloft_java.svg"),
                 TaskTabKind::Go => Icon::from_path("icons/file_icons/go.svg"),
                 TaskTabKind::Python => Icon::from_path("icons/file_icons/python.svg"),
                 TaskTabKind::Command => Icon::new(IconName::PlayFilled),

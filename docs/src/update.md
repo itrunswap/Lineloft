@@ -1,26 +1,12 @@
 ---
-title: Update Zed
-description: "Zed is designed to keep itself up to date automatically. You can always update this behavior in your settings."
+title: Update Lineloft
+description: Check your current version and update Lineloft from GitHub Releases.
 ---
 
-# Update Zed
+# Update Lineloft
 
-Zed is designed to keep itself up to date automatically. You can always update this behavior in your settings.
+Open the command palette and select **About Lineloft** to see the installed version. You can also use `lineloft --version` in a terminal if the CLI is on your PATH.
 
-## Auto-updates
+Install updates manually from [GitHub Releases](https://github.com/itrunswap/Lineloft/releases). Close Lineloft before installing. If you use the portable Windows build, extract the new archive into a new directory.
 
-By default, Zed checks for updates and installs them automatically the next time you restart the app. You’ll always be running the latest version with no extra steps.
-
-If an update is available, Zed will download it in the background and apply it on restart.
-
-## How to check your current version
-
-To check which version of Zed you're using:
-
-Open the Command Palette (Cmd+Shift+P on macOS, Ctrl+Shift+P on Linux/Windows).
-
-Type and select {#action zed::About}. A modal will appear with your version information.
-
-## How to control update behavior
-
-If you want to turn off auto-updates, open the Settings Editor (Cmd ,) and find `Auto Update` under General Settings.
+For the transition from the previous product name, follow [the configuration import instructions](../../README.md#从旧版迁移配置).

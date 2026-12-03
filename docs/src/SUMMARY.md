@@ -39,7 +39,7 @@
 
 - [Overview](./remote-development.md)
 - [Environment Variables](./environment.md)
-  - [NovCode 项目环境与智能模式](./novcode-project-environments.md)
+  - [Lineloft 项目环境与智能模式](./lineloft-project-environments.md)
 - [Dev Containers](./dev-containers.md)
 
 # AI
@@ -48,7 +48,7 @@
 - [AI Quick Start](./ai/quick-start.md)
 - [AI by Company](./ai/by-company.md)
 - [Agents](./ai/agents.md)
-  - [Zed Agent](./ai/zed-agent.md)
+  - [Lineloft Agent](./ai/lineloft-agent.md)
   - [External Agents](./ai/external-agents.md)
   - [Terminal Threads](./ai/terminal-threads.md)
 - [Agent Panel](./ai/agent-panel.md)
@@ -71,27 +71,27 @@
 - [AI Privacy](./ai/privacy-and-security.md)
   - [Feedback and Training Data](./ai/ai-improvement.md)
 
-# Account & Billing
+# Optional Services
 
-- [Authenticate](./authentication.md)
-- [Plans & Pricing](./account/plans-and-pricing.md)
-- [Zed-Hosted Models](./account/zed-hosted-models.md)
+- [Accounts](./authentication.md)
+- [Service Plans](./account/plans-and-pricing.md)
+- [Hosted Models](./account/lineloft-hosted-models.md)
 - [Billing](./account/billing.md)
 
-# Zed Business
+# Team Deployments
 
 - [Overview](./business/overview.md)
 - [Organizations](./business/organizations.md)
 - [Roles & Permissions](./roles.md)
 - [Admin Controls](./business/admin-controls.md)
-- [Business Support](./business/business-support.md)
+- [Support](./business/business-support.md)
 
 # Privacy & Security
 
 - [Worktree Trust](./worktree-trust.md)
-- [Privacy for Business](./business/privacy.md)
+- [Privacy for Team Deployments](./business/privacy.md)
 - [Telemetry](./telemetry.md)
-- [SOC2](./soc2.md)
+- [Security and Privacy](./soc2.md)
 
 # Platform Support
 
@@ -222,9 +222,9 @@
 - [All Actions](./all-actions.md)
 - [CLI Reference](./reference/cli.md)
 
-# Developing Zed
+# Developing Lineloft
 
-- [Developing Zed](./development.md)
+- [Developing Lineloft](./development.md)
   - [macOS](./development/macos.md)
   - [Linux](./development/linux.md)
   - [Windows](./development/windows.md)

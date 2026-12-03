@@ -26,7 +26,7 @@ use crate::application_menu::{
 use auto_update::AutoUpdateStatus;
 #[cfg(feature = "collaboration")]
 use call::ActiveCall;
-use client::{Client, UserStore, zed_urls};
+use client::{Client, UserStore, lineloft_urls};
 use command_palette_hooks::CommandPaletteFilter;
 
 use gpui::i18n::translate;
@@ -64,7 +64,7 @@ use workspace::{
 #[cfg(feature = "collaboration")]
 use {gpui::TaskExt, ui::PopoverMenuHandle};
 
-use zed_actions::OpenRemote;
+use lineloft_actions::OpenRemote;
 
 pub use onboarding_banner::restore_banner;
 
@@ -389,7 +389,7 @@ impl Render for TitleBar {
                             .justify_center()
                             .child(
                                 gpui::svg()
-                                    .path("images/novcode_logo.svg")
+                                    .path("images/lineloft_logo.svg")
                                     .size(px(16.))
                                     .text_color(cx.theme().colors().icon_accent),
                             ),
@@ -563,7 +563,7 @@ impl Render for TitleBar {
                             "fleet-run",
                             IconName::WorkbenchRun,
                             "Run Task",
-                            zed_actions::Spawn::modal(),
+                            lineloft_actions::Spawn::modal(),
                             window,
                             cx,
                         )
@@ -573,13 +573,13 @@ impl Render for TitleBar {
                                     if let Some(provider) = workspace.debugger_provider() {
                                         provider.spawn_task_or_modal(
                                             workspace,
-                                            &zed_actions::Spawn::modal(),
+                                            &lineloft_actions::Spawn::modal(),
                                             window,
                                             cx,
                                         );
                                     } else {
                                         workspace.focus_handle(cx).dispatch_action(
-                                            &zed_actions::Spawn::modal(),
+                                            &lineloft_actions::Spawn::modal(),
                                             window,
                                             cx,
                                         );
@@ -613,7 +613,7 @@ impl Render for TitleBar {
                                 Some(ContextMenu::build(window, cx, |menu, _, cx| {
                                     menu.action(
                                         gpui::i18n::translate(cx, "Settings"),
-                                        Box::new(zed_actions::OpenSettings),
+                                        Box::new(lineloft_actions::OpenSettings),
                                     )
                                     .when_some(
                                         cx.build_action(
@@ -630,23 +630,26 @@ impl Render for TitleBar {
                                     )
                                     .action(
                                         gpui::i18n::translate(cx, "Keymap"),
-                                        Box::new(zed_actions::OpenKeymap),
+                                        Box::new(lineloft_actions::OpenKeymap),
                                     )
                                     .separator()
                                     .action(
                                         gpui::i18n::translate(cx, "Color Theme"),
-                                        Box::new(zed_actions::theme_selector::Toggle::default()),
+                                        Box::new(
+                                            lineloft_actions::theme_selector::Toggle::default(),
+                                        ),
                                     )
                                     .action(
                                         gpui::i18n::translate(cx, "Icon Theme"),
                                         Box::new(
-                                            zed_actions::icon_theme_selector::Toggle::default(),
+                                            lineloft_actions::icon_theme_selector::Toggle::default(
+                                            ),
                                         ),
                                     )
                                     .separator()
                                     .action(
                                         gpui::i18n::translate(cx, "Extensions"),
-                                        Box::new(zed_actions::Extensions::default()),
+                                        Box::new(lineloft_actions::Extensions::default()),
                                     )
                                 }))
                             })
@@ -851,7 +854,7 @@ impl TitleBar {
         let application_menu = match platform_style {
             PlatformStyle::Mac => {
                 if settings::ActiveWorkbenchUi::is_fleet(cx)
-                    || option_env!("ZED_USE_CROSS_PLATFORM_MENU").is_some()
+                    || option_env!("LINELOFT_USE_CROSS_PLATFORM_MENU").is_some()
                 {
                     Some(cx.new(|cx| ApplicationMenu::new(window, cx)))
                 } else {
@@ -1279,7 +1282,7 @@ impl TitleBar {
                 move |_window, cx| {
                     Tooltip::for_action(
                         translate(cx, "Recent Projects"),
-                        &zed_actions::OpenRecent::default(),
+                        &lineloft_actions::OpenRecent::default(),
                         cx,
                     )
                 },
@@ -1336,7 +1339,7 @@ impl TitleBar {
                 move |_window, cx| {
                     Tooltip::for_action(
                         translate(cx, "Recent Projects"),
-                        &zed_actions::OpenRecent::default(),
+                        &lineloft_actions::OpenRecent::default(),
                         cx,
                     )
                 },
@@ -1442,7 +1445,7 @@ impl TitleBar {
                     move |_window, cx| {
                         Tooltip::with_meta(
                             translate(cx, "Worktree"),
-                            Some(&zed_actions::git::Worktree),
+                            Some(&lineloft_actions::git::Worktree),
                             translate(cx, "Currently In Use: {}").replace("{}", &worktree_label),
                             cx,
                         )
@@ -1503,7 +1506,7 @@ impl TitleBar {
                         };
                         Tooltip::with_meta(
                             translate(cx, "Branch & Stash"),
-                            Some(&zed_actions::git::Branch),
+                            Some(&lineloft_actions::git::Branch),
                             meta,
                             cx,
                         )
@@ -1593,13 +1596,15 @@ impl TitleBar {
             client::Status::UpgradeRequired => {
                 let auto_updater = auto_update::AutoUpdater::get(cx);
                 let label = match auto_updater.map(|auto_update| auto_update.read(cx).status()) {
-                    Some(AutoUpdateStatus::Updated { .. }) => "Please restart Zed to Collaborate",
+                    Some(AutoUpdateStatus::Updated { .. }) => {
+                        "Please restart Lineloft to Collaborate"
+                    }
                     Some(AutoUpdateStatus::Installing { .. })
                     | Some(AutoUpdateStatus::Downloading { .. })
                     | Some(AutoUpdateStatus::Checking) => "Updating...",
                     Some(AutoUpdateStatus::Idle)
                     | Some(AutoUpdateStatus::Errored { .. })
-                    | None => "Please update Zed to Collaborate",
+                    | None => "Please update Lineloft to Collaborate",
                 };
 
                 Some(
@@ -1731,7 +1736,7 @@ impl TitleBar {
                                     .into_any_element()
                             },
                             move |_, cx| {
-                                cx.open_url(&zed_urls::account_url(cx));
+                                cx.open_url(&lineloft_urls::account_url(cx));
                             },
                         )
                         .separator()
@@ -1743,7 +1748,10 @@ impl TitleBar {
                                     .w_full()
                                     .gap_1()
                                     .justify_between()
-                                    .child(Label::new("Restart to update Zed").color(Color::Accent))
+                                    .child(
+                                        Label::new("Restart to update Lineloft")
+                                            .color(Color::Accent),
+                                    )
                                     .child(
                                         Icon::new(IconName::Download)
                                             .size(IconSize::Small)
@@ -1813,23 +1821,23 @@ impl TitleBar {
                     })
                     .action(
                         gpui::i18n::translate(cx, "Settings"),
-                        zed_actions::OpenSettings.boxed_clone(),
+                        lineloft_actions::OpenSettings.boxed_clone(),
                     )
                     .action(
                         gpui::i18n::translate(cx, "Keymap"),
-                        Box::new(zed_actions::OpenKeymap),
+                        Box::new(lineloft_actions::OpenKeymap),
                     )
                     .action(
                         gpui::i18n::translate(cx, "Themes…"),
-                        zed_actions::theme_selector::Toggle::default().boxed_clone(),
+                        lineloft_actions::theme_selector::Toggle::default().boxed_clone(),
                     )
                     .action(
                         gpui::i18n::translate(cx, "Icon Themes…"),
-                        zed_actions::icon_theme_selector::Toggle::default().boxed_clone(),
+                        lineloft_actions::icon_theme_selector::Toggle::default().boxed_clone(),
                     )
                     .action(
                         gpui::i18n::translate(cx, "Extensions"),
-                        zed_actions::Extensions::default().boxed_clone(),
+                        lineloft_actions::Extensions::default().boxed_clone(),
                     )
                     .when(ai_enabled, |menu| {
                         menu.separator()
@@ -1880,8 +1888,8 @@ mod tests {
     #[test]
     fn test_foreign_path_style_does_not_use_repository_identity_as_name_anchor() {
         let (common_dir, foreign_path_style) = match PathStyle::local() {
-            PathStyle::Unix => (Path::new(r"C:\repos\zed"), PathStyle::Windows),
-            PathStyle::Windows => (Path::new("/repos/zed"), PathStyle::Unix),
+            PathStyle::Unix => (Path::new(r"C:\repos\lineloft"), PathStyle::Windows),
+            PathStyle::Windows => (Path::new("/repos/lineloft"), PathStyle::Unix),
         };
         let repository_identity_path = repo_identity_path_if_local(common_dir, foreign_path_style);
 
@@ -1895,12 +1903,12 @@ mod tests {
     fn test_local_path_style_uses_bare_repository_worktree_name() {
         let (repository_identity_path, work_directory_path) = match PathStyle::local() {
             PathStyle::Unix => (
-                Path::new("/repos/zed"),
-                Path::new("/worktrees/zed/plum-warbler/zed"),
+                Path::new("/repos/lineloft"),
+                Path::new("/worktrees/lineloft/plum-warbler/lineloft"),
             ),
             PathStyle::Windows => (
-                Path::new(r"C:\repos\zed"),
-                Path::new(r"C:\worktrees\zed\plum-warbler\zed"),
+                Path::new(r"C:\repos\lineloft"),
+                Path::new(r"C:\worktrees\lineloft\plum-warbler\lineloft"),
             ),
         };
 

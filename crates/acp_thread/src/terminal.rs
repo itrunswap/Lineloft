@@ -61,13 +61,13 @@ pub struct SandboxWrap {
     /// enforcing proxy binds a loopback port on this host, so it can only
     /// confine local commands; a remote terminal can't reach it.
     pub is_local: bool,
-    /// Windows/WSL only: `(release channel, version)` of the Linux `zed` to
+    /// Windows/WSL only: `(release channel, version)` of the Linux `lineloft` to
     /// provision inside WSL as the sandbox helper (version `latest` for dev
     /// builds). Resolved by the agent (which can read the running app's release
     /// info) and forwarded to the sandbox. `None` on other platforms, or when
     /// the release can't be determined, in which case the WSL backend falls back
     /// to running bwrap without in-sandbox bind validation.
-    pub wsl_zed_release: Option<(String, String)>,
+    pub wsl_lineloft_release: Option<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -91,7 +91,7 @@ pub enum SandboxNetworkAccess {
 pub enum LinuxWslSandboxError {
     /// No usable `bwrap` binary was found on `PATH`.
     BwrapNotFound,
-    /// The only `bwrap` found is setuid-root, which Zed refuses to run.
+    /// The only `bwrap` found is setuid-root, which Lineloft refuses to run.
     SetuidRejected,
     /// `bwrap` is present but couldn't set up the sandbox (typically because
     /// unprivileged user namespaces are disabled).
@@ -122,7 +122,7 @@ impl LinuxWslSandboxError {
                     .to_string()
             }
             LinuxWslSandboxError::SetuidRejected => {
-                "The only `bwrap` available is setuid-root, which Zed refuses to run. Install \
+                "The only `bwrap` available is setuid-root, which Lineloft refuses to run. Install \
                  a non-setuid Bubblewrap to let the agent sandbox terminal commands."
                     .to_string()
             }
@@ -137,7 +137,7 @@ impl LinuxWslSandboxError {
 
     /// The slug of the sandboxing docs section that best explains how to resolve
     /// this failure, for deep-linking from the UI. Pair with
-    /// `client::zed_urls::sandboxing_docs`.
+    /// `client::lineloft_urls::sandboxing_docs`.
     pub fn docs_section(&self) -> &'static str {
         match self {
             // Both "no bwrap" and "only a setuid-root bwrap" are resolved by
@@ -378,11 +378,11 @@ pub(crate) async fn prepare_sandbox_wrap(
 
     let mut sandbox =
         sandbox::Sandbox::new(sandbox_wrap.to_policy()?).map_err(anyhow::Error::new)?;
-    // Windows/WSL only: tell the sandbox which Linux `zed` to provision inside
+    // Windows/WSL only: tell the sandbox which Linux `lineloft` to provision inside
     // WSL as its `--wsl-sandbox-helper`. A no-op (and a no-op setter) elsewhere.
     #[cfg(target_os = "windows")]
-    if let Some((channel, version)) = sandbox_wrap.wsl_zed_release.clone() {
-        sandbox.set_wsl_zed_release(channel, version);
+    if let Some((channel, version)) = sandbox_wrap.wsl_lineloft_release.clone() {
+        sandbox.set_wsl_lineloft_release(channel, version);
     }
     let command = sandbox::CommandAndArgs {
         program,
@@ -995,7 +995,7 @@ mod linux_tests {
 
     /// Regression test for the bug where enforcement-policy construction
     /// *created* missing write grants — famously turning a granted
-    /// `~/.config/zed/AGENTS.md` file path into a directory. A grant whose
+    /// `~/.config/lineloft/AGENTS.md` file path into a directory. A grant whose
     /// target no longer exists must fail policy construction with an error
     /// naming it, and nothing may be created — a required safety grant that
     /// can't be honored must stop the command, not silently shrink its access.

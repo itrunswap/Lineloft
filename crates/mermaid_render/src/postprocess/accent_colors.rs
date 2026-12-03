@@ -81,27 +81,27 @@ pub(crate) fn parse_path_half_height(e: &BytesStart<'_>) -> Option<f64> {
     Some(y.abs())
 }
 
-// These arrays are basically just optimized versions of `format!("zed-accent-{i}")`
+// These arrays are basically just optimized versions of `format!("lineloft-accent-{i}")`
 const ACCENT_CLASSES: [&str; 8] = [
-    "zed-accent-0",
-    "zed-accent-1",
-    "zed-accent-2",
-    "zed-accent-3",
-    "zed-accent-4",
-    "zed-accent-5",
-    "zed-accent-6",
-    "zed-accent-7",
+    "lineloft-accent-0",
+    "lineloft-accent-1",
+    "lineloft-accent-2",
+    "lineloft-accent-3",
+    "lineloft-accent-4",
+    "lineloft-accent-5",
+    "lineloft-accent-6",
+    "lineloft-accent-7",
 ];
 
 const CHART_COLOR_CLASSES: [&str; 8] = [
-    "zed-chart-0",
-    "zed-chart-1",
-    "zed-chart-2",
-    "zed-chart-3",
-    "zed-chart-4",
-    "zed-chart-5",
-    "zed-chart-6",
-    "zed-chart-7",
+    "lineloft-chart-0",
+    "lineloft-chart-1",
+    "lineloft-chart-2",
+    "lineloft-chart-3",
+    "lineloft-chart-4",
+    "lineloft-chart-5",
+    "lineloft-chart-6",
+    "lineloft-chart-7",
 ];
 
 pub(crate) fn accent_class_name(index: usize) -> &'static str {

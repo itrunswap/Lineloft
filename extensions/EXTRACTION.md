@@ -1,6 +1,6 @@
 # Extracting an extension to dedicated repo
 
-These are some notes of how to extract an extension from the main zed repository and generate a new repository which preserves the history as best as possible. In the this example we will be extracting the `ruby` extension, substitute as appropriate.
+These are some notes of how to extract an extension from the main lineloft repository and generate a new repository which preserves the history as best as possible. In the this example we will be extracting the `ruby` extension, substitute as appropriate.
 
 ## Pre-requisites
 
@@ -18,7 +18,7 @@ We are going to use a `$LANGNAME` variable for all these steps. Make sure it is 
 > If you get `zsh: command not found: #` errors, run:
 > `setopt interactive_comments && echo "setopt interactive_comments" >> ~/.zshrc`
 
-1. Create a clean clone the zed repository, delete tags and delete branches.
+1. Create a clean clone the lineloft repository, delete tags and delete branches.
 
 ```sh
 LANGNAME=your_language_name_here
@@ -41,7 +41,7 @@ mkdir -p ~/projects
 echo "${LANGNAME}: ==>
 extension: ==>
 chore: ==>
-zed_extension_api: ==>
+lineloft_extension_api: ==>
 "'regex:(?<![\[a-zA-Z0-9])(#[0-9]{3,5})==>zed-industries/zed\1' \
   > ~/projects/${LANGNAME}.txt
 
@@ -139,7 +139,7 @@ git tag v${NEW_VERSION}
 git push origin v${NEW_VERSION}
 ```
 
-7. In zed repository, remove the old extension and push a PR.
+7. In lineloft repository, remove the old extension and push a PR.
 
 ```sh
 rm -rf extensions/$LANGNAME
@@ -169,7 +169,7 @@ pnpm sort-extensions
 
 # edit extensions.toml:
 # - bump version
-# - change `submodule` from `extensions/zed` to new path
+# - change `submodule` from `extensions/lineloft` to new path
 # - remove `path` line all together
 
 git add extensions.toml .gitmodules extensions/${LANGNAME}
@@ -178,4 +178,4 @@ git commit -m "Bump ${LANGNAME} to v${NEW_VERSION}"
 git push
 ```
 
-Create PR and reference the Zed PR with removal from tree.
+Create PR and reference the Lineloft PR with removal from tree.

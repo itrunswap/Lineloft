@@ -201,7 +201,7 @@ impl Render for SecurityModal {
                             )
                             .child(
                                 Label::new(
-                                    locale.text("Review .novcode/settings.json for any extensions or commands configured by this project."),
+                                    locale.text("Review .lineloft/settings.json for any extensions or commands configured by this project."),
                                 )
                                 .color(Color::Muted),
                             ),

@@ -9,6 +9,7 @@ use gpui::{
 };
 use itertools::Itertools;
 use language::Point;
+use lineloft_actions::{ToggleEnableBreakpoint, UnsetBreakpoint};
 use project::{
     Project,
     debugger::{
@@ -24,7 +25,6 @@ use ui::{
 };
 use util::paths::PathExt;
 use workspace::Workspace;
-use zed_actions::{ToggleEnableBreakpoint, UnsetBreakpoint};
 
 actions!(
     debugger,

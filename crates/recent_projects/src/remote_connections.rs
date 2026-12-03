@@ -135,7 +135,7 @@ pub async fn open_remote_project(
     anyhow::ensure!(
         product_config::DEV_CONTAINERS
             || !matches!(connection_options, RemoteConnectionOptions::Docker(_)),
-        "Dev Containers are not included in this NovCode build"
+        "Dev Containers are not included in this Lineloft build"
     );
     let created_new_window = open_options.requesting_window.is_none();
 

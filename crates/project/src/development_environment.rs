@@ -868,7 +868,7 @@ mod tests {
             label: "test".into(),
             command: "mvn".into(),
             args: vec!["-s".into(), "custom.xml".into(), "test".into()],
-            env: HashMap::from_iter([("JAVA_HOME".into(), "$ZED_WORKTREE_ROOT".into())]),
+            env: HashMap::from_iter([("JAVA_HOME".into(), "$LINELOFT_WORKTREE_ROOT".into())]),
             ..Default::default()
         };
         let mut run = template

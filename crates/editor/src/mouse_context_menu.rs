@@ -8,14 +8,14 @@ use crate::{
 };
 use gpui::prelude::FluentBuilder;
 use gpui::{Context, DismissEvent, Entity, Focusable as _, Pixels, Point, Subscription, Window};
+use lineloft_actions::agent::AddSelectionToThread;
+use lineloft_actions::preview::{
+    markdown::OpenPreview as OpenMarkdownPreview, svg::OpenPreview as OpenSvgPreview,
+};
 use project::DisableAiSettings;
 use std::ops::Range;
 use text::PointUtf16;
 use workspace::OpenInTerminal;
-use zed_actions::agent::AddSelectionToThread;
-use zed_actions::preview::{
-    markdown::OpenPreview as OpenMarkdownPreview, svg::OpenPreview as OpenSvgPreview,
-};
 
 #[derive(Debug)]
 pub enum MenuPosition {
@@ -282,11 +282,11 @@ pub fn deploy_context_menu(
                 )
                 .action(
                     locale.text("Show Incoming Calls"),
-                    Box::new(zed_actions::ShowIncomingCalls),
+                    Box::new(lineloft_actions::ShowIncomingCalls),
                 )
                 .action(
                     locale.text("Show Outgoing Calls"),
-                    Box::new(zed_actions::ShowOutgoingCalls),
+                    Box::new(lineloft_actions::ShowOutgoingCalls),
                 )
                 .separator()
                 .action(locale.text("Rename Symbol"), Box::new(Rename))

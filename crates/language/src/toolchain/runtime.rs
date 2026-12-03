@@ -216,7 +216,7 @@ impl ToolchainLister for RuntimeToolchainLister {
             name: format!("{label} {version}").into(),
             path: path.to_string_lossy().into_owned().into(),
             language_name: self.language.clone(),
-            as_json: serde_json::json!({ "novcode_runtime": kind, "version": version, "bin": bin, "home": home }),
+            as_json: serde_json::json!({ "lineloft_runtime": kind, "version": version, "bin": bin, "home": home }),
         })
     }
 
@@ -309,7 +309,7 @@ fn java_home(output: &str) -> Result<PathBuf> {
 pub fn apply_java_project_runtime(toolchain: &Toolchain, configuration: &mut serde_json::Value) {
     if toolchain
         .as_json
-        .get("novcode_runtime")
+        .get("lineloft_runtime")
         .and_then(|value| value.as_str())
         != Some("java")
         || configuration
@@ -364,7 +364,7 @@ pub fn apply_runtime_environment(
 ) {
     let Some(kind @ ("node" | "java" | "go")) = toolchain
         .as_json
-        .get("novcode_runtime")
+        .get("lineloft_runtime")
         .and_then(|value| value.as_str())
     else {
         return;
@@ -432,7 +432,7 @@ mod tests {
             name: "Java 17".into(),
             path: "java".into(),
             language_name: "Java".into(),
-            as_json: serde_json::json!({"novcode_runtime":"java", "version":"17.0.12", "home":home}),
+            as_json: serde_json::json!({"lineloft_runtime":"java", "version":"17.0.12", "home":home}),
         };
         let mut config =
             serde_json::json!({"java_home":"service-jdk", "java":{"format":{"enabled":false}}});
@@ -478,7 +478,7 @@ mod tests {
             name: "Java 21".into(),
             path: "C:\\SDK & tools\\bin\\java.exe".into(),
             language_name: "Java".into(),
-            as_json: serde_json::json!({"novcode_runtime": "java", "bin": "C:\\SDK & tools\\bin", "home": "C:\\SDK & tools"}),
+            as_json: serde_json::json!({"lineloft_runtime": "java", "bin": "C:\\SDK & tools\\bin", "home": "C:\\SDK & tools"}),
         };
         let mut environment = HashMap::from_iter([("Path".into(), "C:\\Windows".into())]);
         apply_runtime_environment(&toolchain, &mut environment, true);

@@ -8,7 +8,10 @@ pub struct ChannelIdentity {
 include!(concat!(env!("OUT_DIR"), "/identity.rs"));
 
 pub const USER_GUIDE_URL: &str =
-    "https://github.com/itrunswap/novcode/blob/main/docs/novcode/USER_GUIDE.zh-CN.md";
+    "https://github.com/itrunswap/Lineloft/blob/main/docs/lineloft/USER_GUIDE.zh-CN.md";
+pub const SOURCE_URL: &str = "https://github.com/itrunswap/Lineloft";
+pub const RELEASES_URL: &str = "https://github.com/itrunswap/Lineloft/releases";
+pub const DOCS_ROOT_URL: &str = "https://github.com/itrunswap/Lineloft/blob/main/docs/src";
 
 pub const AI: bool = cfg!(feature = "ai");
 pub const COLLABORATION: bool = cfg!(feature = "collaboration");
@@ -45,14 +48,14 @@ mod tests {
             4
         );
         for channel in channels {
-            assert!(!channel.app_id.starts_with("dev.zed."));
-            assert!(!channel.instance_id.starts_with("Zed-"));
+            assert!(channel.app_id.starts_with("dev.lineloft."));
+            assert!(channel.instance_id.starts_with("Lineloft-"));
         }
     }
 
     #[test]
     fn credential_keys_preserve_service_separation_without_reusing_upstream_keys() {
-        let first = "https://zed.dev";
+        let first = "https://service.example";
         let second = "https://example.com";
         assert_ne!(credential_key(first), first);
         assert_ne!(credential_key(first), credential_key(second));

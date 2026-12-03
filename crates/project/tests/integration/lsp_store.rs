@@ -518,7 +518,7 @@ async fn assert_cancelled_initialization_cleanup_before_restart(
     let fs = FakeFs::new(cx.executor());
     fs.insert_tree(
         path!("/services"),
-        json!({"main.rs": "fn main() {}", ".novcode": {"settings.json": "{}"}}),
+        json!({"main.rs": "fn main() {}", ".lineloft": {"settings.json": "{}"}}),
     )
     .await;
     let project = Project::test(fs.clone(), [Path::new(path!("/services"))], cx).await;
@@ -568,7 +568,7 @@ async fn assert_cancelled_initialization_cleanup_before_restart(
     let store = project.read_with(cx, |project, _| project.lsp_store());
     if change_configuration {
         fs.insert_file(
-            path!("/services/.novcode/settings.json"),
+            path!("/services/.lineloft/settings.json"),
             json!({"lsp": {"the-fake-language-server": {
                 "initialization_options": {"configuration_revision": 2}
             }}})
@@ -1622,7 +1622,7 @@ async fn test_user_initialization_options_override_adapter_arrays(cx: &mut TestA
     fs.insert_tree(
         path!("/the-root"),
         json!({
-            ".novcode": {
+            ".lineloft": {
                 "settings.json": user_settings.to_string(),
             },
             "main.rs": "fn main() {}",
@@ -1711,7 +1711,7 @@ async fn test_other_adapters_lsp_configuration_contributions_are_unioned(cx: &mu
     fs.insert_tree(
         path!("/the-root"),
         json!({
-            ".novcode": {
+            ".lineloft": {
                 "settings.json": user_settings.to_string(),
             },
             "main.rs": "fn main() {}",

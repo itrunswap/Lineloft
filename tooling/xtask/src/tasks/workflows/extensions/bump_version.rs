@@ -52,7 +52,7 @@ pub(crate) fn call_bump_version(
         )
         .uses(
             "zed-industries",
-            "zed",
+            "lineloft",
             ".github/workflows/extension_bump.yml",
             target_ref.map_or("main", AsRef::as_ref),
         )

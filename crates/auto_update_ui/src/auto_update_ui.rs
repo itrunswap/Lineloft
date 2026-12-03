@@ -4,6 +4,8 @@ use editor::{Editor, MultiBuffer};
 use gpui::{
     App, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, TaskExt, Window, prelude::*,
 };
+use lineloft_actions::ShowUpdateNotification;
+pub use lineloft_actions::ViewReleaseNotesLocally;
 use markdown_preview::markdown_preview_view::{MarkdownPreviewMode, MarkdownPreviewView};
 use project::DisableAiSettings;
 use release_channel::{AppVersion, ReleaseChannel};
@@ -21,8 +23,6 @@ use workspace::{
     },
     workspace_error::{ErrorAction, ErrorSeverity, WorkspaceError},
 };
-use zed_actions::ShowUpdateNotification;
-pub use zed_actions::ViewReleaseNotesLocally;
 
 pub fn init(cx: &mut App) {
     notify_if_app_was_updated(cx);
@@ -208,7 +208,7 @@ fn announcement_for_version(version: &Version, cx: &App) -> Option<AnnouncementC
             "Built on DeltaDB, so your threads and code stay in sync across machines and teammates."
                 .into(),
         bullet_items: vec![
-            "Made by the Zed team, with the same quality and performance".into(),
+            "Made by the Lineloft team, with the same quality and performance".into(),
             "Work with teammates and agents in the same thread, live or later".into(),
             "Pick up your thread on the web or your phone, without committing or pushing".into(),
         ],

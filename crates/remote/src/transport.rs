@@ -33,7 +33,7 @@ fn parse_platform(output: &str) -> Result<RemotePlatform> {
         "Darwin" => RemoteOs::MacOs,
         "Linux" => RemoteOs::Linux,
         _ => anyhow::bail!(
-            "Prebuilt remote servers are not yet available for {os:?}. See https://zed.dev/docs/remote-development"
+            "Prebuilt remote servers are not yet available for {os:?}. See https://github.com/itrunswap/Lineloft/blob/main/docs/src/remote-development.md"
         ),
     };
 
@@ -48,7 +48,7 @@ fn parse_platform(output: &str) -> Result<RemotePlatform> {
         RemoteArch::X86_64
     } else {
         anyhow::bail!(
-            "Prebuilt remote servers are not yet available for {arch:?}. See https://zed.dev/docs/remote-development"
+            "Prebuilt remote servers are not yet available for {arch:?}. See https://github.com/itrunswap/Lineloft/blob/main/docs/src/remote-development.md"
         )
     };
 
@@ -128,12 +128,12 @@ fn parse_shell(output: &str, fallback_shell: &str) -> String {
 const HOME_DIR_PROGRAM: &str = "/bin/sh";
 const HOME_DIR_ARGS: [&str; 2] = [
     "-c",
-    "printf ZED_HOME_BEGIN; echo; pwd; printf ZED_HOME_END",
+    "printf LINELOFT_HOME_BEGIN; echo; pwd; printf LINELOFT_HOME_END",
 ];
 
 fn parse_home_dir(output: &str) -> Option<String> {
-    let (_, output) = output.split_once("ZED_HOME_BEGIN")?;
-    let (home_dir, _) = output.rsplit_once("ZED_HOME_END")?;
+    let (_, output) = output.split_once("LINELOFT_HOME_BEGIN")?;
+    let (home_dir, _) = output.rsplit_once("LINELOFT_HOME_END")?;
     let line_ending = if home_dir.starts_with("\r\n") {
         "\r\n"
     } else {
@@ -268,13 +268,13 @@ async fn build_remote_server_from_source(
     use std::env::VarError;
     use util::command::{Command, Stdio, new_command};
 
-    if let Ok(path) = std::env::var("ZED_COPY_REMOTE_SERVER") {
+    if let Ok(path) = std::env::var("LINELOFT_COPY_REMOTE_SERVER") {
         let path = std::path::PathBuf::from(path);
         if path.exists() {
             return Ok(Some(path));
         } else {
             log::warn!(
-                "ZED_COPY_REMOTE_SERVER path does not exist, falling back to ZED_BUILD_REMOTE_SERVER: {}",
+                "LINELOFT_COPY_REMOTE_SERVER path does not exist, falling back to LINELOFT_BUILD_REMOTE_SERVER: {}",
                 path.display()
             );
         }
@@ -283,7 +283,7 @@ async fn build_remote_server_from_source(
     // By default, we make building remote server from source opt-out and we do not force artifact compression
     // for quicker builds.
     let build_remote_server =
-        std::env::var("ZED_BUILD_REMOTE_SERVER").unwrap_or("nocompress".into());
+        std::env::var("LINELOFT_BUILD_REMOTE_SERVER").unwrap_or("nocompress".into());
 
     if let "never" = &*build_remote_server {
         return Ok(None);
@@ -291,7 +291,9 @@ async fn build_remote_server_from_source(
         if binary_exists_on_server {
             return Ok(None);
         }
-        log::warn!("ZED_BUILD_REMOTE_SERVER is disabled, but no server binary exists on the server")
+        log::warn!(
+            "LINELOFT_BUILD_REMOTE_SERVER is disabled, but no server binary exists on the server"
+        )
     }
 
     async fn run_cmd(command: &mut Command) -> Result<()> {
@@ -323,7 +325,7 @@ async fn build_remote_server_from_source(
             new_command(rustup)
                 .current_dir(
                     util::dev_repo_root()
-                        .context("locating the zed checkout to add the rustup target")?,
+                        .context("locating the lineloft checkout to add the rustup target")?,
                 )
                 .args(["target", "add"])
                 .arg(&triple),
@@ -374,7 +376,7 @@ async fn build_remote_server_from_source(
     if platform.os == RemoteOs::Linux && use_musl {
         rust_flags.push_str(" -C target-feature=+crt-static");
 
-        if let Ok(path) = std::env::var("ZED_ZSTD_MUSL_LIB") {
+        if let Ok(path) = std::env::var("LINELOFT_ZSTD_MUSL_LIB") {
             rust_flags.push_str(&format!(" -C link-arg=-L{path}"));
         }
     }
@@ -440,10 +442,9 @@ async fn build_remote_server_from_source(
             log::info!("adding llvm-tools component");
             run_cmd(
                 new_command("rustup")
-                    .current_dir(
-                        util::dev_repo_root()
-                            .context("locating the zed checkout to add the llvm-tools component")?,
-                    )
+                    .current_dir(util::dev_repo_root().context(
+                        "locating the lineloft checkout to add the llvm-tools component",
+                    )?)
                     .args(["component", "add", "llvm-tools"]),
             )
             .await?;
@@ -461,7 +462,7 @@ async fn build_remote_server_from_source(
         new_command("cargo")
             .current_dir(
                 util::dev_repo_root()
-                    .context("locating the zed checkout to build remote_server from source")?,
+                    .context("locating the lineloft checkout to build remote_server from source")?,
             )
             .args(remote_build_mode.build_command())
             .args([
@@ -479,7 +480,7 @@ async fn build_remote_server_from_source(
     .await?;
 
     let bin_path = util::dev_repo_root()
-        .context("locating the zed checkout that built remote_server from source")?
+        .context("locating the lineloft checkout that built remote_server from source")?
         .join("target")
         .join("remote_server")
         .join(&triple)
@@ -656,60 +657,64 @@ mod tests {
     #[test]
     fn test_parse_home_dir() {
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/user\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/user\nLINELOFT_HOME_END"),
             Some(String::from("/home/user"))
         );
         assert_eq!(
             parse_home_dir(
-                "some shell init output\r\nZED_HOME_BEGIN\r\n/home/user\r\nZED_HOME_END\r\n"
+                "some shell init output\r\nLINELOFT_HOME_BEGIN\r\n/home/user\r\nLINELOFT_HOME_END\r\n"
             ),
             Some(String::from("/home/user"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/user\r\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/user\r\nLINELOFT_HOME_END"),
             Some(String::from("/home/user\r"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\r\n/home/user\r\r\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\r\n/home/user\r\r\nLINELOFT_HOME_END"),
             Some(String::from("/home/user\r"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/user \nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/user \nLINELOFT_HOME_END"),
             Some(String::from("/home/user "))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/user\n\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/user\n\nLINELOFT_HOME_END"),
             Some(String::from("/home/user\n"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/ZED_HOME_BEGIN/user\nZED_HOME_END"),
-            Some(String::from("/home/ZED_HOME_BEGIN/user"))
+            parse_home_dir(
+                "LINELOFT_HOME_BEGIN\n/home/LINELOFT_HOME_BEGIN/user\nLINELOFT_HOME_END"
+            ),
+            Some(String::from("/home/LINELOFT_HOME_BEGIN/user"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/ZED_HOME_END/user\nZED_HOME_END"),
-            Some(String::from("/home/ZED_HOME_END/user"))
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/LINELOFT_HOME_END/user\nLINELOFT_HOME_END"),
+            Some(String::from("/home/LINELOFT_HOME_END/user"))
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/ZED_HOME_ENDZED_HOME_BEGIN\nZED_HOME_END\n"),
-            Some(String::from("/ZED_HOME_ENDZED_HOME_BEGIN"))
+            parse_home_dir(
+                "LINELOFT_HOME_BEGIN\n/LINELOFT_HOME_ENDZED_HOME_BEGIN\nLINELOFT_HOME_END\n"
+            ),
+            Some(String::from("/LINELOFT_HOME_ENDZED_HOME_BEGIN"))
         );
         assert_eq!(parse_home_dir(""), None);
         assert_eq!(parse_home_dir("/home/user\n"), None);
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN/home/user\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN/home/user\nLINELOFT_HOME_END"),
             None
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\n/home/userZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\n/home/userLINELOFT_HOME_END"),
             None
         );
         assert_eq!(
-            parse_home_dir("ZED_HOME_BEGIN\nrelative/output\nZED_HOME_END"),
+            parse_home_dir("LINELOFT_HOME_BEGIN\nrelative/output\nLINELOFT_HOME_END"),
             None
         );
         assert_eq!(
             parse_home_dir(&format!(
-                "ZED_HOME_BEGIN\n{}\nZED_HOME_END",
+                "LINELOFT_HOME_BEGIN\n{}\nLINELOFT_HOME_END",
                 String::from_utf8_lossy(b"/home/user-\xff")
             )),
             None
@@ -721,7 +726,7 @@ mod tests {
     fn test_home_dir_probe_without_path_lookup() {
         let temp_dir = tempfile::tempdir().unwrap();
         for home_name in [
-            "ZED_HOME_BEGIN/ZED_HOME_END dir",
+            "LINELOFT_HOME_BEGIN/LINELOFT_HOME_END dir",
             "carriage return\r",
             "trailing\n",
         ] {

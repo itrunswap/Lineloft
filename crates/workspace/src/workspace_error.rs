@@ -1,8 +1,8 @@
 use std::{sync::Arc, time::Duration};
 
 use gpui::{Action, SharedString};
+use lineloft_actions::OpenBrowser;
 use ui::{IconName, IconPosition};
-use zed_actions::OpenBrowser;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorSeverity {
@@ -198,7 +198,7 @@ impl WorkspaceError for PortalError {
     fn primary_action(&self) -> ErrorAction {
         ErrorAction::link(
             "See docs",
-            "https://zed.dev/docs/linux#i-cant-open-any-files",
+            "https://github.com/itrunswap/Lineloft/blob/main/docs/src/linux.md#i-cant-open-any-files",
         )
     }
 }

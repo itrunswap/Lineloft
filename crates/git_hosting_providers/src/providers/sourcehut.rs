@@ -135,14 +135,14 @@ mod tests {
     #[test]
     fn test_parse_remote_url_given_ssh_url() {
         let parsed_remote = SourceHut::public_instance()
-            .parse_remote_url("git@git.sr.ht:~zed-industries/zed")
+            .parse_remote_url("git@git.sr.ht:~example-org/editor")
             .unwrap();
 
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
@@ -150,14 +150,14 @@ mod tests {
     #[test]
     fn test_parse_remote_url_given_ssh_url_with_git_suffix() {
         let parsed_remote = SourceHut::public_instance()
-            .parse_remote_url("git@git.sr.ht:~zed-industries/zed.git")
+            .parse_remote_url("git@git.sr.ht:~example-org/editor.git")
             .unwrap();
 
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed.git".into(),
+                owner: "example-org".into(),
+                repo: "editor.git".into(),
             }
         );
     }
@@ -165,21 +165,21 @@ mod tests {
     #[test]
     fn test_parse_remote_url_given_https_url() {
         let parsed_remote = SourceHut::public_instance()
-            .parse_remote_url("https://git.sr.ht/~zed-industries/zed")
+            .parse_remote_url("https://git.sr.ht/~example-org/editor")
             .unwrap();
 
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
 
     #[test]
     fn test_parse_remote_url_given_self_hosted_ssh_url() {
-        let remote_url = "git@sourcehut.org:~zed-industries/zed";
+        let remote_url = "git@sourcehut.org:~example-org/editor";
 
         let parsed_remote = SourceHut::from_remote_url(remote_url)
             .unwrap()
@@ -189,15 +189,15 @@ mod tests {
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
 
     #[test]
     fn test_parse_remote_url_given_self_hosted_ssh_url_with_git_suffix() {
-        let remote_url = "git@sourcehut.org:~zed-industries/zed.git";
+        let remote_url = "git@sourcehut.org:~example-org/editor.git";
 
         let parsed_remote = SourceHut::from_remote_url(remote_url)
             .unwrap()
@@ -207,15 +207,15 @@ mod tests {
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed.git".into(),
+                owner: "example-org".into(),
+                repo: "editor.git".into(),
             }
         );
     }
 
     #[test]
     fn test_parse_remote_url_given_self_hosted_https_url() {
-        let remote_url = "https://sourcehut.org/~zed-industries/zed";
+        let remote_url = "https://sourcehut.org/~example-org/editor";
 
         let parsed_remote = SourceHut::from_remote_url(remote_url)
             .unwrap()
@@ -225,8 +225,8 @@ mod tests {
         assert_eq!(
             parsed_remote,
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             }
         );
     }
@@ -235,8 +235,8 @@ mod tests {
     fn test_build_sourcehut_permalink() {
         let permalink = SourceHut::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -245,7 +245,7 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://git.sr.ht/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://git.sr.ht/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
@@ -253,8 +253,8 @@ mod tests {
     fn test_build_sourcehut_permalink_with_git_suffix() {
         let permalink = SourceHut::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed.git".into(),
+                owner: "example-org".into(),
+                repo: "editor.git".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -263,18 +263,18 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://git.sr.ht/~zed-industries/zed.git/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://git.sr.ht/~example-org/editor.git/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_sourcehut_self_hosted_permalink() {
-        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~zed-industries/zed")
+        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~example-org/editor")
             .unwrap()
             .build_permalink(
                 ParsedGitRemote {
-                    owner: "zed-industries".into(),
-                    repo: "zed".into(),
+                    owner: "example-org".into(),
+                    repo: "editor".into(),
                 },
                 BuildPermalinkParams::new(
                     "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -283,18 +283,18 @@ mod tests {
                 ),
             );
 
-        let expected_url = "https://sourcehut.org/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://sourcehut.org/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_sourcehut_self_hosted_permalink_with_git_suffix() {
-        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~zed-industries/zed.git")
+        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~example-org/editor.git")
             .unwrap()
             .build_permalink(
                 ParsedGitRemote {
-                    owner: "zed-industries".into(),
-                    repo: "zed.git".into(),
+                    owner: "example-org".into(),
+                    repo: "editor.git".into(),
                 },
                 BuildPermalinkParams::new(
                     "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -303,7 +303,7 @@ mod tests {
                 ),
             );
 
-        let expected_url = "https://sourcehut.org/~zed-industries/zed.git/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
+        let expected_url = "https://sourcehut.org/~example-org/editor.git/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
@@ -311,8 +311,8 @@ mod tests {
     fn test_build_sourcehut_permalink_with_single_line_selection() {
         let permalink = SourceHut::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -321,7 +321,7 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://git.sr.ht/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L7";
+        let expected_url = "https://git.sr.ht/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L7";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
@@ -329,8 +329,8 @@ mod tests {
     fn test_build_sourcehut_permalink_with_multi_line_selection() {
         let permalink = SourceHut::public_instance().build_permalink(
             ParsedGitRemote {
-                owner: "zed-industries".into(),
-                repo: "zed".into(),
+                owner: "example-org".into(),
+                repo: "editor".into(),
             },
             BuildPermalinkParams::new(
                 "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -339,18 +339,18 @@ mod tests {
             ),
         );
 
-        let expected_url = "https://git.sr.ht/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L24-48";
+        let expected_url = "https://git.sr.ht/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L24-48";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_sourcehut_self_hosted_permalink_with_single_line_selection() {
-        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~zed-industries/zed")
+        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~example-org/editor")
             .unwrap()
             .build_permalink(
                 ParsedGitRemote {
-                    owner: "zed-industries".into(),
-                    repo: "zed".into(),
+                    owner: "example-org".into(),
+                    repo: "editor".into(),
                 },
                 BuildPermalinkParams::new(
                     "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -359,18 +359,18 @@ mod tests {
                 ),
             );
 
-        let expected_url = "https://sourcehut.org/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L7";
+        let expected_url = "https://sourcehut.org/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L7";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 
     #[test]
     fn test_build_sourcehut_self_hosted_permalink_with_multi_line_selection() {
-        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~zed-industries/zed")
+        let permalink = SourceHut::from_remote_url("https://sourcehut.org/~example-org/editor")
             .unwrap()
             .build_permalink(
                 ParsedGitRemote {
-                    owner: "zed-industries".into(),
-                    repo: "zed".into(),
+                    owner: "example-org".into(),
+                    repo: "editor".into(),
                 },
                 BuildPermalinkParams::new(
                     "faa6f979be417239b2e070dbbf6392b909224e0b",
@@ -379,7 +379,7 @@ mod tests {
                 ),
             );
 
-        let expected_url = "https://sourcehut.org/~zed-industries/zed/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L24-48";
+        let expected_url = "https://sourcehut.org/~example-org/editor/tree/faa6f979be417239b2e070dbbf6392b909224e0b/item/crates/editor/src/git/permalink.rs#L24-48";
         assert_eq!(permalink.to_string(), expected_url.to_string())
     }
 }

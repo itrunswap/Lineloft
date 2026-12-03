@@ -1,5 +1,5 @@
 syntax = "proto3";
-package zed.messages;
+package lineloft.messages;
 
 import "buffer.proto";
 import "core.proto";

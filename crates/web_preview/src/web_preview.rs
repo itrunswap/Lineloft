@@ -833,7 +833,7 @@ mod tests {
             "javascript:alert(1)",
             "file:///C:/Windows",
             "data:text/html,hello",
-            "novcode://open",
+            "lineloft://open",
             "https://user:secret@example.com",
             "http://",
             "about:config",

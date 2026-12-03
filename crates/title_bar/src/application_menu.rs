@@ -297,7 +297,7 @@ impl ApplicationMenu {
             disabled: false,
             items: vec![OwnedMenuItem::Action {
                 name: "Open Git Panel".into(),
-                action: Box::new(zed_actions::git_panel::ToggleFocus),
+                action: Box::new(lineloft_actions::git_panel::ToggleFocus),
                 os_action: None,
                 checked: false,
                 disabled: false,
@@ -307,21 +307,21 @@ impl ApplicationMenu {
             for (name, action) in [
                 (
                     "Branches",
-                    Box::new(zed_actions::git::Branch) as Box<dyn Action>,
+                    Box::new(lineloft_actions::git::Branch) as Box<dyn Action>,
                 ),
                 (
                     "Uncommitted Changes",
-                    Box::new(zed_actions::git::ViewUncommittedChanges),
+                    Box::new(lineloft_actions::git::ViewUncommittedChanges),
                 ),
                 (
                     "Staged Changes",
-                    Box::new(zed_actions::git::ViewStagedChanges),
+                    Box::new(lineloft_actions::git::ViewStagedChanges),
                 ),
                 (
                     "Unstaged Changes",
-                    Box::new(zed_actions::git::ViewUnstagedChanges),
+                    Box::new(lineloft_actions::git::ViewUnstagedChanges),
                 ),
-                ("Stashes", Box::new(zed_actions::git::ViewStash)),
+                ("Stashes", Box::new(lineloft_actions::git::ViewStash)),
             ] {
                 git_menu.items.push(OwnedMenuItem::Action {
                     name: name.into(),
@@ -511,7 +511,8 @@ impl ApplicationMenu {
 pub(crate) fn show_menus(cx: &mut App) -> bool {
     !settings::ActiveWorkbenchUi::is_fleet(cx)
         && TitleBarSettings::get_global(cx).show_menus
-        && (cfg!(not(target_os = "macos")) || option_env!("ZED_USE_CROSS_PLATFORM_MENU").is_some())
+        && (cfg!(not(target_os = "macos"))
+            || option_env!("LINELOFT_USE_CROSS_PLATFORM_MENU").is_some())
 }
 
 pub(crate) fn open_menus_on_hover(cx: &mut App) -> bool {
@@ -610,9 +611,9 @@ mod tests {
         let (application_menu, cx) = cx.add_window_view(ApplicationMenu::new);
         application_menu.update(cx, |menu, cx| {
             cx.set_global(gpui::i18n::InterfaceLocale::SimplifiedChinese);
-            let mut application = owned_menu(product_config::APP_NAME, "About NovCode");
+            let mut application = owned_menu(product_config::APP_NAME, "About Lineloft");
             application.items.push(OwnedMenuItem::Submenu(owned_menu("Settings", "Open Settings")));
-            application.items.push(owned_menu("application", "Quit NovCode").items.remove(0));
+            application.items.push(owned_menu("application", "Quit Lineloft").items.remove(0));
             menu.entries = ApplicationMenu::build_entries(
                 std::iter::once(application).chain(["File", "Edit", "Selection", "View", "Go", "Run", "Window", "Help"].map(|name| owned_menu(name, "Original action"))).collect()
             );
@@ -621,8 +622,8 @@ mod tests {
             assert_eq!(ApplicationMenu::title(&fleet[7].name, cx), "窗口");
             assert_eq!(fleet.iter().map(|menu| menu.name.as_ref()).collect::<Vec<_>>(), ["File", "Edit", "View", "Goto", "Code", "Run", "Git", "Window", "Help"]);
             assert!(matches!(&fleet[0].items[0], OwnedMenuItem::Submenu(settings) if settings.name == "Settings" && settings.items.len() == 1));
-            assert!(fleet[0].items.iter().any(|item| matches!(item, OwnedMenuItem::Action { name, .. } if name == "Quit NovCode")));
-            assert!(fleet[8].items.iter().any(|item| matches!(item, OwnedMenuItem::Action { name, .. } if name == "About NovCode")));
+            assert!(fleet[0].items.iter().any(|item| matches!(item, OwnedMenuItem::Action { name, .. } if name == "Quit Lineloft")));
+            assert!(fleet[8].items.iter().any(|item| matches!(item, OwnedMenuItem::Action { name, .. } if name == "About Lineloft")));
             assert_eq!(menu.entries[0].menu.name, product_config::APP_NAME, "Classic and the native menu retain their original structure");
         });
     }
@@ -748,7 +749,7 @@ mod tests {
 
         cx.update(|cx| {
             cx.set_menus(vec![
-                Menu::new("Zed").items([MenuItem::action(
+                Menu::new("Lineloft").items([MenuItem::action(
                     "Settings",
                     OpenApplicationMenu(String::new()),
                 )]),
@@ -758,25 +759,25 @@ mod tests {
 
         let (app_menu, cx) = cx.add_window_view(|window, cx| ApplicationMenu::new(window, cx));
 
-        let zed_handle = cx.update(|window, cx| {
-            let zed_handle = app_menu.read_with(cx, |app_menu, _| {
-                menu_entry(&app_menu.entries, "Zed").handle.clone()
+        let lineloft_handle = cx.update(|window, cx| {
+            let lineloft_handle = app_menu.read_with(cx, |app_menu, _| {
+                menu_entry(&app_menu.entries, "Lineloft").handle.clone()
             });
-            zed_handle.show(window, cx);
-            zed_handle
+            lineloft_handle.show(window, cx);
+            lineloft_handle
         });
         cx.run_until_parked();
-        assert!(zed_handle.is_deployed());
+        assert!(lineloft_handle.is_deployed());
 
         cx.update(|window, cx| {
             let view_handle = app_menu.read_with(cx, |app_menu, _| {
                 menu_entry(&app_menu.entries, "View").handle.clone()
             });
-            zed_handle.hide(cx);
+            lineloft_handle.hide(cx);
             view_handle.show(window, cx);
         });
         cx.run_until_parked();
-        assert!(!zed_handle.is_deployed());
+        assert!(!lineloft_handle.is_deployed());
 
         assert!(app_menu.read_with(cx, |app_menu, _| {
             menu_entry(&app_menu.entries, "View").handle.is_deployed()

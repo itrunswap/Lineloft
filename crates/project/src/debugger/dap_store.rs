@@ -996,7 +996,7 @@ fn apply_debug_runtime(definition: &mut DebugTaskDefinition, runtime: &language:
     }
     match runtime
         .as_json
-        .get("novcode_runtime")
+        .get("lineloft_runtime")
         .and_then(|value| value.as_str())
     {
         Some("java") if definition.adapter.as_ref() == "Java" => {
@@ -1030,7 +1030,7 @@ mod runtime_tests {
 
     #[test]
     fn debug_configuration_uses_subproject_settings_and_runtime() {
-        let root = std::env::temp_dir().join("novcode-debug-worktree");
+        let root = std::env::temp_dir().join("lineloft-debug-worktree");
         for config in [
             json!({"program": root.join("services/api/main.go")}),
             json!({"cwd": "services/api", "program": "main.go"}),
@@ -1057,7 +1057,7 @@ mod runtime_tests {
             name: "Node".into(),
             path: "selected-node".into(),
             language_name: "TypeScript".into(),
-            as_json: json!({"novcode_runtime":"node"}),
+            as_json: json!({"lineloft_runtime":"node"}),
         };
         for config in [
             json!({"request":"attach"}),
@@ -1084,7 +1084,7 @@ mod runtime_tests {
         assert_eq!(definition.config["runtimeExecutable"], "selected-node");
         let runtime = language::Toolchain {
             language_name: "Java".into(),
-            as_json: json!({"novcode_runtime":"java"}),
+            as_json: json!({"lineloft_runtime":"java"}),
             path: "project-java".into(),
             ..runtime
         };
@@ -1182,7 +1182,7 @@ impl dap::adapters::DapDelegate for DapAdapterDelegate {
             if matches!(
                 runtime
                     .as_json
-                    .get("novcode_runtime")
+                    .get("lineloft_runtime")
                     .and_then(|value| value.as_str()),
                 Some("node" | "go")
             ) {
