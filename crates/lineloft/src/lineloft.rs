@@ -2555,7 +2555,7 @@ fn load_product_keymap(path: &str, source: KeybindSource, cx: &App) -> Vec<KeyBi
 
 fn product_has_keymap_action(name: &str) -> bool {
     if !product_config::AI
-        && AI_ACTION_NAMESPACES
+        && AI_ACTION_PREFIXES
             .iter()
             .any(|namespace| name.starts_with(namespace))
     {
@@ -2583,12 +2583,12 @@ fn product_has_keymap_action(name: &str) -> bool {
     true
 }
 
-/// Namespaces of actions that are part of an AI feature. When the user opts out
+/// Prefixes of actions that are part of an AI feature. When the user opts out
 /// of AI via the `disable_ai` setting, bindings to these actions are dropped so
 /// that lower-precedence editor defaults (e.g. `editor::NewlineBelow` for
 /// `ctrl-enter`) can fire instead of being shadowed by an action whose handler
 /// silently no-ops.
-const AI_ACTION_NAMESPACES: &[&str] = &[
+const AI_ACTION_PREFIXES: &[&str] = &[
     "acp::",
     "agent::",
     "agent_ui::",
@@ -2599,13 +2599,15 @@ const AI_ACTION_NAMESPACES: &[&str] = &[
     "copilot::",
     "copilot_chat::",
     "copilot_ui::",
+    "dev::EditPredictionContext",
     "inline_assistant::",
+    "skill_creator::",
     "zeta::",
 ];
 
 fn is_ai_keybinding(binding: &KeyBinding) -> bool {
     let name = binding.action().name();
-    AI_ACTION_NAMESPACES
+    AI_ACTION_PREFIXES
         .iter()
         .any(|namespace| name.starts_with(namespace))
 }

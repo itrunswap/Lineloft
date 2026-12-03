@@ -3,7 +3,7 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-enum SmokeError: Error { case noWindow, failedToQuit, invalidArguments }
+enum SmokeError: Error { case noWindow, failedToQuit, invalidArguments, invalidBuiltInKeymap }
 
 func run() throws {
     guard CommandLine.arguments.count == 2 else { throw SmokeError.invalidArguments }
@@ -14,7 +14,8 @@ func run() throws {
     try "Lineloft native release smoke".write(to: file, atomically: true, encoding: .utf8)
     let process = Process()
     process.executableURL = URL(fileURLWithPath: CommandLine.arguments[1])
-    process.arguments = ["--user-data-dir", directory.appendingPathComponent("profile").path, file.path]
+    let profile = directory.appendingPathComponent("profile")
+    process.arguments = ["--user-data-dir", profile.path, file.path]
     try process.run()
     defer { if process.isRunning { process.terminate() } }
     let start = Date()
@@ -39,6 +40,9 @@ func run() throws {
     let end = Date().addingTimeInterval(20)
     while process.isRunning && Date() < end { Thread.sleep(forTimeInterval: 0.25) }
     guard !process.isRunning && process.terminationStatus == 0 else { throw SmokeError.failedToQuit }
+    let log = try String(contentsOf: profile.appendingPathComponent("logs/Lineloft.log"), encoding: .utf8)
+    guard !log.contains("Error loading built-in keymap"),
+          !log.contains("JSON parse error in built-in keymap") else { throw SmokeError.invalidBuiltInKeymap }
 }
 
 try run()

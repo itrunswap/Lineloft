@@ -2,7 +2,7 @@
 description = "Lineloft, a lightweight multi-language code editor."
 edition.workspace = true
 name = "lineloft"
-version = "1.27.11"
+version = "1.27.12"
 publish.workspace = true
 license = "GPL-3.0-or-later"
 authors = ["Lineloft contributors"]
