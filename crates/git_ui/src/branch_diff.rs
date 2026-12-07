@@ -869,13 +869,13 @@ impl Render for BranchDiffToolbar {
                                 .size(IconSize::XSmall)
                                 .color(Color::Muted),
                         ),
-                        Tooltip::text("Select Base Branch"),
+                        Tooltip::localized("Select Base Branch"),
                     ),
             )
             .when(show_review_button, |this| {
                 let focus_handle = focus_handle.clone();
                 this.child(Divider::vertical()).child(
-                    Button::new("review-diff", "Review Diff")
+                    Button::new("review-diff", gpui::i18n::translate(cx, "Review Diff"))
                         .start_icon(
                             Icon::new(IconName::LineloftAssistant)
                                 .size(IconSize::Small)
@@ -897,7 +897,7 @@ impl Render for BranchDiffToolbar {
             })
             .when(review_count > 0, |this| {
                 this.child(Divider::vertical()).child(
-                    render_send_review_to_agent_button(review_count, &focus_handle).on_click(
+                    render_send_review_to_agent_button(review_count, &focus_handle, cx).on_click(
                         cx.listener(|this, _, window, cx| {
                             this.dispatch_action(&SendReviewToAgent, window, cx)
                         }),

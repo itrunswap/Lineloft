@@ -120,8 +120,8 @@ impl DebuggerHoverView {
                             .shape(IconButtonShape::Square)
                             .icon_size(IconSize::Small)
                             .icon_color(Color::Muted)
-                            .aria_label("Copy Value")
-                            .tooltip(Tooltip::text("Copy Value"))
+                            .aria_label(gpui::i18n::translate(cx, "Copy Value"))
+                            .tooltip(Tooltip::localized("Copy Value"))
                             .on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                     value.clone(),
@@ -134,8 +134,8 @@ impl DebuggerHoverView {
                                 .shape(IconButtonShape::Square)
                                 .icon_size(IconSize::Small)
                                 .icon_color(Color::Muted)
-                                .aria_label("Add to Watch")
-                                .tooltip(Tooltip::text("Add to Watch"))
+                                .aria_label(gpui::i18n::translate(cx, "Add to Watch"))
+                                .tooltip(Tooltip::localized("Add to Watch"))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     view.add_watch(expression.clone(), cx);
                                 })),
@@ -146,8 +146,8 @@ impl DebuggerHoverView {
                             .shape(IconButtonShape::Square)
                             .icon_size(IconSize::Small)
                             .icon_color(Color::Muted)
-                            .aria_label("Value Actions")
-                            .tooltip(Tooltip::text("Value Actions"))
+                            .aria_label(gpui::i18n::translate(cx, "Value Actions"))
+                            .tooltip(Tooltip::localized("Value Actions"))
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.variable_menu(variable.clone(), window, cx);
                             })),
@@ -290,20 +290,38 @@ impl DebuggerHoverView {
         cx: &mut Context<Self>,
     ) -> Entity<ContextMenu> {
         let view = cx.entity().downgrade();
-        let menu = ContextMenu::build(window, cx, |menu, _, _| {
+        let menu = ContextMenu::build(window, cx, |menu, _, cx| {
             menu.key_context("menu DebuggerHoverMenu")
-                .entry("Copy Value", None, move |_, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(variable.value.clone()));
-                })
+                .entry(
+                    gpui::i18n::translate(cx, "Copy Value"),
+                    None,
+                    move |_, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                            variable.value.clone(),
+                        ));
+                    },
+                )
                 .when_some(variable.evaluate_name, |menu, expression| {
                     let watch_expression = expression.clone();
-                    menu.entry("Copy as Expression", None, move |_, cx| {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(expression.clone()));
-                    })
-                    .entry("Add to Watch", None, move |_, cx| {
-                        view.update(cx, |view, cx| view.add_watch(watch_expression.clone(), cx))
+                    menu.entry(
+                        gpui::i18n::translate(cx, "Copy as Expression"),
+                        None,
+                        move |_, cx| {
+                            cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                expression.clone(),
+                            ));
+                        },
+                    )
+                    .entry(
+                        gpui::i18n::translate(cx, "Add to Watch"),
+                        None,
+                        move |_, cx| {
+                            view.update(cx, |view, cx| {
+                                view.add_watch(watch_expression.clone(), cx)
+                            })
                             .log_err();
-                    })
+                        },
+                    )
                 })
         });
         menu.update(cx, |menu, cx| menu.select_toggled_or_first(window, cx));

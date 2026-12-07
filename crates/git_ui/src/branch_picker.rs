@@ -6,7 +6,7 @@ use collections::{HashMap, HashSet};
 use git::repository::{Branch, delete_branch_flag};
 use git::{GitHostingProviderRegistry, parse_git_remote_url};
 use gpui::http_client::Url;
-use gpui::i18n::translate;
+use gpui::i18n::{InterfaceLocale, translate};
 use gpui::{
     Action, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, Global,
     InteractiveElement, IntoElement, Modifiers, ModifiersChangedEvent, ParentElement, PromptLevel,
@@ -1664,15 +1664,16 @@ impl PickerDelegate for BranchListDelegate {
                         .unwrap_or_else(|_| OffsetDateTime::now_utc());
                     let local_offset =
                         time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
-                    let formatted_time = time_format::format_localized_timestamp(
-                        commit_time,
-                        OffsetDateTime::now_utc(),
-                        local_offset,
-                        time_format::TimestampFormat::Relative,
+                    let now = OffsetDateTime::now_utc();
+                    let locale = InterfaceLocale::current(cx);
+                    let formatted_time = time_format::format_relative_timestamp(
+                        commit_time.to_offset(local_offset),
+                        now.to_offset(local_offset),
+                        |message| locale.text(message),
                     );
                     let absolute_time = time_format::format_localized_timestamp(
                         commit_time,
-                        OffsetDateTime::now_utc(),
+                        now,
                         local_offset,
                         time_format::TimestampFormat::EnhancedAbsolute,
                     );

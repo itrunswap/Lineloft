@@ -202,6 +202,8 @@ pub enum IconName {
     PanelBottomOpen,
     PanelRight,
     PanelRightOpen,
+    PanelTop,
+    PanelTopOpen,
     ToolsGrid,
     WorkbenchBell,
     WorkbenchChevronDown,

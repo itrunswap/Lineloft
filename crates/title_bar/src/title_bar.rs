@@ -370,14 +370,26 @@ impl Render for TitleBar {
         if fleet {
             let region_open = |position| {
                 self.workspace
-                    .read_with(cx, |workspace, cx| {
-                        workspace.dock_at_position(position).read(cx).is_open()
-                    })
+                    .read_with(cx, |workspace, cx| workspace.is_dock_visible(position, cx))
                     .unwrap_or(false)
             };
             let left_open = region_open(workspace::dock::DockPosition::Left);
             let bottom_open = region_open(workspace::dock::DockPosition::Bottom);
             let right_open = region_open(workspace::dock::DockPosition::Right);
+            let (editor_visible, can_hide_editor) = self
+                .workspace
+                .read_with(cx, |workspace, cx| {
+                    (
+                        workspace.editor_area_visible(cx),
+                        workspace.can_hide_editor_area(cx),
+                    )
+                })
+                .unwrap_or((true, false));
+            let (editor_icon, editor_action_label) = if editor_visible {
+                (IconName::PanelTopOpen, "Hide Editor Area")
+            } else {
+                (IconName::PanelTop, "Show Editor Area")
+            };
             children.push(
                 h_flex()
                     .h_full()
@@ -431,6 +443,18 @@ impl Render for TitleBar {
                         window,
                         cx,
                     ))
+                    .child(
+                        workbench_action_button(
+                            "fleet-toggle-editor-area",
+                            editor_icon,
+                            editor_action_label,
+                            workspace::ToggleEditorArea,
+                            window,
+                            cx,
+                        )
+                        .disabled(editor_visible && !can_hide_editor)
+                        .toggle_state(!editor_visible),
+                    )
                     .child(
                         div()
                             .mx(px(1.5))

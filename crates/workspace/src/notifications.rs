@@ -111,33 +111,34 @@ impl Render for NotificationCenter {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(Label::new("Notifications"))
+                    .child(Label::new(gpui::i18n::translate(cx, "Notifications")))
                     .child(
-                        Button::new("clear-notification-history", "Clear history")
-                            .size(ButtonSize::Compact)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.workspace
-                                    .update(cx, |workspace, cx| {
-                                        workspace.notifications.history.clear();
-                                        workspace.notifications.unread.clear();
-                                        cx.notify();
-                                    })
-                                    .log_err();
-                            })),
+                        Button::new(
+                            "clear-notification-history",
+                            gpui::i18n::translate(cx, "Clear history"),
+                        )
+                        .size(ButtonSize::Compact)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.workspace
+                                .update(cx, |workspace, cx| {
+                                    workspace.notifications.history.clear();
+                                    workspace.notifications.unread.clear();
+                                    cx.notify();
+                                })
+                                .log_err();
+                        })),
                     )
                     .child(
                         IconButton::new("close-notification-center", IconName::Close)
-                            .aria_label("Close Notifications")
-                            .tooltip(Tooltip::text("Close Notifications"))
+                            .aria_label(gpui::i18n::translate(cx, "Close Notifications"))
+                            .tooltip(Tooltip::localized("Close Notifications"))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(DismissEvent))),
                     ),
             )
             .when(notifications.is_empty() && history.is_empty(), |this| {
-                this.child(
-                    div()
-                        .py_4()
-                        .child(Label::new("No notifications").color(Color::Muted)),
-                )
+                this.child(div().py_4().child(
+                    Label::new(gpui::i18n::translate(cx, "No notifications")).color(Color::Muted),
+                ))
             })
             .when(!notifications.is_empty() || !history.is_empty(), |this| {
                 this.child(
@@ -149,7 +150,7 @@ impl Render for NotificationCenter {
                         .children(notifications)
                         .when(!history.is_empty(), |this| {
                             this.child(
-                                Label::new("Recent")
+                                Label::new(gpui::i18n::translate(cx, "Recent Notifications"))
                                     .size(LabelSize::Small)
                                     .color(Color::Muted),
                             )
@@ -1050,7 +1051,7 @@ pub mod simple_message_notification {
                     )
                     .icon_size(IconSize::XSmall)
                     .icon_color(Color::Muted),
-                    Tooltip::text("More Options"),
+                    Tooltip::localized("More Options"),
                 )
                 .menu(move |window, cx| {
                     let entries = entries.clone();

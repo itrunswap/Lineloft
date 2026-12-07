@@ -6,7 +6,7 @@ Lineloft（行间）是一款使用 Rust 和 GPUI 开发的开源代码编辑器
 
 **[下载 Windows / macOS 安装包](https://github.com/itrunswap/Lineloft/releases)** · [项目与运行配置](docs/src/lineloft-project-environments.md) · [完整使用说明](docs/lineloft/USER_GUIDE.zh-CN.md)
 
-**1.27.12** 更新为 Lineloft 黑柠标志。点击右上角齿轮的 **Display Language…（界面语言…）**，可在弹窗中选择 **简体中文**、**English** 或 **跟随系统**，选择后立即应用到所有窗口。中英文资源随程序内置，离线可用。[发布说明](RELEASE_NOTES.md)
+**1.27.13** 补齐简体中文界面，改进工具面板布局恢复与智能模式的项目识别。点击右上角齿轮的 **Display Language…（界面语言…）**，可在弹窗中切换 **简体中文**、**English** 或 **跟随系统**。[发布说明](RELEASE_NOTES.md)
 
 ## 下载与安装
 
@@ -129,7 +129,7 @@ python3 script/lineloft/package.py --profile release --dmg --output dist/linelof
 ### GitHub Releases
 
 1. 将源码提交到 `main`，确认 Actions 中的 **Source checks** 对这个提交通过。
-2. 推送与 Cargo 版本一致的标签（例如 `v1.27.12`）会自动启动三种原生构建。某个平台缺少构建机时，可在 Actions → **Release Lineloft** 选择已有标签及对应架构单独重试。Apple Silicon 默认使用 macOS 15 构建机，也可以手动选择 macOS 26。
+2. 推送与 Cargo 版本一致的标签（例如 `v1.27.13`）会自动启动三种原生构建。某个平台缺少构建机时，可在 Actions → **Release Lineloft** 选择已有标签及对应架构单独重试。Apple Silicon 默认使用 macOS 15 构建机，也可以手动选择 macOS 26。
 3. 工作流在 Windows、macOS Apple Silicon、macOS Intel 上构建原生包并上传到同一个草稿 Release。
 4. 所有必需平台的附件及校验文件就绪后自动发布；失败时保留草稿与构建日志，避免把不完整发布标成可用版本。
 

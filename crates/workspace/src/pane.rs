@@ -4482,7 +4482,11 @@ fn default_render_tab_bar_buttons(
                 }))
                 .tooltip(move |_window, cx| {
                     Tooltip::for_action(
-                        if zoomed { "Zoom Out" } else { "Zoom In" },
+                        if zoomed {
+                            gpui::i18n::translate(cx, "Restore Pane Size")
+                        } else {
+                            gpui::i18n::translate(cx, "Maximize Pane")
+                        },
                         &ToggleZoom,
                         cx,
                     )

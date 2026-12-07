@@ -100,6 +100,7 @@ pub struct ContextMenuEntry {
     end_slot_title: Option<SharedString>,
     end_slot_handler: Option<Rc<dyn Fn(Option<&FocusHandle>, &mut Window, &mut App)>>,
     show_end_slot_on_hover: bool,
+    rebuild_on_confirm: bool,
 }
 
 impl ContextMenuEntry {
@@ -122,11 +123,18 @@ impl ContextMenuEntry {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }
     }
 
     pub fn toggleable(mut self, toggle_position: IconPosition, toggled: bool) -> Self {
         self.toggle = Some((toggle_position, toggled));
+        self
+    }
+
+    /// Rebuild the current persistent menu after this entry is confirmed.
+    pub fn rebuild_on_confirm(mut self) -> Self {
+        self.rebuild_on_confirm = true;
         self
     }
 
@@ -522,6 +530,7 @@ impl ContextMenu {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -553,6 +562,7 @@ impl ContextMenu {
             end_slot_title: Some(end_slot_title),
             end_slot_handler: Some(Rc::new(move |_, window, cx| end_slot_handler(window, cx))),
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -584,6 +594,7 @@ impl ContextMenu {
             end_slot_title: Some(end_slot_title),
             end_slot_handler: Some(Rc::new(move |_, window, cx| end_slot_handler(window, cx))),
             show_end_slot_on_hover: true,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -628,6 +639,7 @@ impl ContextMenu {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -737,6 +749,7 @@ impl ContextMenu {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -770,6 +783,7 @@ impl ContextMenu {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -805,6 +819,7 @@ impl ContextMenu {
             end_slot_title: None,
             end_slot_handler: None,
             show_end_slot_on_hover: false,
+            rebuild_on_confirm: false,
         }));
         self
     }
@@ -936,15 +951,7 @@ impl ContextMenu {
             (handler)(context, window, cx)
         }
 
-        if self.main_menu.is_some() && !self.keep_open_on_confirm {
-            self.clicked = true;
-        }
-
-        if self.keep_open_on_confirm {
-            self.rebuild(window, cx);
-        } else {
-            cx.emit(DismissEvent);
-        }
+        self.finish_entry_confirmation(ix, window, cx);
     }
 
     pub fn secondary_confirm(
@@ -996,13 +1003,31 @@ impl ContextMenu {
             (handler)(context, window, cx)
         }
 
-        if self.main_menu.is_some() && !self.keep_open_on_confirm {
-            self.clicked = true;
-        }
+        self.finish_entry_confirmation(ix, window, cx);
+    }
 
-        if self.keep_open_on_confirm {
+    fn finish_entry_confirmation(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let rebuild_page = matches!(
+            self.items.get(index),
+            Some(ContextMenuItem::Entry(ContextMenuEntry {
+                rebuild_on_confirm: true,
+                ..
+            }))
+        );
+        if rebuild_page || self.keep_open_on_confirm {
             self.rebuild(window, cx);
+            if rebuild_page {
+                self.select_first(&SelectFirst, window, cx);
+            }
         } else {
+            if self.main_menu.is_some() {
+                self.clicked = true;
+            }
             cx.emit(DismissEvent);
         }
     }
@@ -1802,6 +1827,7 @@ impl ContextMenu {
             end_slot_title,
             end_slot_handler,
             show_end_slot_on_hover,
+            rebuild_on_confirm: _,
             secondary_handler: _,
         } = entry;
         let this = cx.weak_entity();
@@ -2135,16 +2161,11 @@ impl ContextMenu {
                     )
                     .on_click({
                         let context = self.action_context.clone();
-                        let keep_open_on_confirm = self.keep_open_on_confirm;
                         move |_, window, cx| {
                             handler(context.as_ref(), window, cx);
                             menu.update(cx, |menu, cx| {
                                 menu.clicked = true;
-                                if keep_open_on_confirm {
-                                    menu.rebuild(window, cx);
-                                } else {
-                                    cx.emit(DismissEvent);
-                                }
+                                menu.finish_entry_confirmation(ix, window, cx);
                             })
                             .ok();
                         }

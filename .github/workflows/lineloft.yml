@@ -26,7 +26,7 @@ jobs:
           python-version: "3.13"
       - name: Build and packaging regression tests
         working-directory: script/lineloft
-        run: python -m unittest test_develop test_package test_import_config test_audit_capabilities test_workbench_appearance -v
+        run: python -m unittest test_develop test_package test_import_config test_audit_capabilities test_workbench_appearance test_interface_catalog -v
 
   rust:
     runs-on: ${{ matrix.runner }}

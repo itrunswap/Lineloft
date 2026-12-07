@@ -31,6 +31,12 @@ pub struct DevelopmentTool {
     pub source: String,
 }
 
+#[derive(Debug)]
+pub enum ConfiguredToolError {
+    Unavailable(anyhow::Error),
+    Invalid(anyhow::Error),
+}
+
 impl DevelopmentToolKind {
     pub fn from_setting(path: &str) -> Option<Self> {
         Some(match path.strip_prefix("project_environment.")? {
@@ -290,7 +296,7 @@ pub async fn discover(
     registered: Vec<PathBuf>,
     existing: Vec<DevelopmentTool>,
     configured: Option<PathBuf>,
-) -> (Vec<DevelopmentTool>, Option<String>) {
+) -> (Vec<DevelopmentTool>, Option<ConfiguredToolError>) {
     let mut paths = discovery_paths(kind, &environment, directory.as_deref());
     paths.extend(
         registered
@@ -326,7 +332,7 @@ pub async fn discover(
             }
             Err(error) => {
                 if is_configured {
-                    problem = Some(format!("Configured tool is unavailable: {error}"));
+                    problem = Some(ConfiguredToolError::Unavailable(error));
                 }
                 continue;
             }
@@ -343,7 +349,7 @@ pub async fn discover(
             }
             Err(error) => {
                 if is_configured {
-                    problem = Some(format!("Configured tool is invalid: {error}"));
+                    problem = Some(ConfiguredToolError::Invalid(error));
                 } else {
                     log::debug!("Cannot inspect {kind:?}: {error:#}");
                 }
@@ -516,7 +522,7 @@ mod tests {
             )
             .await;
             assert_eq!(tools.len(), 1);
-            assert!(problem.is_some());
+            assert!(matches!(problem, Some(ConfiguredToolError::Unavailable(_))));
         });
     }
 

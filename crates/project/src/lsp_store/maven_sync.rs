@@ -1,3 +1,6 @@
+use super::project_services::{
+    ProjectServiceKind, ProjectServiceTarget, detect_service_targets, project_service_manifest,
+};
 use super::*;
 use crate::development_environment::{ProjectKind, detected_projects};
 use crate::development_project::{DevelopmentProject, group_projects};
@@ -27,6 +30,7 @@ struct MavenBuild {
     changed_during_sync: bool,
     model_server: Option<LanguageServerId>,
     reported_directories: BTreeSet<Arc<RelPath>>,
+    awaiting_model_since: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -122,6 +126,7 @@ impl LspStore {
                     && build.task.is_none()
                 {
                     build.status = MavenSyncStatus::ModelReported;
+                    build.awaiting_model_since = None;
                     changed = true;
                 }
             }
@@ -154,9 +159,14 @@ impl LspStore {
         })
     }
 
-    pub fn discover_maven_projects(&mut self, tree: &Entity<Worktree>, cx: &mut Context<Self>) {
+    pub(super) fn discover_project_services(
+        &mut self,
+        tree: &Entity<Worktree>,
+        cx: &mut Context<Self>,
+    ) {
         if tree.read(cx).is_visible()
             && tree.read(cx).is_local()
+            && !tree.read(cx).is_single_file()
             && self
                 .as_local()
                 .is_some_and(|local| !local.maven_worktrees.contains_key(&tree.read(cx).id()))
@@ -165,7 +175,13 @@ impl LspStore {
         }
     }
 
-    pub(super) fn maven_manifests_changed(
+    pub fn is_discovering_project_services(&self, id: WorktreeId) -> bool {
+        self.as_local()
+            .and_then(|local| local.maven_worktrees.get(&id))
+            .is_some_and(|tree| tree.scan.is_some())
+    }
+
+    pub(super) fn project_manifests_changed(
         &mut self,
         tree: &Entity<Worktree>,
         changes: &[(Arc<RelPath>, ProjectEntryId, PathChange)],
@@ -180,7 +196,9 @@ impl LspStore {
         };
         let mut rescan = false;
         for (path, _, change) in changes {
-            if path.file_name() != Some("pom.xml")
+            if !project_service_manifest(path)
+                || (path.file_name().is_some_and(|name| name.ends_with(".vue"))
+                    && *change == PathChange::Updated)
                 || worktree
                     .entry_for_path(path)
                     .is_some_and(|entry| entry.is_ignored)
@@ -188,7 +206,7 @@ impl LspStore {
                 continue;
             }
             rescan = true;
-            if *change != PathChange::Loaded {
+            if path.file_name() == Some("pom.xml") && *change != PathChange::Loaded {
                 let tree = local.maven_worktrees.entry(worktree.id()).or_default();
                 tree.changed_directories.insert(
                     path.parent()
@@ -206,9 +224,12 @@ impl LspStore {
         let Some(local) = self.as_local_mut() else {
             return;
         };
-        let snapshot = tree.read(cx).snapshot();
-        let id = snapshot.id();
+        let id = tree.read(cx).id();
         let directory = tree.read(cx).abs_path();
+        let Some(initial_scan) = tree.read(cx).as_local().map(|tree| tree.scan_complete()) else {
+            return;
+        };
+        let tree = tree.downgrade();
         let fs = local.fs.clone();
         // Replacing the scan cancels the old snapshot, retaining all paths changed during the debounce.
         local.maven_worktrees.entry(id).or_default().scan =
@@ -216,20 +237,39 @@ impl LspStore {
                 cx.background_executor()
                     .timer(Duration::from_millis(800))
                     .await;
-                let builds = cx
+                initial_scan.await;
+                let Ok(snapshot) = tree.read_with(cx, |worktree, _| worktree.snapshot()) else {
+                    return;
+                };
+                let (builds, targets) = cx
                     .background_spawn(async move {
-                        let detected = detected_projects(&snapshot)
-                            .into_iter()
+                        let detected = detected_projects(&snapshot);
+                        let detected_maven = detected
+                            .iter()
+                            .cloned()
                             .filter_map(|mut project| {
                                 project.kinds.retain(|kind| *kind == ProjectKind::Maven);
                                 (!project.kinds.is_empty()).then_some(project)
                             })
                             .collect();
-                        group_projects(&fs, &directory, detected).await
+                        let builds = group_projects(&fs, &directory, detected_maven).await;
+                        let targets =
+                            detect_service_targets(&snapshot, &fs, &directory, &detected, &builds)
+                                .await;
+                        (builds, targets)
                     })
                     .await;
-                this.update(cx, |store, cx| store.update_maven_catalog(id, builds, cx))
-                    .ok();
+                this.update(cx, |store, cx| {
+                    if let Some(tree) = store
+                        .as_local_mut()
+                        .and_then(|local| local.maven_worktrees.get_mut(&id))
+                    {
+                        tree.scan.take();
+                    }
+                    store.update_maven_catalog(id, builds, cx);
+                    store.update_project_service_catalog(id, targets, cx);
+                })
+                .ok();
             }));
     }
 
@@ -274,11 +314,13 @@ impl LspStore {
                 build.task.take();
                 build.changed_during_sync = false;
                 build.status = MavenSyncStatus::Failed(error.clone());
+                build.awaiting_model_since = None;
             } else if changed || retries.contains(&root) {
                 if build.task.is_some() {
                     build.changed_during_sync = true;
                 } else {
                     build.status = MavenSyncStatus::NeedsSync;
+                    build.awaiting_model_since = None;
                     reload.push(root.clone());
                 }
             }
@@ -313,6 +355,63 @@ impl LspStore {
         }
     }
 
+    pub(super) fn prepare_initial_maven_model(
+        &mut self,
+        root: ProjectPath,
+        cx: &mut Context<Self>,
+    ) {
+        if self.maven_sync_allowed(&root, cx)
+            && self
+                .maven_build_mut(&root)
+                .is_some_and(|build| build.status == MavenSyncStatus::Detected)
+        {
+            self.start_maven_sync(root, LanguageServerStartMode::Automatic, cx);
+        }
+    }
+
+    pub(super) fn maven_sync_in_flight(&self, id: WorktreeId) -> bool {
+        self.as_local()
+            .and_then(|local| local.maven_worktrees.get(&id))
+            .is_some_and(|tree| tree.builds.values().any(|build| build.task.is_some()))
+    }
+
+    pub(super) fn maven_busy_servers(&self) -> impl Iterator<Item = LanguageServerId> + '_ {
+        self.as_local()
+            .into_iter()
+            .flat_map(|local| local.maven_worktrees.values())
+            .flat_map(|tree| tree.builds.values())
+            .filter_map(|build| {
+                (build.task.is_some() || build.awaiting_model_since.is_some())
+                    .then_some(build.model_server)
+                    .flatten()
+            })
+    }
+
+    pub(super) fn expire_maven_model_confirmation(&mut self, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
+        let error = gpui::i18n::translate(cx, "Maven project model confirmation timed out.");
+        let Some(local) = self.as_local_mut() else {
+            return;
+        };
+        let mut changed = false;
+        for build in local
+            .maven_worktrees
+            .values_mut()
+            .flat_map(|tree| tree.builds.values_mut())
+        {
+            if build.awaiting_model_since.is_some_and(|started| {
+                now.saturating_duration_since(started) >= Duration::from_secs(90)
+            }) {
+                build.awaiting_model_since = None;
+                build.status = MavenSyncStatus::Failed(error.into());
+                changed = true;
+            }
+        }
+        if changed {
+            cx.emit(MavenProjectsChanged);
+        }
+    }
+
     pub(super) fn clear_maven_server(&mut self, server: LanguageServerId) {
         let Some(local) = self.as_local_mut() else {
             return;
@@ -325,6 +424,7 @@ impl LspStore {
             if build.model_server == Some(server) {
                 build.reported_directories.clear();
                 build.model_server = None;
+                build.awaiting_model_since = None;
                 if matches!(
                     build.status,
                     MavenSyncStatus::Requested | MavenSyncStatus::ModelReported
@@ -343,24 +443,9 @@ impl LspStore {
     }
 
     fn maven_sync_allowed(&self, root: &ProjectPath, cx: &mut App) -> bool {
-        let Some(local) = self.as_local() else {
-            return false;
-        };
-        let location = SettingsLocation {
-            worktree_id: root.worktree_id,
-            path: &root.path,
-        };
-        let settings = ProjectSettings::get(Some(location), cx);
-        !local.services_suspended
-            && settings
-                .project_environment
-                .smart_mode
-                .unwrap_or(local.auto_start_language_servers)
-            && local.language_server_start_overrides.get(&JDTLS) != Some(&false)
-            && TrustedWorktrees::try_get_global(cx).is_none_or(|trusted| {
-                trusted.update(cx, |trusted, cx| {
-                    trusted.can_trust(&local.worktree_store, root.worktree_id, cx)
-                })
+        self.project_services_allowed(root, cx)
+            && self.as_local().is_some_and(|local| {
+                local.language_server_start_overrides.get(&JDTLS) != Some(&false)
             })
     }
 
@@ -412,6 +497,7 @@ impl LspStore {
         let directories = build.directories.clone();
         let languages = local.languages.clone();
         build.status = MavenSyncStatus::Syncing;
+        build.awaiting_model_since = None;
         build.task = Some(cx.spawn(async move |store, cx| {
             let result = synchronize_model(&store, &languages, &root, directories, mode, cx).await;
             store
@@ -430,6 +516,7 @@ impl LspStore {
     }
 
     fn finish_maven_sync(&mut self, root: ProjectPath, result: Result<()>, cx: &mut Context<Self>) {
+        let now = cx.background_executor().now();
         let Some(build) = self.maven_build_mut(&root) else {
             return;
         };
@@ -444,10 +531,12 @@ impl LspStore {
             Ok(()) => MavenSyncStatus::Requested,
             Err(error) => MavenSyncStatus::Failed(format!("{error:#}")),
         };
+        build.awaiting_model_since = (build.status == MavenSyncStatus::Requested).then_some(now);
         cx.emit(MavenProjectsChanged);
         if changed {
             self.auto_sync_maven_project(root, cx);
         }
+        self.prepare_next_project_service(cx);
     }
 
     fn java_server_for_maven(
@@ -468,51 +557,25 @@ impl LspStore {
             .walk(root.clone(), java.name(), java.manifest(), &manifest, cx)
             .find(|node| node.name().as_ref() == Some(&JDTLS))
             .context("JDT LS is disabled or unavailable for this project")?;
-        let id = node
-            .server_id_or_init(|disposition| {
-                let delegate = LocalLspAdapterDelegate::from_local_lsp(local, tree, cx);
-                let id = local.get_or_insert_language_server(
-                    tree,
-                    delegate,
-                    disposition,
-                    &java.name(),
-                    mode,
-                    cx,
-                )?;
-                if let Some(state) = local.language_servers.get(&id)
-                    && let Some(uri) = workspace_folder_uri(tree.read(cx), &disposition.path.path)
-                {
-                    state.add_workspace_folder(uri);
-                }
-                Some(id)
-            })
+        let id = local
+            .start_project_service_node(tree, &node, &java.name(), mode, cx)
             .context("Could not start the Java language service")?;
         anyhow::ensure!(
             local.language_servers.contains_key(&id),
             "Java service stopped during startup. Retry Maven sync."
         );
-        if let Some(server) = self.language_server_for_id(id) {
-            return Ok(Task::ready(Ok(server)));
+        if let Some(service) = local
+            .project_services
+            .targets
+            .get_mut(&ProjectServiceTarget {
+                root: root.clone(),
+                kind: ProjectServiceKind::Maven,
+            })
+        {
+            service.language = Some(java.clone());
+            service.server = Some(id);
         }
-        let (tx, rx) = oneshot::channel();
-        let mut tx = Some(tx);
-        let subscription = cx.subscribe(&cx.entity(), move |store, _, event, _| {
-            let outcome = match event {
-                LspStoreEvent::LanguageServerAdded(server, _, _) if *server == id => {
-                    store.language_server_for_id(id)
-                }
-                LspStoreEvent::LanguageServerRemoved(server) if *server == id => None,
-                _ => return,
-            };
-            if let Some(tx) = tx.take() {
-                tx.send(outcome).ok();
-            }
-        });
-        Ok(cx.spawn(async move |_, _| {
-            let _subscription = subscription;
-            rx.await?
-                .context("Java service failed to start. See Java service logs and retry.")
-        }))
+        Ok(self.wait_for_project_service(id, cx))
     }
 }
 
@@ -754,7 +817,7 @@ mod tests {
                 ..Default::default()
             },
         );
-        store.update(cx, |store, cx| store.discover_maven_projects(&tree, cx));
+        store.update(cx, |store, cx| store.discover_project_services(&tree, cx));
         let settle = |cx: &mut TestAppContext| {
             cx.run_until_parked();
             cx.executor().advance_clock(Duration::from_millis(1200));
@@ -767,9 +830,36 @@ mod tests {
                 .map(|(path, status)| (path.as_unix_str().to_owned(), status.clone()))
                 .collect::<Vec<_>>()),
             [
-                ("".into(), MavenSyncStatus::Detected),
-                ("other".into(), MavenSyncStatus::Detected)
+                ("".into(), MavenSyncStatus::Requested),
+                ("other".into(), MavenSyncStatus::Requested)
             ]
+        );
+        let expected = vec![
+            json!([
+                file_path_to_lsp_url(&directory.join("pom.xml")).unwrap(),
+                file_path_to_lsp_url(&directory.join("service/pom.xml")).unwrap()
+            ]),
+            json!([expected_root]),
+            json!([]),
+        ];
+        assert_eq!(calls.try_recv().unwrap(), expected);
+        assert_eq!(
+            calls.try_recv().unwrap(),
+            vec![
+                json!([]),
+                json!([file_path_to_lsp_url(&directory.join("other")).unwrap()]),
+                json!([])
+            ]
+        );
+        assert!(calls.is_empty());
+        let server = servers
+            .next()
+            .await
+            .expect("Java starts with no open document");
+        assert_eq!(
+            store.read_with(cx, |store, _| store
+                .language_service_document_count(server.server.server_id())),
+            0
         );
         let status = |cx: &mut TestAppContext| {
             store.read_with(cx, |store, _| {
@@ -787,17 +877,8 @@ mod tests {
         });
         cx.run_until_parked();
         assert_eq!(status(cx), MavenSyncStatus::Requested);
-        let expected = vec![
-            json!([
-                file_path_to_lsp_url(&directory.join("pom.xml")).unwrap(),
-                file_path_to_lsp_url(&directory.join("service/pom.xml")).unwrap()
-            ]),
-            json!([expected_root]),
-            json!([]),
-        ];
         assert_eq!(calls.try_recv().unwrap(), expected);
         assert!(calls.is_empty());
-        let server = servers.next().await.expect("running test Java server");
         server.notify::<JavaProjectEvent>(json!({"eventType":200,"data":[expected_root]}));
         cx.run_until_parked();
         assert_eq!(status(cx), MavenSyncStatus::Requested);

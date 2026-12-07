@@ -1,5 +1,6 @@
 use std::fmt::Display;
 
+use gpui::i18n::translate;
 use gpui::{
     App, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     KeyContext, ModifiersChangedEvent, MouseButton, ParentElement, Rems, Render, Styled,
@@ -26,13 +27,18 @@ pub enum GitPickerTab {
     Stashes,
 }
 
+impl GitPickerTab {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Branches => "Branches",
+            Self::Stashes => "Stashes",
+        }
+    }
+}
+
 impl Display for GitPickerTab {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let label = match self {
-            GitPickerTab::Branches => "Branches",
-            GitPickerTab::Stashes => "Stashes",
-        };
-        write!(f, "{}", label)
+        f.write_str(self.label())
     }
 }
 
@@ -199,7 +205,7 @@ impl GitPicker {
                 "git-picker-tabs",
                 [
                     ToggleButtonSimple::new(
-                        GitPickerTab::Branches.to_string(),
+                        translate(cx, GitPickerTab::Branches.label()),
                         cx.listener(|this, _, window, cx| {
                             this.tab = GitPickerTab::Branches;
                             this.ensure_active_picker(window, cx);
@@ -209,14 +215,14 @@ impl GitPicker {
                     )
                     .tooltip(move |_, cx| {
                         Tooltip::for_action_in(
-                            "Toggle Branch Picker",
+                            translate(cx, "Toggle Branch Picker"),
                             &ActivateBranchesTab,
                             &branches_focus_handle,
                             cx,
                         )
                     }),
                     ToggleButtonSimple::new(
-                        GitPickerTab::Stashes.to_string(),
+                        translate(cx, GitPickerTab::Stashes.label()),
                         cx.listener(|this, _, window, cx| {
                             this.tab = GitPickerTab::Stashes;
                             this.ensure_active_picker(window, cx);
@@ -226,7 +232,7 @@ impl GitPicker {
                     )
                     .tooltip(move |_, cx| {
                         Tooltip::for_action_in(
-                            "Toggle Stash Picker",
+                            translate(cx, "Toggle Stash Picker"),
                             &ActivateStashTab,
                             &stash_focus_handle,
                             cx,

@@ -7,7 +7,9 @@ use gpui::{Entity, Global, ReadGlobal, Role, Subscription, Task, WeakEntity};
 use project::{
     Project, ProjectPath,
     development_environment::ProjectKind,
-    development_toolchains::{DevelopmentTool, DevelopmentToolKind, discover, same_path},
+    development_toolchains::{
+        ConfiguredToolError, DevelopmentTool, DevelopmentToolKind, discover, same_path,
+    },
     project_settings::ProjectSettings,
     trusted_worktrees::TrustedWorktrees,
 };
@@ -40,11 +42,47 @@ pub(crate) fn label(kind: DevelopmentToolKind) -> &'static str {
     }
 }
 
+struct ToolchainError {
+    message: &'static str,
+    details: Option<String>,
+}
+
+impl ToolchainError {
+    fn with_details(message: &'static str, details: impl std::fmt::Display) -> Self {
+        Self {
+            message,
+            details: Some(details.to_string()),
+        }
+    }
+
+    fn display(&self, cx: &App) -> String {
+        let message = translate(cx, self.message);
+        if let Some(details) = &self.details {
+            format!("{message}\n{details}")
+        } else {
+            message.to_owned()
+        }
+    }
+}
+
+impl From<ConfiguredToolError> for ToolchainError {
+    fn from(error: ConfiguredToolError) -> Self {
+        match error {
+            ConfiguredToolError::Unavailable(error) => {
+                Self::with_details("Configured tool is unavailable", format_args!("{error:#}"))
+            }
+            ConfiguredToolError::Invalid(error) => {
+                Self::with_details("Configured tool is invalid", format_args!("{error:#}"))
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct ToolLibrary {
     paths: BTreeMap<DevelopmentToolKind, Vec<PathBuf>>,
     save: Option<Task<()>>,
-    error: Option<String>,
+    error: Option<ToolchainError>,
 }
 struct GlobalToolLibrary(Entity<ToolLibrary>);
 impl Global for GlobalToolLibrary {}
@@ -67,7 +105,10 @@ impl ToolLibrary {
                 ..Default::default()
             },
             Err(error) => Self {
-                error: Some(format!("Cannot load saved installations: {error}")),
+                error: Some(ToolchainError::with_details(
+                    "Cannot load saved installations",
+                    error,
+                )),
                 ..Default::default()
             },
         });
@@ -95,7 +136,10 @@ impl ToolLibrary {
         let value = match serde_json::to_string(&self.paths) {
             Ok(value) => value,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(ToolchainError::with_details(
+                    "Cannot save installations",
+                    error,
+                ));
                 cx.notify();
                 return;
             }
@@ -110,7 +154,7 @@ impl ToolLibrary {
             this.update(cx, |this, cx| {
                 this.error = result
                     .err()
-                    .map(|error| format!("Cannot save installations: {error}"));
+                    .map(|error| ToolchainError::with_details("Cannot save installations", error));
                 cx.notify();
             })
             .log_err();
@@ -274,7 +318,7 @@ struct ToolchainField {
     menu_handle: PopoverMenuHandle<ContextMenu>,
     tools: Vec<DevelopmentTool>,
     environment: HashMap<String, String>,
-    error: Option<String>,
+    error: Option<ToolchainError>,
     task: Option<Task<()>>,
     pending_add: Option<Task<()>>,
     last_discovery: Option<(Option<String>, Vec<PathBuf>)>,
@@ -331,8 +375,10 @@ impl ToolchainField {
             .as_ref()
             .is_none_or(|project| project.read(cx).is_local());
         if !local {
-            self.error =
-                Some("Configure remote tool paths in settings.json on the remote host.".into());
+            self.error = Some(ToolchainError {
+                message: "Configure remote tool paths in settings.json on the remote host.",
+                details: None,
+            });
             cx.notify();
             return;
         }
@@ -487,7 +533,7 @@ impl ToolchainField {
             this.update(cx, |this, cx| {
                 this.environment = environment;
                 this.tools = tools;
-                this.error = error;
+                this.error = error.map(ToolchainError::from);
                 this.task = None;
                 cx.notify();
             })
@@ -499,7 +545,7 @@ impl ToolchainField {
     fn select(&mut self, value: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.error = (self.change)(value, window, cx)
             .err()
-            .map(|error| error.to_string());
+            .map(|error| ToolchainError::with_details("Cannot save tool selection", error));
         cx.notify();
     }
 
@@ -517,7 +563,7 @@ impl ToolchainField {
                     DevelopmentToolKind::Node | DevelopmentToolKind::Python
                 ),
             multiple: false,
-            prompt: Some(kind.add_label().into()),
+            prompt: Some(translate(cx, kind.add_label()).into()),
         });
         self.pending_add = Some(cx.spawn_in(window, async move |this, cx| {
             let result = async {
@@ -537,7 +583,12 @@ impl ToolchainField {
                         this.select(Some(tool.path.to_string_lossy().into_owned()), window, cx);
                     }
                     Ok(None) => {}
-                    Err(error) => this.error = Some(format!("Cannot add tool: {error:#}")),
+                    Err(error) => {
+                        this.error = Some(ToolchainError::with_details(
+                            "Cannot add tool",
+                            format_args!("{error:#}"),
+                        ));
+                    }
                 }
                 cx.notify();
             })
@@ -612,9 +663,14 @@ impl Render for ToolchainField {
                 .separator();
             for (index, tool) in self.tools.iter().enumerate() {
                 let name = tool.name.clone();
-                let source = match tool.source.as_str() {
-                    "Auto-detected" => translate(cx, "Auto-Detected").to_owned(),
-                    _ => translate(cx, &tool.source).to_owned(),
+                let source = if let Some(path) = tool.source.strip_prefix("Project: ") {
+                    translate(cx, "Project: {path}").replace("{path}", path)
+                } else {
+                    let source = match tool.source.as_str() {
+                        "Auto-detected" => "Auto-Detected",
+                        source => source,
+                    };
+                    translate(cx, source).to_owned()
                 };
                 let path = tool.path.to_string_lossy().into_owned();
                 let value = path.clone();
@@ -727,7 +783,7 @@ impl Render for ToolchainField {
             .error
             .as_ref()
             .or(self.library.read(cx).error.as_ref())
-            .cloned();
+            .map(|error| error.display(cx));
         let hint = format!(
             "{}{}{}",
             if inherited {
@@ -782,9 +838,15 @@ impl Render for ToolchainField {
                         },
                         move |window, cx| {
                             this.update(cx, |this, cx| {
-                                this.error = open_existing_settings(&file, window, cx)
-                                    .err()
-                                    .map(|error| error.to_string());
+                                this.error =
+                                    open_existing_settings(&file, window, cx)
+                                        .err()
+                                        .map(|error| {
+                                            ToolchainError::with_details(
+                                                "Cannot open subfolder settings",
+                                                error,
+                                            )
+                                        });
                                 cx.notify();
                             })
                             .log_err();
@@ -825,7 +887,7 @@ impl Render for ToolchainField {
                                 .full_width()
                                 .height(px(24.).into())
                                 .aria_role(Role::ComboBox)
-                                .aria_label(self.title)
+                                .aria_label(translate(cx, self.title))
                                 .aria_value(label.clone())
                                 .aria_expanded(expanded)
                                 .on_a11y_action(gpui::accesskit::Action::Expand, move |_, window, cx| show_handle.show(window, cx))
@@ -887,6 +949,27 @@ fn open_existing_settings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn toolchain_error_tracks_the_interface_language(cx: &mut gpui::TestAppContext) {
+        use gpui::i18n::InterfaceLocale;
+
+        let error = ToolchainError::from(ConfiguredToolError::Unavailable(anyhow::anyhow!(
+            "D:/tools/jdk/bin/java.exe"
+        )));
+        cx.update(|cx| {
+            cx.set_global(InterfaceLocale::SimplifiedChinese);
+            assert_eq!(
+                error.display(cx),
+                "配置的工具不可用\nD:/tools/jdk/bin/java.exe"
+            );
+            cx.set_global(InterfaceLocale::English);
+            assert_eq!(
+                error.display(cx),
+                "Configured tool is unavailable\nD:/tools/jdk/bin/java.exe"
+            );
+        });
+    }
 
     #[gpui::test]
     async fn toolchain_library_serializes_rapid_additions_and_deduplicates_paths(

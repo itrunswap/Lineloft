@@ -1,6 +1,9 @@
 use crate::{Editor, RowHighlightOptions};
 use buffer_diff::BufferDiff;
-use gpui::{App, Context, Entity, FocusHandle, Focusable, Subscription, Task, Window};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, Subscription, Task, Window,
+    i18n::{InterfaceLocale, translate},
+};
 use language::Buffer;
 use multi_buffer::MultiBufferOffset;
 use std::sync::Arc;
@@ -65,12 +68,8 @@ impl DiffTool {
         // Both sides must remain ordinary editable buffers. Expanded inline deletion
         // excerpts are read-only and make an empty modified side impossible to edit.
         let right = cx.new(|cx| Editor::for_buffer(modified.clone(), None, window, cx));
-        for editor in [&left, &right] {
-            editor.update(cx, |editor, cx| {
-                editor.set_placeholder_text("Paste content or type here", window, cx);
-            });
-        }
-        let subscriptions = [&base, &modified]
+        Self::update_placeholders([&left, &right], window, cx);
+        let mut subscriptions: Vec<_> = [&base, &modified]
             .into_iter()
             .map(|buffer| {
                 cx.subscribe(buffer, |this, _, event, cx| {
@@ -80,6 +79,11 @@ impl DiffTool {
                 })
             })
             .collect();
+        subscriptions.push(
+            cx.observe_global_in::<InterfaceLocale>(window, |this, window, cx| {
+                Self::update_placeholders([&this.left, &this.right], window, cx);
+            }),
+        );
         Self {
             fs,
             left,
@@ -95,6 +99,16 @@ impl DiffTool {
             focus: cx.focus_handle(),
         }
     }
+
+    fn update_placeholders(editors: [&Entity<Editor>; 2], window: &mut Window, cx: &mut App) {
+        let text = translate(cx, "Paste content or type here");
+        for editor in editors {
+            editor.update(cx, |editor, cx| {
+                editor.set_placeholder_text(text, window, cx)
+            });
+        }
+    }
+
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.pending = Task::ready(());
         let base: Arc<str> = self.base.read(cx).text().into();
@@ -185,7 +199,7 @@ impl DiffTool {
                         editor.update(cx, |editor, cx| editor.set_text(text, window, cx));
                     }
                     Ok(None) => {}
-                    Err(error) => this.error = Some(format!("Cannot open text: {error:#}")),
+                    Err(error) => this.error = Some(format!("{error:#}")),
                 }
                 cx.notify();
             })
@@ -206,10 +220,12 @@ impl Render for DiffTool {
             .min_h_0()
             .when_some(self.error.clone(), |this, error| {
                 this.child(
-                    div()
-                        .px_3()
-                        .py_1()
-                        .child(Label::new(error).color(Color::Error)),
+                    div().px_3().py_1().child(
+                        Label::new(
+                            translate(cx, "Cannot open text: {error}").replace("{error}", &error),
+                        )
+                        .color(Color::Error),
+                    ),
                 )
             })
             .child(
@@ -235,19 +251,22 @@ impl Render for DiffTool {
                                             .px_3()
                                             .gap_1()
                                             .child(
-                                                Label::new(title)
+                                                Label::new(translate(cx, title))
                                                     .size(LabelSize::Small)
                                                     .color(Color::Muted),
                                             )
                                             .child(div().flex_1())
                                             .child(
-                                                Button::new(("open-diff-file", side), "Open…")
-                                                    .disabled(self.loading[side])
-                                                    .on_click(cx.listener(
-                                                        move |this, _, window, cx| {
-                                                            this.open_file(side, window, cx)
-                                                        },
-                                                    )),
+                                                Button::new(
+                                                    ("open-diff-file", side),
+                                                    translate(cx, "Open…"),
+                                                )
+                                                .disabled(self.loading[side])
+                                                .on_click(cx.listener(
+                                                    move |this, _, window, cx| {
+                                                        this.open_file(side, window, cx)
+                                                    },
+                                                )),
                                             )
                                             .when(side == 1, |this| {
                                                 this.child(
@@ -256,7 +275,8 @@ impl Render for DiffTool {
                                                         IconName::ArrowRightLeft,
                                                     )
                                                     .icon_size(IconSize::Small)
-                                                    .tooltip(Tooltip::text("Swap Sides"))
+                                                    .aria_label(translate(cx, "Swap Sides"))
+                                                    .tooltip(Tooltip::localized("Swap Sides"))
                                                     .on_click(cx.listener(|this, _, window, cx| {
                                                         this.swap(window, cx)
                                                     })),
@@ -274,6 +294,26 @@ impl Render for DiffTool {
 mod tests {
     use super::*;
     use gpui::TestAppContext;
+
+    #[gpui::test]
+    fn diff_tool_placeholders_follow_interface_language(cx: &mut TestAppContext) {
+        crate::editor_tests::init_test(cx, |_| {});
+        let fs = fs::FakeFs::new(cx.background_executor.clone());
+        let (view, cx) = cx.add_window_view(|window, cx| DiffTool::new(fs, window, cx));
+        for (locale, expected) in [
+            (InterfaceLocale::SimplifiedChinese, "在此粘贴或输入内容"),
+            (InterfaceLocale::English, "Paste content or type here"),
+        ] {
+            cx.update(|_, cx| cx.set_global(locale));
+            cx.run_until_parked();
+            view.update(cx, |view, cx| {
+                for editor in [&view.left, &view.right] {
+                    let text = editor.update(cx, |editor, cx| editor.placeholder_text(cx));
+                    assert_eq!(text.as_deref(), Some(expected));
+                }
+            });
+        }
+    }
 
     #[gpui::test]
     fn test_fleet_diff_edit_empty_modified_side_and_swap(cx: &mut TestAppContext) {

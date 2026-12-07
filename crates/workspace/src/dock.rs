@@ -651,7 +651,17 @@ impl Dock {
         })
         .detach();
 
+        let mut tool_visibility = (false, false);
         cx.observe_in(&dock, window, move |workspace, dock, window, cx| {
+            if settings::ActiveWorkbenchUi::is_fleet(cx) {
+                let dock = dock.read(cx);
+                let visibility = (dock.is_open(), dock.has_visible_tools(cx));
+                if tool_visibility != visibility {
+                    tool_visibility = visibility;
+                    cx.notify();
+                }
+                workspace.reconcile_tool_layout(cx);
+            }
             if dock.read(cx).is_open()
                 && let Some(panel) = dock.read(cx).active_panel()
                 && panel.is_zoomed(window, cx)
@@ -750,6 +760,30 @@ impl Dock {
 
     pub fn active_panel_index(&self) -> Option<usize> {
         self.active_panel_index
+    }
+
+    pub(crate) fn has_visible_tools(&self, cx: &App) -> bool {
+        self.is_open
+            && self
+                .panel_entries
+                .iter()
+                .any(|entry| Self::is_selected_tool(entry, cx))
+    }
+
+    pub(crate) fn active_tool_group(&self, cx: &App) -> Option<u32> {
+        self.active_panel_entry()
+            .filter(|entry| Self::is_selected_tool(entry, cx))
+            .map(|entry| entry.fleet_group)
+    }
+
+    pub(crate) fn selected_tool_index(&self, group: u32, cx: &App) -> Option<usize> {
+        self.panel_entries
+            .iter()
+            .position(|entry| entry.fleet_group == group && Self::is_selected_tool(entry, cx))
+    }
+
+    fn is_selected_tool(entry: &PanelEntry, cx: &App) -> bool {
+        entry.fleet_attached && entry.fleet_selected && entry.panel.enabled(cx)
     }
 
     pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1767,7 +1801,7 @@ impl Dock {
             workspace
                 .update(cx, |workspace, cx| {
                     if needs_center_focus {
-                        workspace.focus_center_pane(window, cx);
+                        workspace.focus_visible_content(window, cx);
                     }
                     workspace.serialize_workspace(window, cx);
                 })
@@ -2102,6 +2136,7 @@ impl Dock {
     }
 
     fn render_fleet(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        use crate::workbench_layout::EditorArea;
         use crate::workbench_tools::DraggedTool;
 
         let root = div()
@@ -2116,6 +2151,18 @@ impl Dock {
             return root.into_any_element();
         }
         let position = self.position;
+        let (maximized_group, editor_hidden) = self
+            .workspace
+            .read_with(cx, |workspace, _| {
+                let group = workspace
+                    .maximized_tool_group
+                    .filter(|(dock, _)| *dock == position)
+                    .map(|(_, group)| group);
+                (group, workspace.editor_area == EditorArea::Hidden)
+            })
+            .unwrap_or_default();
+        let maximized_group =
+            maximized_group.filter(|group| self.selected_tool_index(*group, cx).is_some());
         let pressed = self.fleet_resize_pressed;
         let gutter = crate::workbench_layout::WorkbenchTokens::fleet(cx).gutter;
         let line_offset = (gutter - px(1.)) / 2.;
@@ -2245,7 +2292,9 @@ impl Dock {
             }))
             .drag_over::<DraggedTool>(|style, _, _, cx| style.bg(cx.theme().colors().element_hover))
             .map(|this| {
-                if self.fleet_group_ids.is_empty() {
+                if let Some(group) = maximized_group {
+                    this.child(self.render_fleet_group(group, window, cx))
+                } else if self.fleet_group_ids.is_empty() {
                     this.child(self.render_fleet_group(0, window, cx))
                 } else {
                     this.child(
@@ -2264,7 +2313,10 @@ impl Dock {
                     )
                 }
             })
-            .when(self.resizable(cx), |this| this.child(deferred(resize)))
+            .when(
+                maximized_group.is_none() && !editor_hidden && self.resizable(cx),
+                |this| this.child(deferred(resize)),
+            )
             .into_any_element()
     }
     fn tool_tab_menu(
@@ -2590,15 +2642,23 @@ impl Dock {
         let position = self.position;
         let workspace = self.workspace.clone();
         let dock = cx.weak_entity();
-        let active_index = self.panel_entries.iter().position(|entry| {
-            entry.fleet_attached
-                && entry.fleet_group == group
-                && entry.fleet_selected
-                && entry.panel.enabled(cx)
-        });
+        let active_index = self.selected_tool_index(group, cx);
         let active = active_index
             .and_then(|index| self.panel_entries.get(index))
             .map(|entry| entry.panel.clone());
+        let maximized = workspace
+            .read_with(cx, |workspace, _| {
+                workspace.maximized_tool_group == Some((position, group))
+            })
+            .unwrap_or(false);
+        let zoom_workspace = workspace.clone();
+        let toggle_zoom = move |window: &mut Window, cx: &mut App| {
+            zoom_workspace
+                .update(cx, |workspace, cx| {
+                    workspace.toggle_tool_group_zoom(position, group, window, cx)
+                })
+                .log_err();
+        };
         let menu = move |window: &mut Window, cx: &mut App| {
             if let Some(index) = active_index {
                 dock.update(cx, |dock, cx| dock.activate_panel(index, window, cx))
@@ -2614,7 +2674,17 @@ impl Dock {
             .min_h_0()
             .overflow_hidden()
             .when_some(active, |this, panel| {
-                this.child(
+                let button_toggle_zoom = toggle_zoom.clone();
+                let (icon, label) = if maximized {
+                    (IconName::Minimize, "Restore Tool Layout")
+                } else {
+                    (IconName::Maximize, "Maximize Tool Group")
+                };
+                this.capture_action(move |_: &crate::ToggleZoom, window, cx| {
+                    toggle_zoom(window, cx);
+                    cx.stop_propagation();
+                })
+                .child(
                     h_flex()
                         .h(ui::WorkbenchStyle::scaled(px(40.), cx))
                         .flex_none()
@@ -2665,6 +2735,22 @@ impl Dock {
                                         .icon_size(IconSize::Small)
                                         .tooltip(Tooltip::localized("Open Tool")),
                                 ),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            IconButton::new("maximize-tool-group", icon)
+                                .width(ui::WorkbenchStyle::row_height(cx))
+                                .height(ui::WorkbenchStyle::row_height(cx))
+                                .icon_size(IconSize::Small)
+                                .aria_label(gpui::i18n::translate(cx, label))
+                                .tooltip(move |_, cx| {
+                                    Tooltip::for_action(
+                                        gpui::i18n::translate(cx, label),
+                                        &crate::ToggleZoom,
+                                        cx,
+                                    )
+                                })
+                                .on_click(move |_, window, cx| button_toggle_zoom(window, cx)),
                         ),
                 )
                 .child(

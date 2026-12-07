@@ -46,6 +46,7 @@ use crate::components::{ExtensionCard, extension_provides_label};
 use crate::extension_version_selector::{
     ExtensionVersionSelector, ExtensionVersionSelectorDelegate,
 };
+use gpui::i18n::{InterfaceLocale, translate};
 
 actions!(
     lineloft,
@@ -67,23 +68,28 @@ pub struct RebuildDevExtension {
     pub extension_id: Option<String>,
 }
 
-#[derive(Default)]
 struct DevExtensionNotInstalledError {
     extension_id: Option<SharedString>,
+    locale: InterfaceLocale,
 }
 
 impl WorkspaceError for DevExtensionNotInstalledError {
     fn primary_message(&self) -> SharedString {
         match &self.extension_id {
-            Some(extension_id) => {
-                format!("Dev extension '{extension_id}' is not installed.").into()
-            }
-            None => "No dev extensions are installed.".into(),
+            Some(extension_id) => self
+                .locale
+                .text("Dev extension '{extension_id}' is not installed.")
+                .replace("{extension_id}", extension_id.as_ref())
+                .into(),
+            None => self.locale.text("No dev extensions are installed.").into(),
         }
     }
 
     fn primary_action(&self) -> ErrorAction {
-        ErrorAction::new("Install Dev Extension", InstallDevExtension)
+        ErrorAction::new(
+            self.locale.text("Install Dev Extension"),
+            InstallDevExtension,
+        )
     }
 
     fn severity(&self) -> ErrorSeverity {
@@ -219,7 +225,11 @@ pub fn init(cx: &mut App) {
                                         // NOTE: using `anyhow::context` here ends up not printing
                                         // the error
                                         workspace.show_error(
-                                            format!("Failed to install dev extension: {}", err),
+                                            translate(
+                                                cx,
+                                                "Failed to install dev extension: {error}",
+                                            )
+                                            .replace("{error}", &err.to_string()),
                                             cx,
                                         );
                                     })
@@ -251,6 +261,7 @@ pub fn init(cx: &mut App) {
                         workspace.show_error(
                             DevExtensionNotInstalledError {
                                 extension_id: Some(SharedString::from(target_id.to_owned())),
+                                locale: InterfaceLocale::current(cx),
                             },
                             cx,
                         );
@@ -266,7 +277,13 @@ pub fn init(cx: &mut App) {
 
                 match dev_extensions.len() {
                     0 => {
-                        workspace.show_error(DevExtensionNotInstalledError::default(), cx);
+                        workspace.show_error(
+                            DevExtensionNotInstalledError {
+                                extension_id: None,
+                                locale: InterfaceLocale::current(cx),
+                            },
+                            cx,
+                        );
                     }
                     1 => {
                         let extension_id = dev_extensions[0].id.clone();
@@ -443,13 +460,20 @@ impl ExtensionsPage {
 
             let query_editor = cx.new(|cx| {
                 let mut input = Editor::single_line(window, cx);
-                input.set_placeholder_text("Search extensions...", window, cx);
+                input.set_placeholder_text(translate(cx, "Search extensions..."), window, cx);
                 if let Some(id) = focus_extension_id {
                     input.set_text(format!("id:{id}"), window, cx);
                 }
                 input
             });
             cx.subscribe(&query_editor, Self::on_query_change).detach();
+            cx.observe_global_in::<InterfaceLocale>(window, |this, window, cx| {
+                this.query_editor.update(cx, |input, cx| {
+                    input.set_placeholder_text(translate(cx, "Search extensions..."), window, cx);
+                });
+                cx.notify();
+            })
+            .detach();
 
             let scroll_handle = UniformListScrollHandle::new();
             let provider_registry = GitHostingProviderRegistry::default_global(cx);
@@ -757,9 +781,9 @@ impl ExtensionsPage {
                     .as_deref()
                     .map(|url| self.get_repository_icon(url));
                 let card = if extension.dev {
-                    ExtensionCard::for_dev(manifest, extension_store)
+                    ExtensionCard::for_dev(manifest, extension_store, cx)
                 } else {
-                    ExtensionCard::for_installed(manifest, extension_store)
+                    ExtensionCard::for_installed(manifest, extension_store, cx)
                 };
                 return Some(match repository_icon {
                     Some(icon) => card.repository_icon(icon),
@@ -798,10 +822,10 @@ impl ExtensionsPage {
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<ContextMenu> {
-        ContextMenu::build(window, cx, |context_menu, window, _| {
+        ContextMenu::build(window, cx, |context_menu, window, cx| {
             context_menu
                 .entry(
-                    "Install Another Version...",
+                    translate(cx, "Install Another Version..."),
                     None,
                     window.handler_for(this, {
                         let extension_id = extension_id.clone();
@@ -810,13 +834,13 @@ impl ExtensionsPage {
                         }
                     }),
                 )
-                .entry("Copy Extension ID", None, {
+                .entry(translate(cx, "Copy Extension ID"), None, {
                     let extension_id = extension_id.clone();
                     move |_, cx| {
                         cx.write_to_clipboard(ClipboardItem::new_string(extension_id.to_string()));
                     }
                 })
-                .entry("Copy Author Info", None, move |_, cx| {
+                .entry(translate(cx, "Copy Author Info"), None, move |_, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(authors.to_string()));
                 })
         })
@@ -897,7 +921,7 @@ impl ExtensionsPage {
     }
 
     fn retry_button(&self, cx: &mut Context<Self>) -> Button {
-        Button::new("retry-fetch-extensions", "Retry")
+        Button::new("retry-fetch-extensions", translate(cx, "Retry"))
             .style(ButtonStyle::Outlined)
             .on_click(cx.listener(|this, _, _, cx| {
                 this.fetch_extensions(FetchDebounce::Immediate, None, cx);
@@ -995,30 +1019,33 @@ impl ExtensionsPage {
             self.fetch_state == ExtensionFetchState::Failed && fetch_is_relevant;
         let is_loading = self.fetch_state == ExtensionFetchState::Fetching && fetch_is_relevant;
         let message = if is_loading {
-            "Loading extensions…"
+            translate(cx, "Loading extensions…")
         } else if fetch_failure_is_relevant {
-            "Failed to load extensions. Please check your connection and try again."
+            translate(
+                cx,
+                "Failed to load extensions. Please check your connection and try again.",
+            )
         } else {
             match self.filter {
                 ExtensionFilter::All => {
                     if has_search {
-                        "No extensions that match your search."
+                        translate(cx, "No extensions that match your search.")
                     } else {
-                        "No extensions."
+                        translate(cx, "No extensions.")
                     }
                 }
                 ExtensionFilter::Installed => {
                     if has_search {
-                        "No installed extensions that match your search."
+                        translate(cx, "No installed extensions that match your search.")
                     } else {
-                        "No installed extensions."
+                        translate(cx, "No installed extensions.")
                     }
                 }
                 ExtensionFilter::NotInstalled => {
                     if has_search {
-                        "No not installed extensions that match your search."
+                        translate(cx, "No uninstalled extensions that match your search.")
                     } else {
-                        "No not installed extensions."
+                        translate(cx, "No uninstalled extensions.")
                     }
                 }
             }
@@ -1123,7 +1150,7 @@ impl ExtensionsPage {
         vim: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        let docs_url_button = Button::new("open_docs", "View Documentation")
+        let docs_url_button = Button::new("open_docs", translate(cx, "View Documentation"))
             .end_icon(Icon::new(IconName::ArrowUpRight).size(IconSize::Small))
             .on_click({
                 move |_event, _window, cx| {
@@ -1142,7 +1169,7 @@ impl ExtensionsPage {
             .child(
                 Banner::new()
                     .severity(Severity::Success)
-                    .child(Label::new(SharedString::new_static(label)).mt_0p5())
+                    .child(Label::new(translate(cx, label)).mt_0p5())
                     .map(|this| {
                         if vim {
                             this.action_slot(
@@ -1154,7 +1181,7 @@ impl ExtensionsPage {
                                         h_flex()
                                             .pl_1()
                                             .gap_1()
-                                            .child(Label::new("Enable Vim mode"))
+                                            .child(Label::new(translate(cx, "Enable Vim mode")))
                                             .child(
                                                 Switch::new(
                                                     "enable-vim",
@@ -1429,8 +1456,8 @@ impl PickerDelegate for DevExtensionRebuildPickerDelegate {
 
     fn dismissed(&mut self, _window: &mut Window, _cx: &mut Context<Picker<Self>>) {}
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        Arc::from("Rebuild dev extension…")
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        translate(cx, "Rebuild dev extension…").into()
     }
 
     fn render_match(
@@ -1464,8 +1491,8 @@ impl PickerDelegate for DevExtensionRebuildPickerDelegate {
         Some(item)
     }
 
-    fn no_matches_text(&self, _window: &mut Window, _cx: &mut App) -> Option<SharedString> {
-        Some("No dev extensions found".into())
+    fn no_matches_text(&self, _window: &mut Window, cx: &mut App) -> Option<SharedString> {
+        Some(translate(cx, "No dev extensions found").into())
     }
 }
 
@@ -1485,9 +1512,15 @@ impl Render for ExtensionsPage {
                             .w_full()
                             .gap_1p5()
                             .justify_between()
-                            .child(Headline::new("Extensions").size(HeadlineSize::Large))
                             .child(
-                                Button::new("install-dev-extension", "Install Dev Extension")
+                                Headline::new(translate(cx, "Extensions"))
+                                    .size(HeadlineSize::Large),
+                            )
+                            .child(
+                                Button::new(
+                                    "install-dev-extension",
+                                    translate(cx, "Install Dev Extension"),
+                                )
                                     .style(ButtonStyle::Outlined)
                                     .size(ButtonSize::Medium)
                                     .on_click(|_event, window, cx| {
@@ -1507,7 +1540,7 @@ impl Render for ExtensionsPage {
                                         "filter-buttons",
                                         [
                                             ToggleButtonSimple::new(
-                                                "All",
+                                                translate(cx, "All"),
                                                 cx.listener(|this, _event, _, cx| {
                                                     this.filter = ExtensionFilter::All;
                                                     this.rebuild_displayed_extensions(cx);
@@ -1515,7 +1548,7 @@ impl Render for ExtensionsPage {
                                                 }),
                                             ),
                                             ToggleButtonSimple::new(
-                                                "Installed",
+                                                translate(cx, "Installed"),
                                                 cx.listener(|this, _event, _, cx| {
                                                     this.filter = ExtensionFilter::Installed;
                                                     this.rebuild_displayed_extensions(cx);
@@ -1523,7 +1556,7 @@ impl Render for ExtensionsPage {
                                                 }),
                                             ),
                                             ToggleButtonSimple::new(
-                                                "Not Installed",
+                                                translate(cx, "Not Installed"),
                                                 cx.listener(|this, _event, _, cx| {
                                                     this.filter = ExtensionFilter::NotInstalled;
                                                     this.rebuild_displayed_extensions(cx);
@@ -1556,7 +1589,7 @@ impl Render for ExtensionsPage {
                     .border_color(cx.theme().colors().border_variant)
                     .overflow_x_scroll()
                     .child(
-                        Button::new("filter-all-categories", "All")
+                        Button::new("filter-all-categories", translate(cx, "All"))
                             .when(self.provides_filter.is_none(), |button| {
                                 button.style(ButtonStyle::Filled)
                             })
@@ -1582,7 +1615,7 @@ impl Render for ExtensionsPage {
                                 let button_id =
                                     SharedString::from(format!("filter-category-{}", label));
 
-                                Button::new(button_id, label)
+                                Button::new(button_id, translate(cx, label))
                                     .style(if self.provides_filter == Some(provides) {
                                         ButtonStyle::Filled
                                     } else {
@@ -1614,9 +1647,9 @@ impl Render for ExtensionsPage {
                                     Banner::new()
                                         .severity(Severity::Warning)
                                         .child(
-                                            Label::new(
-                                                "Failed to load extensions. Showing installed extensions only.",
-                                            )
+                                            Label::new(translate(
+                                                cx, "Failed to load extensions. Showing installed extensions only.",
+                                            ))
                                             .mt_0p5(),
                                         )
                                         .action_slot(self.retry_button(cx)),
@@ -1648,8 +1681,8 @@ impl Focusable for ExtensionsPage {
 impl Item for ExtensionsPage {
     type Event = ItemEvent;
 
-    fn tab_content_text(&self, _detail: usize, _cx: &App) -> SharedString {
-        "Extensions".into()
+    fn tab_content_text(&self, _detail: usize, cx: &App) -> SharedString {
+        translate(cx, "Extensions").into()
     }
 
     fn telemetry_event_text(&self) -> Option<&'static str> {

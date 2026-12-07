@@ -1672,12 +1672,16 @@ impl Item for MarkdownPreviewView {
         // full path for files outside the project. The directories needed to tell apart files
         // with the same name are shown in the description.
         let title = match editor {
-            Some(editor) if params.truncate_title_middle => format!("Preview {}", editor.title(cx)),
-            Some(editor) => format!(
-                "Preview {}",
-                util::truncate_and_trailoff(&editor.title(cx), max_title_len)
-            ),
-            None => "Markdown Preview".to_string(),
+            Some(editor) => {
+                let file = editor.title(cx);
+                let file = if params.truncate_title_middle {
+                    file.to_string()
+                } else {
+                    util::truncate_and_trailoff(&file, max_title_len)
+                };
+                gpui::i18n::translate(cx, "Preview {file}").replace("{file}", &file)
+            }
+            None => gpui::i18n::translate(cx, "Markdown Preview").to_owned(),
         };
         let description = editor
             .zip(params.detail)
@@ -1724,9 +1728,11 @@ impl Item for MarkdownPreviewView {
             .as_ref()
             .map(|editor_state| {
                 let title = editor_state.editor.read(cx).tab_content_text(detail, cx);
-                format!("Preview {title}").into()
+                gpui::i18n::translate(cx, "Preview {file}")
+                    .replace("{file}", &title)
+                    .into()
             })
-            .unwrap_or_else(|| SharedString::from("Markdown Preview"))
+            .unwrap_or_else(|| gpui::i18n::translate(cx, "Markdown Preview").into())
     }
 
     // Save As writes the source file, so suggest its name rather than the tab text, which can be a
@@ -1753,9 +1759,12 @@ impl Item for MarkdownPreviewView {
     fn tab_extra_context_menu_actions(
         &self,
         _: &mut Window,
-        _: &mut Context<Self>,
+        cx: &mut Context<Self>,
     ) -> Vec<(SharedString, Box<dyn Action>)> {
-        vec![("Show Source".into(), Box::new(CloseAndReturnToEditor))]
+        vec![(
+            gpui::i18n::translate(cx, "Show Source").into(),
+            Box::new(CloseAndReturnToEditor),
+        )]
     }
 
     fn added_to_workspace(
@@ -1970,11 +1979,11 @@ impl Render for MarkdownPreviewView {
                                     {
                                         return None;
                                     }
-                                    Some(ContextMenu::build(window, cx, move |menu, _, _cx| {
+                                    Some(ContextMenu::build(window, cx, move |menu, _, cx| {
                                         menu.when_some(focus, |menu, focus| menu.context(focus))
                                             .when_some(selected_text, |menu, text| {
                                                 menu.entry(
-                                                    "Copy",
+                                                    gpui::i18n::translate(cx, "Copy"),
                                                     Some(Box::new(markdown::Copy)),
                                                     move |_, cx| {
                                                         cx.write_to_clipboard(
@@ -1987,7 +1996,7 @@ impl Render for MarkdownPreviewView {
                                             })
                                             .when_some(selected_markdown, |menu, text| {
                                                 menu.entry(
-                                                    "Copy as Markdown",
+                                                    gpui::i18n::translate(cx, "Copy as Markdown"),
                                                     Some(Box::new(markdown::CopyAsMarkdown)),
                                                     move |_, cx| {
                                                         cx.write_to_clipboard(
@@ -1999,11 +2008,17 @@ impl Render for MarkdownPreviewView {
                                                 )
                                             })
                                             .when_some(context_menu_link, |menu, url| {
-                                                menu.entry("Copy Link", None, move |_, cx| {
-                                                    cx.write_to_clipboard(
-                                                        ClipboardItem::new_string(url.to_string()),
-                                                    );
-                                                })
+                                                menu.entry(
+                                                    gpui::i18n::translate(cx, "Copy Link"),
+                                                    None,
+                                                    move |_, cx| {
+                                                        cx.write_to_clipboard(
+                                                            ClipboardItem::new_string(
+                                                                url.to_string(),
+                                                            ),
+                                                        );
+                                                    },
+                                                )
                                             })
                                     }))
                                 });

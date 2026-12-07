@@ -1,14 +1,120 @@
 use gpui::i18n::translate;
 use gpui::{
-    App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render, Subscription,
-    actions,
+    Action as _, App, AppContext as _, Entity, EventEmitter, FocusHandle, Focusable, Render,
+    Subscription, WeakEntity, actions,
 };
 use project::{LspStore, project_settings::ProjectSettings, service_resources::ServiceGroup};
 use settings::Settings as _;
-use ui::{Button, ButtonStyle, Color, Label, LabelCommon, prelude::*};
+use ui::{Button, ButtonStyle, Color, ContextMenu, Label, LabelCommon, ProgressBar, prelude::*};
 use workspace::{Item, Workspace};
 
 actions!(lsp_tool, [ShowServiceResources]);
+
+pub(crate) fn resource_summary(
+    menu: ContextMenu,
+    store: WeakEntity<LspStore>,
+    cx: &App,
+) -> ContextMenu {
+    let mut menu = menu.header(translate(cx, "Service Resources"));
+    let Some(store) = store.upgrade() else {
+        return menu;
+    };
+    let store = store.read(cx);
+    let budget = ProjectSettings::get_global(cx)
+        .global_lsp_settings
+        .memory_budget_mb;
+    let total = store.language_services_resident_bytes();
+    let snapshots = store.service_snapshots(cx);
+    let sampling = total.is_none()
+        && store.as_local().is_some()
+        && snapshots.iter().any(|service| {
+            service.state == "Running"
+                && service.resources.is_none()
+                && service
+                    .server_id
+                    .and_then(|id| store.language_server_for_id(id))
+                    .is_some_and(|server| server.process_id().is_some())
+        });
+    let bytes_label = |bytes: u64| format!("{:.1} MiB", bytes as f64 / 1_048_576.);
+    let usage = total.map(bytes_label).unwrap_or_else(|| {
+        translate(
+            cx,
+            if sampling {
+                "Sampling memory…"
+            } else {
+                "Unavailable"
+            },
+        )
+        .into()
+    });
+    let memory = translate(cx, "Language service memory");
+    let usage = if budget > 0 {
+        format!("{usage} / {budget} MiB")
+    } else {
+        usage
+    };
+    menu = menu.custom_row(move |_, cx| {
+        v_flex()
+            .min_w(px(220.))
+            .gap_1()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_3()
+                    .child(Label::new(memory).size(LabelSize::Small))
+                    .child(
+                        Label::new(usage.clone())
+                            .color(Color::Muted)
+                            .size(LabelSize::Small),
+                    ),
+            )
+            .when_some(total.filter(|_| budget > 0), |row, bytes| {
+                row.child(ProgressBar::new(
+                    "language-service-memory-budget",
+                    (bytes as f64 / 1_048_576.) as f32,
+                    budget as f32,
+                    cx,
+                ))
+            })
+            .into_any_element()
+    });
+    for snapshot in snapshots {
+        let name = crate::lsp_button::service_name(&snapshot.key.name).to_owned();
+        let memory = snapshot
+            .resources
+            .as_ref()
+            .map(|sample| bytes_label(sample.resident_bytes))
+            .unwrap_or_else(|| {
+                let state = if snapshot.state == "Running" {
+                    if sampling {
+                        "Sampling memory…"
+                    } else {
+                        "Unavailable"
+                    }
+                } else {
+                    snapshot.state
+                };
+                translate(cx, state).into()
+            });
+        menu = menu.custom_row(move |_, _| {
+            h_flex()
+                .justify_between()
+                .gap_3()
+                .child(Label::new(name.clone()).size(LabelSize::Small))
+                .child(
+                    Label::new(memory.clone())
+                        .color(Color::Muted)
+                        .size(LabelSize::Small),
+                )
+                .into_any_element()
+        });
+    }
+    menu.separator().entry(
+        translate(cx, "Detailed Service Resources…"),
+        None,
+        |window, cx| window.dispatch_action(ShowServiceResources.boxed_clone(), cx),
+    )
+}
 
 pub fn init(cx: &mut App) {
     cx.observe_new(|workspace: &mut Workspace, _, _| {
@@ -131,7 +237,7 @@ impl Render for ServiceResourcesView {
             .when(remote, |view| view.child(Label::new(translate(cx, "Remote process accounting is unavailable on this client.")).color(Color::Warning)))
             .children(groups)
             .child(Label::new(translate(cx, "Gradle imports are disabled in the managed Java defaults. Enable them explicitly in Java settings; externally shared daemons are not owned or stopped by this page.")).color(Color::Muted))
-            .when(snapshots.is_empty() && !remote, |view| view.child(Label::new(translate(cx, "No language service is running. Open a supported file in a trusted project to start its enabled service group.")).color(Color::Muted)))
+            .when(snapshots.is_empty() && !remote, |view| view.child(Label::new(translate(cx, "No language service is running. Smart Mode prepares detected projects when their workspaces are trusted.")).color(Color::Muted)))
             .children(snapshots.into_iter().map(|snapshot| {
                 let memory = snapshot.resources.as_ref().map(|sample| format!("{:.1} MiB · {} {} · PID {} · {} {}", sample.resident_bytes as f64 / 1_048_576., sample.processes.len(), translate(cx, "processes"), sample.root.pid, translate(cx, "started"), sample.root.started_at)).unwrap_or_else(|| translate(cx, "Process memory unavailable").into());
                 v_flex().p_3().gap_1().rounded_md().bg(cx.theme().colors().element_background)

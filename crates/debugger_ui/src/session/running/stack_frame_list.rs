@@ -669,7 +669,7 @@ impl StackFrameList {
                                     }
                                 }))
                                 .tooltip(move |window, cx| {
-                                    Tooltip::text("Restart Stack Frame")(window, cx)
+                                    Tooltip::localized("Restart Stack Frame")(window, cx)
                                 }),
                             ),
                     )

@@ -102,17 +102,22 @@ pub struct ExtensionCard {
 }
 
 impl ExtensionCard {
-    pub fn for_dev(extension: Arc<ExtensionManifest>, extension_store: &ExtensionStore) -> Self {
+    pub fn for_dev(
+        extension: Arc<ExtensionManifest>,
+        extension_store: &ExtensionStore,
+        cx: &App,
+    ) -> Self {
         let status = extension_store.extension_status(&extension.id);
-        Self::manifest(extension, status, LocalExtensionKind::Dev)
+        Self::manifest(extension, status, LocalExtensionKind::Dev, cx)
     }
 
     pub fn for_installed(
         extension: Arc<ExtensionManifest>,
         extension_store: &ExtensionStore,
+        cx: &App,
     ) -> Self {
         let status = extension_store.extension_status(&extension.id);
-        Self::manifest(extension, status, LocalExtensionKind::Installed)
+        Self::manifest(extension, status, LocalExtensionKind::Installed, cx)
     }
 
     pub fn for_remote(
@@ -128,8 +133,9 @@ impl ExtensionCard {
         extension: Arc<ExtensionManifest>,
         status: ExtensionStatus,
         kind: LocalExtensionKind,
+        cx: &App,
     ) -> Self {
-        let actions = Self::actions_for_manifest_extension(&extension, &status, kind);
+        let actions = Self::actions_for_manifest_extension(&extension, &status, kind, cx);
         let details = ExtensionCardDetails {
             id: extension.id.clone(),
             name: extension.name.clone().into(),
@@ -189,10 +195,10 @@ impl ExtensionCard {
         (SharedString::from(extension_id.clone()), operation as usize).into()
     }
 
-    fn uninstall_button(extension_id: &Arc<str>, is_dev: bool) -> Button {
+    fn uninstall_button(extension_id: &Arc<str>, is_dev: bool, cx: &App) -> Button {
         Button::new(
             Self::button_id(extension_id, ExtensionOperation::Remove),
-            "Uninstall",
+            gpui::i18n::translate(cx, "Uninstall"),
         )
         .on_click({
             let extension_id = extension_id.clone();
@@ -212,10 +218,11 @@ impl ExtensionCard {
     fn configure_button(
         extension_id: &Arc<str>,
         manifest: Option<Arc<ExtensionManifest>>,
+        cx: &App,
     ) -> Button {
         Button::new(
             SharedString::from(format!("configure-{extension_id}")),
-            "Configure",
+            gpui::i18n::translate(cx, "Configure"),
         )
         .on_click({
             let extension_id = extension_id.clone();
@@ -241,12 +248,13 @@ impl ExtensionCard {
         extension: &Arc<ExtensionManifest>,
         status: &ExtensionStatus,
         kind: LocalExtensionKind,
+        cx: &App,
     ) -> ExtensionCardActions {
         let is_dev = kind == LocalExtensionKind::Dev;
         let rebuild = is_dev.then(|| {
             Button::new(
                 SharedString::from(format!("rebuild-{}", extension.id)),
-                "Rebuild",
+                gpui::i18n::translate(cx, "Rebuild"),
             )
             .color(Color::Accent)
             .disabled(Self::disables_actions(status))
@@ -259,7 +267,7 @@ impl ExtensionCard {
                 }
             })
         });
-        let uninstall = Self::uninstall_button(&extension.id, is_dev)
+        let uninstall = Self::uninstall_button(&extension.id, is_dev, cx)
             .when_else(
                 is_dev,
                 |button| button.color(Color::Accent),
@@ -267,7 +275,7 @@ impl ExtensionCard {
             )
             .disabled(Self::disables_actions(status));
         let configure = (!extension.context_servers.is_empty()).then(|| {
-            Self::configure_button(&extension.id, Some(extension.clone()))
+            Self::configure_button(&extension.id, Some(extension.clone()), cx)
                 .when_else(
                     is_dev,
                     |button| button.color(Color::Accent),
@@ -283,10 +291,10 @@ impl ExtensionCard {
         }
     }
 
-    fn install_button(extension_id: &Arc<str>) -> Button {
+    fn install_button(extension_id: &Arc<str>, cx: &App) -> Button {
         Button::new(
             Self::button_id(extension_id, ExtensionOperation::Install),
-            "Install",
+            gpui::i18n::translate(cx, "Install"),
         )
         .style(ButtonStyle::Tinted(ui::TintColor::Accent))
         .start_icon(
@@ -320,7 +328,7 @@ impl ExtensionCard {
                 return [
                     None,
                     None,
-                    Some(Self::install_button(&extension.id).disabled(true)),
+                    Some(Self::install_button(&extension.id, cx).disabled(true)),
                 ];
             }
             PublishedExtensionState::Store(status) => status,
@@ -330,29 +338,32 @@ impl ExtensionCard {
             ExtensionStatus::NotInstalled | ExtensionStatus::Installing => [
                 None,
                 None,
-                Some(Self::install_button(&extension.id).disabled(Self::disables_actions(status))),
+                Some(
+                    Self::install_button(&extension.id, cx)
+                        .disabled(Self::disables_actions(status)),
+                ),
             ],
             ExtensionStatus::Upgrading | ExtensionStatus::Removing => {
-                let uninstall = Self::uninstall_button(&extension.id, false)
+                let uninstall = Self::uninstall_button(&extension.id, false, cx)
                     .style(ButtonStyle::OutlinedGhost)
                     .disabled(Self::disables_actions(status));
                 let upgrade = matches!(status, ExtensionStatus::Upgrading).then(|| {
                     Button::new(
                         Self::button_id(&extension.id, ExtensionOperation::Upgrade),
-                        "Upgrade",
+                        gpui::i18n::translate(cx, "Upgrade"),
                     )
                     .disabled(Self::disables_actions(status))
                 });
                 let configure = is_configurable.then(|| {
-                    Self::configure_button(&extension.id, None)
+                    Self::configure_button(&extension.id, None, cx)
                         .disabled(Self::disables_actions(status))
                 });
 
                 [upgrade, configure, Some(uninstall)]
             }
             ExtensionStatus::Installed(installed_version) => {
-                let uninstall =
-                    Self::uninstall_button(&extension.id, false).style(ButtonStyle::OutlinedGhost);
+                let uninstall = Self::uninstall_button(&extension.id, false, cx)
+                    .style(ButtonStyle::OutlinedGhost);
                 let upgrade = (installed_version != &extension.manifest.version).then(|| {
                     let is_compatible = extension_host::is_version_compatible(
                         ReleaseChannel::global(cx),
@@ -360,7 +371,7 @@ impl ExtensionCard {
                     );
                     Button::new(
                         Self::button_id(&extension.id, ExtensionOperation::Upgrade),
-                        "Upgrade",
+                        gpui::i18n::translate(cx, "Upgrade"),
                     )
                     .style(ButtonStyle::Tinted(ui::TintColor::Accent))
                     .when(!is_compatible, |button| {
@@ -368,9 +379,11 @@ impl ExtensionCard {
                             let version = extension.manifest.version.clone();
                             move |_, cx| {
                                 Tooltip::simple(
-                                    format!(
-                                        "v{version} is not compatible with this version of Lineloft."
-                                    ),
+                                    gpui::i18n::translate(
+                                        cx,
+                                        "v{version} is not compatible with this version of Lineloft.",
+                                    )
+                                    .replace("{version}", &version),
                                     cx,
                                 )
                             }
@@ -391,7 +404,8 @@ impl ExtensionCard {
                     })
                 });
                 let configure = is_configurable.then(|| {
-                    Self::configure_button(&extension.id, None).style(ButtonStyle::OutlinedGhost)
+                    Self::configure_button(&extension.id, None, cx)
+                        .style(ButtonStyle::OutlinedGhost)
                 });
 
                 [upgrade, configure, Some(uninstall)]
@@ -563,6 +577,7 @@ impl Component for ExtensionCard {
                     dev_extension(),
                     ExtensionStatus::Installed("0.1.0".into()),
                     LocalExtensionKind::Dev,
+                    cx,
                 )
                 .into_any_element(),
             ),
@@ -643,7 +658,8 @@ impl RenderOnce for ExtensionCard {
                                 .child(Headline::new(name).size(HeadlineSize::Small))
                                 .child(
                                     Headline::new(if is_dev {
-                                        format!("v{version} (dev)")
+                                        gpui::i18n::translate(cx, "v{version} (dev)")
+                                            .replace("{version}", &version)
                                     } else {
                                         format!("v{version}")
                                     })
@@ -651,15 +667,18 @@ impl RenderOnce for ExtensionCard {
                                     .color(Color::Muted),
                                 )
                                 .children(installed_version.map(|installed_version| {
-                                    Headline::new(format!("(v{installed_version} installed)"))
-                                        .size(HeadlineSize::XSmall)
+                                    Headline::new(
+                                        gpui::i18n::translate(cx, "(v{version} installed)")
+                                            .replace("{version}", installed_version.as_ref()),
+                                    )
+                                    .size(HeadlineSize::XSmall)
                                 }))
                                 .when(!provided_features.is_empty(), |parent| {
-                                    parent.child(
-                                        h_flex()
-                                            .gap_1()
-                                            .children(provided_features.into_iter().map(Chip::new)),
-                                    )
+                                    parent.child(h_flex().gap_1().children(
+                                        provided_features.into_iter().map(|label| {
+                                            Chip::new(gpui::i18n::translate(cx, label))
+                                        }),
+                                    ))
                                 }),
                         )
                         .child(
@@ -680,9 +699,9 @@ impl RenderOnce for ExtensionCard {
                                 .truncate()
                         }))
                         .children(download_count.map(|download_count| {
-                            Label::new(format!(
-                                "Downloads: {}",
-                                format_number_with_commas(u128::from(download_count))
+                            Label::new(gpui::i18n::translate(cx, "Downloads: {count}").replace(
+                                "{count}",
+                                &format_number_with_commas(u128::from(download_count)),
                             ))
                             .size(LabelSize::Small)
                         })),
@@ -719,7 +738,10 @@ impl RenderOnce for ExtensionCard {
                                             .icon_size(IconSize::Small)
                                             .tooltip(move |_, cx| {
                                                 Tooltip::with_meta(
-                                                    "Visit Extension Repository",
+                                                    gpui::i18n::translate(
+                                                        cx,
+                                                        "Visit Extension Repository",
+                                                    ),
                                                     None,
                                                     repository_url_for_tooltip.clone(),
                                                     cx,
@@ -768,7 +790,10 @@ impl RenderOnce for ExtensionCard {
                             .size_full()
                             .justify_center()
                             .bg(cx.theme().colors().elevated_surface_background.alpha(0.8))
-                            .child(Label::new("Overridden by dev extension.")),
+                            .child(Label::new(gpui::i18n::translate(
+                                cx,
+                                "Overridden by dev extension.",
+                            ))),
                     )
                 }),
         )

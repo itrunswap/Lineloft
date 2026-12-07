@@ -633,8 +633,8 @@ impl Render for DapLogToolbarItemView {
             .child(
                 div()
                     .child(
-                        Button::new("clear_log_button", "Clear").on_click(cx.listener(
-                            |this, _, window, cx| {
+                        Button::new("clear_log_button", gpui::i18n::translate(cx, "Clear"))
+                            .on_click(cx.listener(|this, _, window, cx| {
                                 if let Some(log_view) = this.log_view.as_ref() {
                                     log_view.update(cx, |log_view, cx| {
                                         log_view.editor.update(cx, |editor, cx| {
@@ -644,8 +644,7 @@ impl Render for DapLogToolbarItemView {
                                         });
                                     })
                                 }
-                            },
-                        )),
+                            })),
                     )
                     .ml_2(),
             )

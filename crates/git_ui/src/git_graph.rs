@@ -1401,18 +1401,25 @@ impl RefMenuEntry {
         mut menu: ContextMenu,
         git_graph: &Entity<GitGraph>,
         window: &mut Window,
+        cx: &App,
     ) -> ContextMenu {
         if let Some(ref_name) = self.ref_name {
-            menu = menu.entry("Copy Ref Name", None, move |_window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
-            });
+            menu = menu.entry(
+                gpui::i18n::translate(cx, "Copy Ref Name"),
+                None,
+                move |_window, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
+                },
+            );
         }
 
-        menu = menu.separator().header("Custom Commands");
+        menu = menu
+            .separator()
+            .header(gpui::i18n::translate(cx, "Custom Commands"));
 
         if self.git_tasks.is_empty() {
             return menu.item(
-                ContextMenuEntry::new("Learn More")
+                ContextMenuEntry::new(gpui::i18n::translate(cx, "Learn More"))
                     .icon(IconName::ArrowUpRight)
                     .icon_color(Color::Muted)
                     .icon_position(IconPosition::End)
@@ -2661,9 +2668,9 @@ impl GitGraph {
 
         let ref_entry = self.ref_menu_entry(commit.data.sha, &name, cx);
         let git_graph = cx.entity();
-        let context_menu = ContextMenu::build(window, cx, move |menu, window, _| {
-            menu.header(format!("Ref {name}"))
-                .map(|menu| ref_entry.add_entries(menu, &git_graph, window))
+        let context_menu = ContextMenu::build(window, cx, move |menu, window, cx| {
+            let header = gpui::i18n::translate(cx, "Ref {name}").replace("{name}", &name);
+            ref_entry.add_entries(menu.header(header), &git_graph, window, cx)
         });
 
         self.set_context_menu(context_menu, position, Some(index), window, cx);
@@ -2690,12 +2697,14 @@ impl GitGraph {
             .collect::<Vec<_>>();
 
         let git_graph = cx.entity();
-        let context_menu = ContextMenu::build(window, cx, move |mut menu, _window, _| {
-            menu = menu.header("Refs");
+        let context_menu = ContextMenu::build(window, cx, move |mut menu, _window, cx| {
+            menu = menu.header(gpui::i18n::translate(cx, "Refs"));
             for (ref_entry, name) in ref_entries {
                 let git_graph = git_graph.clone();
-                menu = menu.submenu(name, move |submenu, window, _cx| {
-                    ref_entry.clone().add_entries(submenu, &git_graph, window)
+                menu = menu.submenu(name, move |submenu, window, cx| {
+                    ref_entry
+                        .clone()
+                        .add_entries(submenu, &git_graph, window, cx)
                 });
             }
             menu
@@ -2823,15 +2832,17 @@ impl GitGraph {
 
         let focus_handle = self.focus_handle.clone();
         let git_graph = cx.entity();
-        let context_menu = ContextMenu::build(window, cx, |mut context_menu, _window, _cx| {
-            context_menu = context_menu.context(focus_handle).header("Columns");
+        let context_menu = ContextMenu::build(window, cx, |mut context_menu, _window, cx| {
+            context_menu = context_menu
+                .context(focus_handle)
+                .header(gpui::i18n::translate(cx, "Columns"));
             for (col_idx, label) in columns.iter().enumerate() {
                 let is_visible = !filter.get(col_idx).copied().unwrap_or(false);
                 // Disable hiding the last remaining visible column.
                 let can_toggle = !is_visible || visible_count > 1;
                 let git_graph = git_graph.clone();
                 context_menu = context_menu.toggleable_entry_disabled_when(
-                    label.to_string(),
+                    gpui::i18n::translate(cx, label),
                     is_visible,
                     !can_toggle,
                     IconPosition::End,
@@ -3528,7 +3539,7 @@ impl GitGraph {
             .child(Divider::horizontal())
             .child(
                 h_flex().p_1p5().w_full().child(
-                    Button::new("view-commit", "View Commit")
+                    Button::new("view-commit", gpui::i18n::translate(cx, "View Commit"))
                         .full_width()
                         .start_icon(
                             Icon::new(IconName::GitCommit)
@@ -4277,7 +4288,7 @@ impl GitGraph {
                             }),
                     )
                     .child(
-                        Label::new("Message")
+                        Label::new(gpui::i18n::translate(cx, "Message"))
                             .size(LabelSize::Small)
                             .color(Color::Muted),
                     ),
@@ -4402,20 +4413,20 @@ impl Render for GitGraph {
                                     if !is_path_history {
                                         TableRow::from_vec(
                                             vec![
-                                                Label::new("Graph")
+                                                Label::new(gpui::i18n::translate(cx, "Graph"))
                                                     .color(Color::Muted)
                                                     .truncate()
                                                     .into_any_element(),
-                                                Label::new("Description")
+                                                Label::new(gpui::i18n::translate(cx, "Description"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Date")
+                                                Label::new(gpui::i18n::translate(cx, "Date"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Author")
+                                                Label::new(gpui::i18n::translate(cx, "Author"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Commit")
+                                                Label::new(gpui::i18n::translate(cx, "Commit"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
                                             ],
@@ -4424,16 +4435,16 @@ impl Render for GitGraph {
                                     } else {
                                         TableRow::from_vec(
                                             vec![
-                                                Label::new("Description")
+                                                Label::new(gpui::i18n::translate(cx, "Description"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Date")
+                                                Label::new(gpui::i18n::translate(cx, "Date"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Author")
+                                                Label::new(gpui::i18n::translate(cx, "Author"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
-                                                Label::new("Commit")
+                                                Label::new(gpui::i18n::translate(cx, "Commit"))
                                                     .color(Color::Muted)
                                                     .into_any_element(),
                                             ],

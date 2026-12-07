@@ -22,6 +22,7 @@ pub mod json_language_server_ext;
 pub mod log_store;
 pub mod lsp_ext_command;
 pub mod maven_sync;
+pub mod project_services;
 pub mod rust_analyzer_ext;
 mod semantic_tokens;
 pub mod vue_language_server_ext;
@@ -411,6 +412,7 @@ pub struct LocalLspStore {
     language_server_start_overrides: HashMap<LanguageServerName, bool>,
     language_server_restart_tasks: Vec<Task<()>>,
     maven_worktrees: HashMap<WorktreeId, maven_sync::MavenWorktree>,
+    project_services: project_services::ProjectServices,
     language_server_failures: HashMap<LanguageServerSeed, (u32, Instant)>,
     language_server_recovery_attempts: HashMap<LanguageServerSeed, (u32, Instant)>,
     stopping_language_servers:
@@ -1598,6 +1600,8 @@ impl LocalLspStore {
     }
 
     fn shutdown_language_servers_on_quit(&mut self) -> impl Future<Output = ()> + use<> {
+        self.services_suspended = true;
+        self.project_services.cancel();
         self.language_server_restart_tasks.clear();
         let shutdown_futures = self
             .language_servers
@@ -5174,6 +5178,19 @@ impl LspStore {
             .detach();
         cx.observe_global::<SettingsStore>(Self::on_settings_changed)
             .detach();
+        if let Some(trusted) = TrustedWorktrees::try_get_global(cx) {
+            cx.subscribe(&trusted, |store, _, event, cx| {
+                let worktree_store = match event {
+                    TrustedWorktreesEvent::Trusted(worktree_store, _)
+                    | TrustedWorktreesEvent::Restricted(worktree_store, _) => worktree_store,
+                };
+                if *worktree_store == store.worktree_store.downgrade() {
+                    store.request_workspace_config_refresh();
+                    store.project_service_policy_changed(cx);
+                }
+            })
+            .detach();
+        }
         let binary_status_task = subscribe_to_binary_statuses(&languages, cx);
 
         let _maintain_workspace_config = {
@@ -5238,6 +5255,7 @@ impl LspStore {
                 language_server_idle_since: HashMap::default(),
                 pinned_language_servers: HashSet::default(),
                 maven_worktrees: HashMap::default(),
+                project_services: Default::default(),
                 service_resources: HashMap::default(),
                 _service_maintenance: cx.spawn(async move |store, cx| {
                     let sampler = Arc::new(Mutex::new(
@@ -5248,6 +5266,7 @@ impl LspStore {
                         cx.background_executor().timer(Duration::from_secs(5)).await;
                         let Ok(services) = store.update(cx, |store, cx| {
                             store.recover_disconnected_language_servers(cx);
+                            store.expire_maven_model_confirmation(cx);
                             store.reclaim_idle_language_servers(cx);
                             store
                                 .as_local()
@@ -5430,7 +5449,7 @@ impl LspStore {
                 if !worktree.read(cx).is_local() {
                     return;
                 }
-                self.discover_maven_projects(worktree, cx);
+                self.discover_project_services(worktree, cx);
                 cx.subscribe(worktree, |this, worktree, event, cx| match event {
                     worktree::Event::UpdatedEntries(changes) => {
                         this.update_local_worktree_language_servers(&worktree, changes, cx);
@@ -5808,6 +5827,7 @@ impl LspStore {
                     }
 
                     this.update(cx, |this, cx| {
+                        this.project_service_registry_changed(cx);
                         let mut buffers_to_detect = Vec::new();
                         let mut buffers_with_language = Vec::new();
                         let mut buffers_with_unknown_injections = Vec::new();
@@ -6722,6 +6742,7 @@ impl LspStore {
 
     fn refresh_server_tree(&mut self, cx: &mut Context<Self>) {
         let buffer_store = self.buffer_store.clone();
+        let project_services = self.active_prepared_project_services(cx);
         let Some(local) = self.as_local_mut() else {
             return;
         };
@@ -6884,6 +6905,44 @@ impl LspStore {
                     continue;
                 }
             }
+            for (target, language) in project_services {
+                let Some(worktree) = local
+                    .worktree_store
+                    .read(cx)
+                    .worktree_for_id(target.root.worktree_id, cx)
+                else {
+                    continue;
+                };
+                let delegate: Arc<dyn ManifestDelegate> =
+                    Arc::new(ManifestQueryDelegate::new(worktree.read(cx).snapshot()));
+                let node = rebase
+                    .walk(
+                        target.root.clone(),
+                        language.name(),
+                        language.manifest(),
+                        delegate,
+                        cx,
+                    )
+                    .find(|node| {
+                        node.name()
+                            .is_some_and(|name| target.kind.matches_server(&name))
+                    });
+                let server = node.and_then(|node| {
+                    local.start_project_service_node(
+                        &worktree,
+                        &node,
+                        &language.name(),
+                        LanguageServerStartMode::Automatic,
+                        cx,
+                    )
+                });
+                if let Some(service) = local.project_services.targets.get_mut(&target) {
+                    service.server = server;
+                    if server.is_none() {
+                        service.status = project_services::ProjectServiceStatus::Disabled;
+                    }
+                }
+            }
             rebase.finish()
         };
         for message in messages_to_report {
@@ -6893,6 +6952,7 @@ impl LspStore {
         for (id, _) in to_stop {
             self.stop_local_language_server(id, cx).detach();
         }
+        self.project_service_policy_changed(cx);
     }
 
     fn can_resolve_lsp_action_for_buffer(
@@ -10304,6 +10364,7 @@ impl LspStore {
 
     fn remove_worktree(&mut self, id_to_remove: WorktreeId, cx: &mut Context<Self>) {
         self.diagnostic_summaries.remove(&id_to_remove);
+        self.forget_project_services(id_to_remove);
         if let Some(local) = self.as_local_mut() {
             local.maven_worktrees.remove(&id_to_remove);
             let to_remove = local.remove_worktree(id_to_remove, cx);
@@ -10312,6 +10373,7 @@ impl LspStore {
                 self.cleanup_lsp_data(server);
             }
         }
+        self.prepare_next_project_service(cx);
     }
 
     fn invalidate_diagnostic_summaries_for_removed_entries(
@@ -13476,6 +13538,7 @@ impl LspStore {
             self.stop_language_servers_for_buffers(Vec::new(), selectors, cx)
                 .detach_and_log_err(cx);
         }
+        self.project_service_groups_changed(group, enabled, cx);
         cx.notify();
     }
 
@@ -13507,6 +13570,14 @@ impl LspStore {
             let Some(local) = self.as_local_mut() else {
                 return;
             };
+            for service in local.project_services.targets.values_mut() {
+                if service.server == Some(server_id) {
+                    service.recovery = Some(seed.clone());
+                    service.status = project_services::ProjectServiceStatus::Failed(
+                        "Language server connection closed; waiting for recovery".into(),
+                    );
+                }
+            }
             let (attempts, _) = local
                 .language_server_recovery_attempts
                 .entry(seed.clone())
@@ -13574,7 +13645,18 @@ impl LspStore {
                     );
                 }
             }
+            for service in local.project_services.targets.values_mut() {
+                if service.recovery.as_ref() == Some(&seed)
+                    && matches!(
+                        service.status,
+                        project_services::ProjectServiceStatus::Failed(_)
+                    )
+                {
+                    service.status = project_services::ProjectServiceStatus::Detected;
+                }
+            }
         }
+        self.prepare_next_project_service(cx);
     }
 
     pub fn service_snapshots(&self, cx: &App) -> Vec<crate::service_resources::ServiceSnapshot> {
@@ -13799,7 +13881,7 @@ impl LspStore {
                 .language_services_resident_bytes()
                 .is_some_and(|bytes| bytes > policy.memory_budget_mb.saturating_mul(1_048_576));
         let now = cx.background_executor().now();
-        let busy_servers = self
+        let mut busy_servers = self
             .language_server_statuses
             .iter()
             .filter_map(|(id, status)| {
@@ -13807,6 +13889,7 @@ impl LspStore {
                     .then_some(*id)
             })
             .collect::<HashSet<_>>();
+        busy_servers.extend(self.maven_busy_servers());
         let Some(local) = self.as_local_mut() else {
             return;
         };
@@ -13874,6 +13957,8 @@ impl LspStore {
             let Some(local) = self.as_local_mut() else {
                 return Task::ready(());
             };
+            local.services_suspended = true;
+            local.project_services.cancel();
             local.language_server_restart_tasks.clear();
             let language_servers_to_stop = local
                 .language_server_ids
@@ -13899,6 +13984,7 @@ impl LspStore {
         }
         let buffers = self.buffer_store.read(cx).buffers().collect();
         self.restart_language_servers_for_buffers(buffers, HashSet::default(), cx);
+        self.restart_project_services(cx);
     }
 
     pub fn restart_language_servers_for_buffers(
@@ -14595,6 +14681,7 @@ impl LspStore {
             });
         }
 
+        self.project_service_connected(server_id, cx);
         cx.notify();
     }
 
@@ -14765,7 +14852,7 @@ impl LspStore {
         if changes.is_empty() {
             return;
         }
-        self.maven_manifests_changed(worktree_handle, changes, cx);
+        self.project_manifests_changed(worktree_handle, changes, cx);
 
         let Some(local) = self.as_local_mut() else {
             return;

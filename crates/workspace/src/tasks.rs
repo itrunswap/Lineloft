@@ -262,10 +262,15 @@ impl Workspace {
                         }
                         Some(Err(e)) => {
                             log::error!("Task spawn failed: {e:#}");
-                            _ = workspace.update(cx, |w, cx| {
-                                let id = NotificationId::unique::<ResolvedTask>();
-                                w.show_toast(Toast::new(id, format!("Task spawn failed: {e}")), cx);
-                            });
+                            workspace
+                                .update(cx, |w, cx| {
+                                    let id = NotificationId::unique::<ResolvedTask>();
+                                    let message =
+                                        gpui::i18n::translate(cx, "Task spawn failed: {error}")
+                                            .replace("{error}", &e.to_string());
+                                    w.show_toast(Toast::new(id, message), cx);
+                                })
+                                .log_err();
                             ScheduledTaskResult::SpawnFailed
                         }
                         None => {

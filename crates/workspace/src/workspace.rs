@@ -472,6 +472,8 @@ actions!(
         ToggleBottomDock,
         /// Toggles centered layout mode.
         ToggleCenteredLayout,
+        /// Shows or hides the editor area while tools are open.
+        ToggleEditorArea,
         /// Toggles edit prediction feature globally for all files.
         ToggleEditPrediction,
         /// Toggles the left dock.
@@ -1586,6 +1588,8 @@ pub struct Workspace {
     previous_dock_drag_coordinates: Option<Point<Pixels>>,
     zoomed_position: Option<DockPosition>,
     maximized_pane: Option<WeakEntity<Pane>>,
+    editor_area: workbench_layout::EditorArea,
+    maximized_tool_group: Option<(DockPosition, u32)>,
     center: PaneGroup,
     left_dock: Entity<Dock>,
     bottom_dock: Entity<Dock>,
@@ -2112,6 +2116,8 @@ impl Workspace {
             zoomed: None,
             zoomed_position: None,
             maximized_pane: None,
+            editor_area: workbench_layout::EditorArea::Automatic,
+            maximized_tool_group: None,
             previous_dock_drag_coordinates: None,
             center,
             panes: vec![center_pane.clone()],
@@ -4701,7 +4707,7 @@ impl Workspace {
         let mut reveal_dock = false;
 
         let other_is_zoomed = self.zoomed.is_some() && self.zoomed_position != Some(dock_side);
-        let was_visible = self.is_dock_at_position_open(dock_side, cx) && !other_is_zoomed;
+        let was_visible = self.is_dock_visible(dock_side, cx) && !other_is_zoomed;
 
         if let Some(panel) = self.dock_at_position(dock_side).read(cx).active_panel() {
             telemetry::event!(
@@ -4756,8 +4762,7 @@ impl Workspace {
         }
 
         if focus_center {
-            self.active_pane
-                .update(cx, |pane, cx| window.focus(&pane.focus_handle(cx), cx))
+            self.focus_visible_content(window, cx);
         }
 
         cx.notify();
@@ -4894,11 +4899,12 @@ impl Workspace {
     }
 
     pub fn focus_center_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(item) = self.active_item(cx) {
-            item.item_focus_handle(cx).focus(window, cx);
-        } else {
-            log::error!("Could not find a focus target when switching focus to the center panes",);
-        }
+        self.reveal_editor_area(cx);
+        let pane = self.active_pane.read(cx);
+        pane.active_item()
+            .map(|item| item.item_focus_handle(cx))
+            .unwrap_or_else(|| pane.focus_handle(cx))
+            .focus(window, cx);
     }
 
     pub fn activate_panel_for_proto_id(
@@ -5039,6 +5045,17 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some((position, group)) = self.maximized_tool_group
+            && (dock_to_reveal != Some(position)
+                || self
+                    .dock_at_position(position)
+                    .read(cx)
+                    .active_tool_group(cx)
+                    != Some(group))
+        {
+            self.maximized_tool_group = None;
+        }
+
         // If a center pane is zoomed, unzoom it.
         for pane in &self.panes {
             if pane != &self.active_pane || dock_to_reveal.is_some() {
@@ -6391,6 +6408,9 @@ impl Workspace {
                 local,
                 focus_changed,
             } => {
+                if *local || *focus_changed {
+                    self.reveal_editor_area(cx);
+                }
                 window.invalidate_character_coordinates();
 
                 pane.update(cx, |pane, _| {
@@ -8657,6 +8677,7 @@ impl Workspace {
                 },
             ))
             .on_action(cx.listener(Workspace::toggle_centered_layout))
+            .on_action(cx.listener(Workspace::toggle_editor_area))
             .on_action(cx.listener(Workspace::toggle_editor_zoom))
             .on_action(cx.listener(
                 |workspace: &mut Workspace, action: &pane::ActivateNextItem, window, cx| {
@@ -8947,6 +8968,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.reveal_editor_area(cx);
         if self.zoomed.is_some() {
             self.active_pane.update(cx, |pane, cx| {
                 pane.set_zoomed(false, cx);
@@ -9011,9 +9033,14 @@ impl Workspace {
             DockPosition::Bottom => ("bottom-dock", "Bottom dock"),
         };
         let dock_is_open = dock.read(cx).is_open();
+        let expanded = !self.editor_area_visible(cx);
         let fleet_fraction = dock.read(cx).fleet_open_fraction();
         let fleet_visible = dock_is_open || fleet_fraction > 0.;
-        if settings::ActiveWorkbenchUi::is_fleet(cx) && fleet_fraction > 0. && fleet_fraction < 1. {
+        if settings::ActiveWorkbenchUi::is_fleet(cx)
+            && !expanded
+            && fleet_fraction > 0.
+            && fleet_fraction < 1.
+        {
             // Animate the container's extent from its render phase. Requesting a frame
             // in the toggle action has no current view and panics in GPUI on Windows.
             window.request_animation_frame();
@@ -9024,7 +9051,7 @@ impl Workspace {
             .id(dock_element_id)
             .when(dock_is_open, |this| {
                 this.role(gpui::Role::Complementary)
-                    .aria_label(dock_label)
+                    .aria_label(gpui::i18n::translate(cx, dock_label))
                     .when(a11y_active, |this| {
                         this.track_focus(self.region_focus_handles.dock(position))
                     })
@@ -9037,12 +9064,12 @@ impl Workspace {
                 |this| {
                     let tokens = workbench_layout::WorkbenchTokens::fleet(cx);
                     this.rounded(tokens.radius)
-                        .when(fleet_fraction >= 1., |mut this| {
+                        .when(!expanded && fleet_fraction >= 1., |mut this| {
                             this.style().overflow.x = Some(gpui::Overflow::Visible);
                             this.style().overflow.y = Some(gpui::Overflow::Visible);
                             this
                         })
-                        .map(|this| match position {
+                        .when(!expanded, |this| match position {
                             DockPosition::Left => this.mr(tokens.gutter * fleet_fraction),
                             DockPosition::Right => this.ml(tokens.gutter * fleet_fraction),
                             DockPosition::Bottom => this.mt(tokens.gutter * fleet_fraction),
@@ -9051,6 +9078,10 @@ impl Workspace {
             )
             .child(dock.clone())
             .children(leader_border);
+
+        if expanded {
+            return Some(container.flex_1().min_w_0().min_h_0());
+        }
 
         // Apply sizing only when the dock is open. When closed the dock is still
         // included in the element tree so its focus handle remains mounted — without
@@ -9126,9 +9157,9 @@ impl Workspace {
                 .unwrap_or_else(|| dock.focus_handle(cx))
         }
 
+        let editor_visible = self.editor_area_visible(cx);
         let dock_part = |dock: &Entity<Dock>, wrapper: &FocusHandle| {
-            dock.read(cx)
-                .is_open()
+            self.is_dock_visible(dock.read(cx).position(), cx)
                 .then(|| FocusablePart::landmark(wrapper.clone(), dock_content_handle(dock, cx)))
         };
 
@@ -9143,15 +9174,17 @@ impl Workspace {
             &self.region_focus_handles.left_dock,
         ));
 
-        let center_pane = self
-            .last_active_center_pane
-            .as_ref()
-            .and_then(|pane| pane.upgrade())
-            .unwrap_or_else(|| self.center.first_pane());
-        parts.push(FocusablePart::landmark(
-            self.region_focus_handles.editor.clone(),
-            center_pane.read(cx).focus_handle(cx),
-        ));
+        if editor_visible {
+            let center_pane = self
+                .last_active_center_pane
+                .as_ref()
+                .and_then(|pane| pane.upgrade())
+                .unwrap_or_else(|| self.center.first_pane());
+            parts.push(FocusablePart::landmark(
+                self.region_focus_handles.editor.clone(),
+                center_pane.read(cx).focus_handle(cx),
+            ));
+        }
 
         parts.extend(dock_part(
             &self.right_dock,
@@ -9262,7 +9295,7 @@ impl Workspace {
             .id("editor-region")
             .relative()
             .role(gpui::Role::Main)
-            .aria_label("Editor")
+            .aria_label(gpui::i18n::translate(cx, "Editor"))
             .when(settings::ActiveWorkbenchUi::is_fleet(cx), |this| {
                 this.rounded(workbench_layout::WorkbenchTokens::fleet(cx).radius)
                     .overflow_hidden()
@@ -10122,7 +10155,7 @@ impl Render for Workspace {
                         .track_focus(&self.titlebar_focus_handle)
                         .tab_group()
                         .role(gpui::Role::Toolbar)
-                        .aria_label("Title bar")
+                        .aria_label(gpui::i18n::translate(cx, "Title bar"))
                         .on_key_down(cx.listener(
                             |workspace, event: &gpui::KeyDownEvent, window, cx| {
                                 if event.keystroke.modifiers.modified() {
@@ -10165,9 +10198,12 @@ impl Render for Workspace {
                             ))
                             .size(LabelSize::Small),
                         )
-                        .child(Button::new("apply-workbench-ui", "Restart").on_click(
-                            |_, window, cx| window.dispatch_action(Reload.boxed_clone(), cx),
-                        )),
+                        .child(
+                            Button::new("apply-workbench-ui", gpui::i18n::translate(cx, "Restart"))
+                                .on_click(|_, window, cx| {
+                                    window.dispatch_action(Reload.boxed_clone(), cx)
+                                }),
+                        ),
                 )
             })
             .child(
@@ -17594,6 +17630,169 @@ mod tests {
                     .unwrap()
                     .instance_id(cx),
                 "first"
+            );
+        });
+    }
+
+    #[gpui::test]
+    async fn test_fleet_maximized_tool_groups_use_the_workspace_and_restore_docks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        init_test(cx);
+        let project = Project::test(FakeFs::new(cx.executor()), [], cx).await;
+        let (multi_workspace, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace = multi_workspace.read_with(cx, |multi, _| multi.workspace().clone());
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            });
+        });
+        let positions = [
+            DockPosition::Left,
+            DockPosition::Right,
+            DockPosition::Bottom,
+        ];
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_random_database_id();
+            workspace.finish_dock_restoration(window, cx);
+            for position in positions {
+                let panel = cx.new(|cx| TestPanel::new(position, 100, cx));
+                workspace
+                    .add_new_tool_panel(panel, position, window, cx)
+                    .unwrap();
+                workspace.dock_at_position(position).update(cx, |dock, _| {
+                    dock.finish_fleet_transition();
+                });
+            }
+        });
+        cx.run_until_parked();
+        let layout = |workspace: &Workspace, cx: &App| {
+            positions.map(|position| workspace.dock_at_position(position).read(cx).fleet_extent())
+        };
+        let original_extents = workspace.read_with(cx, layout);
+
+        for (position, selector) in [
+            (DockPosition::Left, "fleet-tool-group-Left-0"),
+            (DockPosition::Right, "fleet-tool-group-Right-0"),
+            (DockPosition::Bottom, "fleet-tool-group-Bottom-0"),
+        ] {
+            workspace.update_in(cx, |workspace, window, cx| {
+                let group = workspace
+                    .dock_at_position(position)
+                    .read(cx)
+                    .active_tool_group(cx)
+                    .unwrap();
+                workspace.toggle_tool_group_zoom(position, group, window, cx);
+            });
+            cx.run_until_parked();
+            let bounds = cx.debug_bounds("workbench-panes").unwrap();
+            assert_eq!(cx.debug_bounds(selector), Some(bounds));
+            workspace.read_with(cx, |workspace, cx| {
+                for dock in positions {
+                    assert_eq!(workspace.is_dock_visible(dock, cx), dock == position);
+                }
+            });
+
+            cx.update(|window, cx| window.dispatch_action(ToggleZoom.boxed_clone(), cx));
+            cx.run_until_parked();
+            workspace.read_with(cx, |workspace, cx| {
+                assert!(workspace.editor_area_visible(cx));
+                assert!(
+                    workspace
+                        .all_docks()
+                        .iter()
+                        .all(|dock| dock.read(cx).is_open())
+                );
+                assert_eq!(layout(workspace, cx), original_extents);
+            });
+        }
+    }
+
+    #[gpui::test]
+    async fn test_fleet_hidden_editor_restores_for_documents_or_last_tool_close(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        init_test(cx);
+        let project = Project::test(FakeFs::new(cx.executor()), [], cx).await;
+        let (multi_workspace, cx) =
+            cx.add_window_view(|window, cx| MultiWorkspace::test_new(project, window, cx));
+        let workspace = multi_workspace.read_with(cx, |multi, _| multi.workspace().clone());
+        cx.update(|_, cx| {
+            cx.set_global(settings::ActiveWorkbenchUi {
+                mode: settings::WorkbenchUi::Fleet,
+                launch_override: false,
+            });
+        });
+        let (document, left, bottom) = workspace.update_in(cx, |workspace, window, cx| {
+            workspace.set_random_database_id();
+            workspace.finish_dock_restoration(window, cx);
+            let left = cx.new(|cx| TestPanel::new(DockPosition::Left, 100, cx));
+            let bottom = cx.new(|cx| TestPanel::new(DockPosition::Bottom, 100, cx));
+            workspace
+                .add_new_tool_panel(left.clone(), DockPosition::Left, window, cx)
+                .unwrap();
+            workspace.expand_first_tool(cx);
+            assert!(!workspace.editor_area_visible(cx));
+            workspace
+                .add_new_tool_panel(bottom.clone(), DockPosition::Bottom, window, cx)
+                .unwrap();
+            let document = cx.new(TestItem::new);
+            workspace.add_item_to_active_pane(Box::new(document.clone()), None, true, window, cx);
+            (document, left, bottom)
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |workspace, window, cx| {
+            assert!(workspace.editor_area_visible(cx));
+            workspace.toggle_editor_area(&ToggleEditorArea, window, cx);
+        });
+        cx.run_until_parked();
+        let bounds = cx.debug_bounds("workbench-panes").unwrap();
+        let left_bounds = cx.debug_bounds("fleet-tool-group-Left-0").unwrap();
+        let bottom_bounds = cx.debug_bounds("fleet-tool-group-Bottom-0").unwrap();
+        assert_eq!(left_bounds.size.width, bounds.size.width);
+        assert_eq!(bottom_bounds.size.width, bounds.size.width);
+        assert_eq!(left_bounds.origin, bounds.origin);
+        assert_eq!(bottom_bounds.bottom_right(), bounds.bottom_right());
+        assert_eq!(
+            left_bounds.size.height + bottom_bounds.size.height + px(8.),
+            bounds.size.height
+        );
+
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.toggle_dock(DockPosition::Right, window, cx);
+        });
+        cx.run_until_parked();
+        let right_bounds = cx.debug_bounds("fleet-tool-group-Right-0").unwrap();
+        assert_eq!(right_bounds.size.height, left_bounds.size.height);
+        assert_eq!(right_bounds.top_right(), bounds.top_right());
+
+        workspace.update_in(cx, |workspace, window, cx| {
+            workspace.toggle_dock(DockPosition::Right, window, cx);
+            workspace.close_tool_panel(left.entity_id(), window, cx);
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |workspace, window, cx| {
+            assert!(!workspace.editor_area_visible(cx));
+            assert_eq!(
+                workspace.active_item(cx).unwrap().item_id(),
+                document.entity_id()
+            );
+            workspace.activate_item(&document, true, true, window, cx);
+        });
+        cx.run_until_parked();
+        workspace.update_in(cx, |workspace, window, cx| {
+            assert!(workspace.editor_area_visible(cx));
+            workspace.toggle_editor_area(&ToggleEditorArea, window, cx);
+            workspace.close_tool_panel(bottom.entity_id(), window, cx);
+        });
+        cx.run_until_parked();
+        workspace.read_with(cx, |workspace, cx| {
+            assert!(workspace.editor_area_visible(cx));
+            assert_eq!(
+                workspace.active_item(cx).unwrap().item_id(),
+                document.entity_id()
             );
         });
     }

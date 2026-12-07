@@ -593,8 +593,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let expand_first_tool = self.can_expand_first_tool(cx) && !self.can_hide_editor_area(cx);
         match choice {
-            ToolChoice::Existing(panel_id) => self.activate_tool(panel_id, target, window, cx),
+            ToolChoice::Existing(panel_id) => {
+                self.activate_tool(panel_id, target, window, cx);
+                if expand_first_tool {
+                    let workspace = self.weak_self.clone();
+                    window.defer(cx, move |_, cx| {
+                        workspace
+                            .update(cx, |workspace, cx| workspace.expand_first_tool(cx))
+                            .log_err();
+                    });
+                }
+            }
             ToolChoice::New(kind) => {
                 let Some(registration) = self
                     .tool_registrations
@@ -610,8 +621,14 @@ impl Workspace {
                 let id = format!("{kind}:{}", uuid::Uuid::new_v4());
                 let task =
                     (registration.create)(self.weak_self.clone(), id, position, true, window, cx);
-                cx.spawn(async move |workspace, cx| {
-                    if let Err(error) = task.await {
+                cx.spawn(async move |workspace, cx| match task.await {
+                    Ok(()) if expand_first_tool => {
+                        workspace
+                            .update(cx, |workspace, cx| workspace.expand_first_tool(cx))
+                            .log_err();
+                    }
+                    Ok(()) => {}
+                    Err(error) => {
                         workspace
                             .update(cx, |workspace, cx| workspace.show_error(error, cx))
                             .log_err();

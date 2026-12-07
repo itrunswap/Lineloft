@@ -1985,17 +1985,20 @@ impl PickerDelegate for FileFinderDelegate {
         let including_ignored = self.include_ignored == Some(true);
         // Clicking includes ignored files unless they're already included, in
         // which case it excludes them again (see `handle_toggle_ignored`).
-        let tooltip_label = if including_ignored {
-            "Exclude Ignored Files"
-        } else {
-            "Include Ignored Files"
-        };
-
         let filter_button = IconButton::new("filter-ignored", IconName::FileIgnored)
             .icon_size(IconSize::Small)
             .toggle_state(including_ignored)
             .tooltip(move |_window, cx| {
-                Tooltip::for_action_in(tooltip_label, &ToggleIncludeIgnored, &focus_handle, cx)
+                Tooltip::for_action_in(
+                    if including_ignored {
+                        gpui::i18n::translate(cx, "Exclude Ignored Files")
+                    } else {
+                        gpui::i18n::translate(cx, "Include Ignored Files")
+                    },
+                    &ToggleIncludeIgnored,
+                    &focus_handle,
+                    cx,
+                )
             })
             .on_click(|_, window, cx| {
                 window.dispatch_action(ToggleIncludeIgnored.boxed_clone(), cx)
@@ -2281,19 +2284,33 @@ impl PickerDelegate for FileFinderDelegate {
     fn actions_menu(
         &self,
         _window: &mut Window,
-        _cx: &mut Context<Picker<Self>>,
+        cx: &mut Context<Picker<Self>>,
     ) -> Vec<picker::PickerAction> {
-        let open_label: SharedString = if self.selected_matches.len() > 1 {
-            "Open multiple".into()
+        use gpui::i18n::translate;
+
+        let open_label = if self.selected_matches.len() > 1 {
+            translate(cx, "Open multiple")
         } else {
-            "Open File".into()
+            translate(cx, "Open File")
         };
         vec![
-            picker::PickerAction::header("Split…"),
-            picker::PickerAction::button("Left", pane::SplitLeft::default().boxed_clone()),
-            picker::PickerAction::button("Right", pane::SplitRight::default().boxed_clone()),
-            picker::PickerAction::button("Up", pane::SplitUp::default().boxed_clone()),
-            picker::PickerAction::button("Down", pane::SplitDown::default().boxed_clone()),
+            picker::PickerAction::header(translate(cx, "Split…")),
+            picker::PickerAction::button(
+                translate(cx, "Left"),
+                pane::SplitLeft::default().boxed_clone(),
+            ),
+            picker::PickerAction::button(
+                translate(cx, "Right"),
+                pane::SplitRight::default().boxed_clone(),
+            ),
+            picker::PickerAction::button(
+                translate(cx, "Up"),
+                pane::SplitUp::default().boxed_clone(),
+            ),
+            picker::PickerAction::button(
+                translate(cx, "Down"),
+                pane::SplitDown::default().boxed_clone(),
+            ),
             picker::PickerAction::separator(),
             picker::PickerAction::button(open_label, menu::Confirm.boxed_clone()),
         ]

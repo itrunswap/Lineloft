@@ -37,9 +37,21 @@ pub fn format_local_timestamp(
         TimestampFormat::Absolute => format_absolute_timestamp(timestamp, reference, false),
         TimestampFormat::EnhancedAbsolute => format_absolute_timestamp(timestamp, reference, true),
         TimestampFormat::MediumAbsolute => format_absolute_timestamp_medium(timestamp, reference),
-        TimestampFormat::Relative => format_relative_time(timestamp, reference)
-            .unwrap_or_else(|| format_relative_date(timestamp, reference)),
+        TimestampFormat::Relative => {
+            format_relative_timestamp(timestamp, reference, std::convert::identity)
+        }
     }
+}
+
+/// Formats relative time using interface messages supplied by the caller.
+/// Both timestamps should use the display time zone.
+pub fn format_relative_timestamp(
+    timestamp: OffsetDateTime,
+    reference: OffsetDateTime,
+    localize: impl Fn(&'static str) -> &'static str,
+) -> String {
+    format_relative_time(timestamp, reference, &localize)
+        .unwrap_or_else(|| format_relative_date(timestamp, reference, &localize))
 }
 
 /// Formats the date component of a timestamp
@@ -256,51 +268,62 @@ fn format_absolute_timestamp_medium(
     }
 }
 
-fn format_relative_time(timestamp: OffsetDateTime, reference: OffsetDateTime) -> Option<String> {
+fn format_relative_time(
+    timestamp: OffsetDateTime,
+    reference: OffsetDateTime,
+    localize: &impl Fn(&'static str) -> &'static str,
+) -> Option<String> {
     let difference = reference - timestamp;
     let minutes = difference.whole_minutes();
     match minutes {
-        0 => Some("Just now".to_string()),
-        1 => Some("1 minute ago".to_string()),
-        2..=59 => Some(format!("{} minutes ago", minutes)),
+        0 => Some(localize("Just now").to_owned()),
+        1 => Some(localize("1 minute ago").to_owned()),
+        2..=59 => Some(localize("{count} minutes ago").replace("{count}", &minutes.to_string())),
         _ => {
             let hours = difference.whole_hours();
             match hours {
-                1 => Some("1 hour ago".to_string()),
-                2..=23 => Some(format!("{} hours ago", hours)),
+                1 => Some(localize("1 hour ago").to_owned()),
+                2..=23 => {
+                    Some(localize("{count} hours ago").replace("{count}", &hours.to_string()))
+                }
                 _ => None,
             }
         }
     }
 }
 
-fn format_relative_date(timestamp: OffsetDateTime, reference: OffsetDateTime) -> String {
+fn format_relative_date(
+    timestamp: OffsetDateTime,
+    reference: OffsetDateTime,
+    localize: &impl Fn(&'static str) -> &'static str,
+) -> String {
     let timestamp_date = timestamp.date();
     let reference_date = reference.date();
     let difference = reference_date - timestamp_date;
     let days = difference.whole_days();
     match days {
-        0 => "Today".to_string(),
-        1 => "Yesterday".to_string(),
-        2..=6 => format!("{} days ago", days),
+        0 => localize("Today").to_owned(),
+        1 => localize("Yesterday").to_owned(),
+        2..=6 => localize("{count} days ago").replace("{count}", &days.to_string()),
         _ => {
             let weeks = difference.whole_weeks();
             match weeks {
-                1 => "1 week ago".to_string(),
-                2..=4 => format!("{} weeks ago", weeks),
+                1 => localize("1 week ago").to_owned(),
+                2..=4 => localize("{count} weeks ago").replace("{count}", &weeks.to_string()),
                 _ => {
                     let month_diff = calculate_month_difference(timestamp, reference);
                     match month_diff {
-                        0..=1 => "1 month ago".to_string(),
-                        2..=11 => format!("{} months ago", month_diff),
+                        0..=1 => localize("1 month ago").to_owned(),
+                        2..=11 => localize("{count} months ago")
+                            .replace("{count}", &month_diff.to_string()),
                         // Match git's `show_date_relative` behavior: for dates under 5 years old,
                         // include both years and months so, for example, 22 months is shown as
                         // "1 year, 10 months ago" instead of being collapsed to "1 year ago".
-                        12..60 => format_compound_year_month(month_diff),
+                        12..60 => format_compound_year_month(month_diff, localize),
                         // Beyond 5 years, round to the nearest year.
                         months => {
                             let years = (months + 6) / 12;
-                            format!("{years} years ago")
+                            localize("{years} years ago").replace("{years}", &years.to_string())
                         }
                     }
                 }
@@ -309,16 +332,23 @@ fn format_relative_date(timestamp: OffsetDateTime, reference: OffsetDateTime) ->
     }
 }
 
-fn format_compound_year_month(month_diff: usize) -> String {
+fn format_compound_year_month(
+    month_diff: usize,
+    localize: &impl Fn(&'static str) -> &'static str,
+) -> String {
     let years = month_diff / 12;
     let months = month_diff % 12;
-    let year_unit = if years == 1 { "year" } else { "years" };
-    if months == 0 {
-        format!("{years} {year_unit} ago")
-    } else {
-        let month_unit = if months == 1 { "month" } else { "months" };
-        format!("{years} {year_unit}, {months} {month_unit} ago")
-    }
+    let template = match (years == 1, months) {
+        (true, 0) => localize("1 year ago"),
+        (true, 1) => localize("1 year, 1 month ago"),
+        (true, _) => localize("1 year, {months} months ago"),
+        (false, 0) => localize("{years} years ago"),
+        (false, 1) => localize("{years} years, 1 month ago"),
+        (false, _) => localize("{years} years, {months} months ago"),
+    };
+    template
+        .replace("{years}", &years.to_string())
+        .replace("{months}", &months.to_string())
 }
 
 /// Calculates the difference in months between two timestamps.
@@ -626,6 +656,43 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn format_relative_time(
+        timestamp: OffsetDateTime,
+        reference: OffsetDateTime,
+    ) -> Option<String> {
+        super::format_relative_time(timestamp, reference, &std::convert::identity)
+    }
+
+    fn format_relative_date(timestamp: OffsetDateTime, reference: OffsetDateTime) -> String {
+        super::format_relative_date(timestamp, reference, &std::convert::identity)
+    }
+
+    #[test]
+    fn relative_timestamp_uses_localized_templates() {
+        let reference = create_offset_datetime(2026, 12, 4, 10, 30, 0);
+        let localize = |message| match message {
+            "Just now" => "刚刚",
+            "{count} days ago" => "{count} 天前",
+            "1 week ago" => "1 周前",
+            "1 year, {months} months ago" => "1 年 {months} 个月前",
+            _ => panic!("Unexpected relative timestamp template: {message}"),
+        };
+        for (timestamp, expected) in [
+            (reference, "刚刚"),
+            (reference - time::Duration::days(6), "6 天前"),
+            (reference - time::Duration::weeks(1), "1 周前"),
+            (
+                create_offset_datetime(2025, 10, 1, 10, 0, 0),
+                "1 年 2 个月前",
+            ),
+        ] {
+            assert_eq!(
+                format_relative_timestamp(timestamp, reference, localize),
+                expected
+            );
+        }
+    }
 
     #[test]
     fn test_format_date() {

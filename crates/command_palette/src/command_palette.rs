@@ -286,14 +286,22 @@ impl ActionLabelCatalog {
         let label = friendly
             .map(SharedString::new_static)
             .or_else(|| self.menu_labels.get(action).cloned());
-        let chinese = label
-            .as_deref()
-            .and_then(gpui::i18n::chinese_text)
-            .or_else(|| gpui::i18n::chinese_text(action));
+        let chinese = gpui::i18n::chinese_text(action)
+            .or_else(|| label.as_deref().and_then(gpui::i18n::chinese_text));
         let keywords: &'static [&'static str] = match action {
             "settings_editor::ChangeDisplayLanguage" => {
                 &["中文", "English", "简体中文", "界面语言"]
             }
+            "editor::GoToDefinition" => &["转到定义", "查看源码", "定义跳转"],
+            "editor::GoToImplementation" => &["转到实现", "查看实现", "实现类"],
+            "editor::FindAllReferences" => &["查找用法", "查找引用", "查找使用"],
+            "lineloft::OpenProjectSettings" => &["项目配置", "工具链配置"],
+            "workspace::NewTerminal" => &["打开终端", "命令行"],
+            "terminal_panel::Toggle" => &["终端面板", "显示终端", "隐藏终端"],
+            "task::Spawn" => &["运行配置", "启动项目"],
+            "task::Rerun" => &["重跑任务", "重复运行"],
+            "debugger::Start" => &["调试程序", "启动调试"],
+            "git::OpenFileDiff" => &["查看改动", "查看文件差异"],
             _ => &[],
         };
         ActionAliases {
@@ -991,7 +999,7 @@ impl PickerDelegate for CommandPaletteDelegate {
 
         let focus_handle = &self.previous_focus_handle;
         let keybinding_buttons = if keybind.has_binding(window) {
-            Button::new("change", "Change Keybinding…")
+            Button::new("change", gpui::i18n::translate(cx, "Change Keybinding…"))
                 .key_binding(
                     KeyBinding::for_action_in(&menu::SecondaryConfirm, focus_handle, cx)
                         .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -1000,7 +1008,7 @@ impl PickerDelegate for CommandPaletteDelegate {
                     window.dispatch_action(menu::SecondaryConfirm.boxed_clone(), cx);
                 })
         } else {
-            Button::new("add", "Add Keybinding…")
+            Button::new("add", gpui::i18n::translate(cx, "Add Keybinding…"))
                 .key_binding(
                     KeyBinding::for_action_in(&menu::SecondaryConfirm, focus_handle, cx)
                         .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -1020,7 +1028,7 @@ impl PickerDelegate for CommandPaletteDelegate {
                 .border_color(cx.theme().colors().border_variant)
                 .child(keybinding_buttons)
                 .child(
-                    Button::new("run-action", "Run")
+                    Button::new("run-action", gpui::i18n::translate(cx, "Run"))
                         .key_binding(
                             KeyBinding::for_action_in(&menu::Confirm, &focus_handle, cx)
                                 .map(|kb| kb.size(rems_from_px(12_f32))),
@@ -1676,6 +1684,42 @@ mod tests {
             1
         );
         assert!(db.get_command_usage("向左删除").unwrap().is_none());
+    }
+
+    #[test]
+    fn core_actions_have_chinese_search_terms_without_menu_entries() {
+        let catalog = ActionLabelCatalog {
+            menu_labels: HashMap::default(),
+        };
+        let english = SharedString::from("Original English action");
+        for (action, label, alias) in [
+            ("editor::GoToDefinition", "跳转到定义", "转到定义"),
+            ("editor::GoToImplementation", "跳转到实现", "查看实现"),
+            ("editor::FindAllReferences", "查找所有引用", "查找用法"),
+            ("workspace::NewTerminal", "新建终端", "命令行"),
+            ("task::Spawn", "运行任务", "启动项目"),
+            ("debugger::Start", "启动调试", "调试程序"),
+        ] {
+            let translation = catalog.aliases(action);
+            assert_eq!(translation.display(&english, true).as_ref(), label);
+            assert_eq!(translation.display(&english, false), english);
+            assert!(translation.search_terms().any(|term| term == alias));
+        }
+
+        for (action, label) in [
+            ("app_menu::ActivateMenuLeft", "切换到左侧菜单"),
+            ("app_menu::ActivateMenuRight", "切换到右侧菜单"),
+            ("buffer_search::DeployReplace", "查找并替换"),
+            ("buffer_search::Dismiss", "关闭查找栏"),
+            ("buffer_search::UseSelectionForFind", "用选中内容查找"),
+            ("cli::RegisterLineloftScheme", "注册 Lineloft 链接协议"),
+            ("collab::SimulateUpdateAvailable", "模拟发现新版本"),
+            ("debug_panel::Toggle", "显示或隐藏调试面板"),
+        ] {
+            let aliases = catalog.aliases(action);
+            assert_eq!(aliases.display(&english, true).as_ref(), label);
+            assert!(aliases.search_terms().any(|term| term == label), "{action}");
+        }
     }
 
     #[gpui::test]

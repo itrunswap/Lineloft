@@ -1,14 +1,23 @@
 use collections::HashMap;
 use db::kvp::KeyValueStore;
 use gpui::{
-    App, AppContext, Entity, EntityId, Global, Hsla, Pixels, Rems, TaskExt, UpdateGlobal, px,
+    App, AppContext, Context, Entity, EntityId, Focusable, Global, Hsla, Pixels, Rems, TaskExt,
+    UpdateGlobal, Window, px,
 };
 use serde::{Deserialize, Serialize};
 use settings::{ActiveWorkbenchUi, WorkbenchUi};
 use theme::ActiveTheme;
 use util::ResultExt;
 
-use crate::{DockData, DockStructure, WorkspaceId};
+use crate::{DockData, DockStructure, Workspace, WorkspaceId, dock::DockPosition};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorArea {
+    #[default]
+    Automatic,
+    Visible,
+    Hidden,
+}
 
 pub fn status_label_size(cx: &App) -> ui::LabelSize {
     ui::WorkbenchStyle::label_size_or(ui::LabelSize::Small, cx)
@@ -496,7 +505,213 @@ mod tests {
     }
 }
 
-impl crate::Workspace {
+impl Workspace {
+    pub fn can_hide_editor_area(&self, cx: &App) -> bool {
+        ActiveWorkbenchUi::is_fleet(cx)
+            && self
+                .all_docks()
+                .iter()
+                .any(|dock| dock.read(cx).has_visible_tools(cx))
+    }
+
+    pub fn editor_area_visible(&self, cx: &App) -> bool {
+        self.visible_maximized_tool_group(cx).is_none()
+            && (self.editor_area != EditorArea::Hidden || !self.can_hide_editor_area(cx))
+    }
+
+    pub fn is_dock_visible(&self, position: DockPosition, cx: &App) -> bool {
+        self.dock_at_position(position).read(cx).is_open()
+            && self
+                .visible_maximized_tool_group(cx)
+                .is_none_or(|(maximized_position, _)| maximized_position == position)
+    }
+
+    pub(crate) fn visible_maximized_tool_group(&self, cx: &App) -> Option<(DockPosition, u32)> {
+        self.maximized_tool_group.filter(|(position, group)| {
+            let dock = self.dock_at_position(*position).read(cx);
+            dock.is_open() && dock.selected_tool_index(*group, cx).is_some()
+        })
+    }
+
+    pub(crate) fn reveal_editor_area(&mut self, cx: &mut Context<Self>) {
+        let was_maximized = self.maximized_tool_group.take().is_some();
+        if self.editor_area == EditorArea::Hidden || was_maximized {
+            self.editor_area = EditorArea::Visible;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn reconcile_tool_layout(&mut self, cx: &mut Context<Self>) {
+        let group = self.visible_maximized_tool_group(cx);
+        let restore_editor =
+            self.editor_area == EditorArea::Hidden && !self.can_hide_editor_area(cx);
+        if self.maximized_tool_group != group || restore_editor {
+            self.maximized_tool_group = group;
+            if restore_editor {
+                self.editor_area = EditorArea::Visible;
+            }
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn can_expand_first_tool(&self, cx: &App) -> bool {
+        self.editor_area == EditorArea::Automatic
+            && self.maximized_tool_group.is_none()
+            && self.project.read(cx).visible_worktrees(cx).next().is_none()
+            && self.panes.iter().all(|pane| pane.read(cx).items_len() == 0)
+    }
+
+    pub(crate) fn expand_first_tool(&mut self, cx: &mut Context<Self>) {
+        if self.can_expand_first_tool(cx) && self.can_hide_editor_area(cx) {
+            self.editor_area = EditorArea::Hidden;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn toggle_editor_area(
+        &mut self,
+        _: &crate::ToggleEditorArea,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !ActiveWorkbenchUi::is_fleet(cx) {
+            cx.propagate();
+        } else if !self.editor_area_visible(cx) {
+            self.focus_center_pane(window, cx);
+        } else if self.can_hide_editor_area(cx) {
+            self.clear_pane_zoom_for_tools(window, cx);
+            self.editor_area = EditorArea::Hidden;
+            self.focus_visible_content(window, cx);
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn toggle_tool_group_zoom(
+        &mut self,
+        position: DockPosition,
+        group: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dock = self.dock_at_position(position).clone();
+        let Some(index) = dock
+            .read(cx)
+            .selected_tool_index(group, cx)
+            .filter(|_| dock.read(cx).is_open())
+        else {
+            return;
+        };
+        let target = (position, group);
+        if self.maximized_tool_group == Some(target) {
+            self.maximized_tool_group = None;
+        } else {
+            self.clear_pane_zoom_for_tools(window, cx);
+            self.maximized_tool_group = Some(target);
+        }
+        dock.update(cx, |dock, cx| {
+            dock.activate_panel(index, window, cx);
+            if let Some(panel) = dock.active_panel()
+                && !panel.panel_focus_handle(cx).contains_focused(window, cx)
+            {
+                panel.activation_focus_handle(cx).focus(window, cx);
+            }
+        });
+        cx.notify();
+    }
+
+    fn clear_pane_zoom_for_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.zoomed.take().is_some() {
+            self.zoomed_position = None;
+            for pane in &self.panes {
+                pane.update(cx, |pane, cx| pane.set_zoomed(false, cx));
+            }
+            for dock in self.all_docks() {
+                dock.update(cx, |dock, cx| dock.zoom_out(window, cx));
+            }
+            cx.emit(crate::Event::ZoomChanged);
+        }
+    }
+
+    pub(crate) fn focus_visible_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.reconcile_tool_layout(cx);
+        if !self.editor_area_visible(cx) {
+            let maximized = self.visible_maximized_tool_group(cx);
+            let mut focus_handles = self
+                .all_docks()
+                .into_iter()
+                .map(|dock| dock.read(cx))
+                .filter(|dock| {
+                    dock.has_visible_tools(cx)
+                        && maximized.is_none_or(|(position, _)| dock.position() == position)
+                })
+                .map(|dock| dock.focus_handle(cx));
+            if let Some(first) = focus_handles.next() {
+                if !first.contains_focused(window, cx)
+                    && !focus_handles.any(|handle| handle.contains_focused(window, cx))
+                {
+                    first.focus(window, cx);
+                }
+                return;
+            }
+        }
+        self.focus_center_pane(window, cx);
+    }
+
+    fn render_tool_layout(&self, window: &mut Window, cx: &mut App) -> ui::Div {
+        use ui::prelude::*;
+
+        if let Some((position, _)) = self.visible_maximized_tool_group(cx) {
+            return v_flex().size_full().children(self.render_dock(
+                position,
+                self.dock_at_position(position),
+                window,
+                cx,
+            ));
+        }
+
+        let gutter = WorkbenchTokens::fleet(cx).gutter;
+        let mut side_docks = Vec::new();
+        for position in [DockPosition::Left, DockPosition::Right] {
+            let dock = self.dock_at_position(position);
+            if dock.read(cx).is_open()
+                && let Some(mut element) = self.render_dock(position, dock, window, cx)
+            {
+                element.style().flex_grow = Some(dock.read(cx).fleet_extent().as_f32().max(1.));
+                side_docks.push(element);
+            }
+        }
+        let has_sides = !side_docks.is_empty();
+        let bottom = self.bottom_dock.read(cx);
+        let bottom_extent = bottom.fleet_extent();
+        let bottom_dock = if bottom.is_open() {
+            self.render_dock(DockPosition::Bottom, &self.bottom_dock, window, cx)
+        } else {
+            None
+        };
+
+        v_flex()
+            .size_full()
+            .min_h_0()
+            .gap(gutter)
+            .when(has_sides, |this| {
+                this.child(
+                    h_flex()
+                        .items_stretch()
+                        .flex_1()
+                        .min_h_0()
+                        .gap(gutter)
+                        .children(side_docks),
+                )
+            })
+            .when_some(bottom_dock, |this, bottom| {
+                this.child(bottom.when(has_sides, |bottom| {
+                    bottom
+                        .flex_none()
+                        .h(bottom_extent.min(window.viewport_size().height * 0.55))
+                }))
+            })
+    }
+
     pub(crate) fn render_workbench_panes(
         &self,
         bottom_dock_layout: crate::BottomDockLayout,
@@ -505,8 +720,11 @@ impl crate::Workspace {
         window: &mut gpui::Window,
         cx: &mut gpui::Context<Self>,
     ) -> ui::Div {
-        use crate::{BottomDockLayout, dock::DockPosition};
+        use crate::BottomDockLayout;
         use ui::prelude::*;
+        if !self.editor_area_visible(cx) {
+            return self.render_tool_layout(window, cx);
+        }
         match bottom_dock_layout {
             BottomDockLayout::Full => div()
                 .flex()

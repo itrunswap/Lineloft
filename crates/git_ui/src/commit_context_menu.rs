@@ -56,39 +56,47 @@ pub(crate) fn commit_context_menu(
         None => format!("Commit {sha_short}"),
     };
 
-    ContextMenu::build(window, cx, move |context_menu, _, _| {
+    ContextMenu::build(window, cx, move |context_menu, _, cx| {
         context_menu
             .context(focus_handle)
             .header(header)
-            .entry("View Diff", Some(OpenCommitView.boxed_clone()), {
-                let repository = repository.clone();
-                let workspace = workspace.clone();
-                move |window, cx| {
-                    let Some(repository) = repository.clone() else {
-                        return;
-                    };
-                    CommitView::open(
-                        sha.to_string(),
-                        repository,
-                        workspace.clone(),
-                        None,
-                        None,
-                        window,
-                        cx,
-                    );
-                }
-            })
             .entry(
-                "Copy SHA",
+                gpui::i18n::translate(cx, "View Diff"),
+                Some(OpenCommitView.boxed_clone()),
+                {
+                    let repository = repository.clone();
+                    let workspace = workspace.clone();
+                    move |window, cx| {
+                        let Some(repository) = repository.clone() else {
+                            return;
+                        };
+                        CommitView::open(
+                            sha.to_string(),
+                            repository,
+                            workspace.clone(),
+                            None,
+                            None,
+                            window,
+                            cx,
+                        );
+                    }
+                },
+            )
+            .entry(
+                gpui::i18n::translate(cx, "Copy SHA"),
                 Some(CopyCommitSha.boxed_clone()),
                 move |_window, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(sha.to_string()));
                 },
             )
             .when_some(ref_name.clone(), |menu, ref_name| {
-                menu.entry("Copy Ref Name", None, move |_window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
-                })
+                menu.entry(
+                    gpui::i18n::translate(cx, "Copy Ref Name"),
+                    None,
+                    move |_window, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(ref_name.to_string()));
+                    },
+                )
             })
             .when(ref_name.is_none(), |menu| {
                 menu.map(|menu| {
@@ -130,7 +138,7 @@ pub(crate) fn commit_context_menu(
                     }
                 })
             })
-            .entry("Create Tag…", None, {
+            .entry(gpui::i18n::translate(cx, "Create Tag…"), None, {
                 let repository = repository.clone();
                 let workspace = workspace.clone();
                 move |window, cx| {
@@ -145,17 +153,23 @@ pub(crate) fn commit_context_menu(
                 }
             })
             .when(source == CommitContextMenuSource::GitPanel, |menu| {
-                menu.entry("Show in Git Graph", None, move |window, cx| {
-                    window.dispatch_action(
-                        Box::new(crate::git_graph::OpenAtCommit {
-                            sha: sha.to_string(),
-                        }),
-                        cx,
-                    );
-                })
+                menu.entry(
+                    gpui::i18n::translate(cx, "Show in Git Graph"),
+                    None,
+                    move |window, cx| {
+                        window.dispatch_action(
+                            Box::new(crate::git_graph::OpenAtCommit {
+                                sha: sha.to_string(),
+                            }),
+                            cx,
+                        );
+                    },
+                )
             })
             .map(|mut menu| {
-                menu = menu.separator().header("Custom Commands");
+                menu = menu
+                    .separator()
+                    .header(gpui::i18n::translate(cx, "Custom Commands"));
 
                 if git_tasks.is_empty() {
                     return menu.item(

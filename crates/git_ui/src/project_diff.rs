@@ -846,7 +846,7 @@ impl Render for ProjectDiffToolbar {
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Go to Previous Hunk",
+                                gpui::i18n::translate(cx, "Go to Previous Hunk"),
                                 &GoToPreviousHunk,
                                 &focus_handle,
                             ))
@@ -859,7 +859,7 @@ impl Render for ProjectDiffToolbar {
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Go to Next Hunk",
+                                gpui::i18n::translate(cx, "Go to Next Hunk"),
                                 &GoToHunk,
                                 &focus_handle,
                             ))
@@ -873,9 +873,9 @@ impl Render for ProjectDiffToolbar {
                 h_group_sm()
                     .when(button_states.selection, |this| {
                         this.child(
-                            Button::new("stage", "Toggle Staged")
+                            Button::new("stage", gpui::i18n::translate(cx, "Toggle Staged"))
                                 .tooltip(Tooltip::for_action_title_in(
-                                    "Toggle Staged",
+                                    gpui::i18n::translate(cx, "Toggle Staged"),
                                     &ToggleStaged,
                                     &focus_handle,
                                 ))
@@ -890,7 +890,7 @@ impl Render for ProjectDiffToolbar {
                             Button::new("stage", "Stage")
                                 .disabled(!button_states.stage)
                                 .tooltip(Tooltip::for_action_title_in(
-                                    "Stage and Go to Next Hunk",
+                                    gpui::i18n::translate(cx, "Stage and Go to Next Hunk"),
                                     &StageAndNext,
                                     &focus_handle,
                                 ))
@@ -902,7 +902,7 @@ impl Render for ProjectDiffToolbar {
                             Button::new("unstage", "Unstage")
                                 .disabled(!button_states.unstage)
                                 .tooltip(Tooltip::for_action_title_in(
-                                    "Unstage and Go to Next Hunk",
+                                    gpui::i18n::translate(cx, "Unstage and Go to Next Hunk"),
                                     &UnstageAndNext,
                                     &focus_handle,
                                 ))
@@ -920,7 +920,7 @@ impl Render for ProjectDiffToolbar {
                         Button::new("unstage-all", "Unstage All")
                             .width(stage_all_button_width)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Unstage All Changes",
+                                gpui::i18n::translate(cx, "Unstage All Changes"),
                                 &UnstageAll,
                                 &focus_handle,
                             ))
@@ -938,7 +938,7 @@ impl Render for ProjectDiffToolbar {
                             .width(stage_all_button_width)
                             .disabled(!button_states.stage_all)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Stage All Changes",
+                                gpui::i18n::translate(cx, "Stage All Changes"),
                                 &StageAll,
                                 &focus_handle,
                             ))
@@ -950,9 +950,9 @@ impl Render for ProjectDiffToolbar {
             )
             .child(Divider::vertical())
             .child(
-                Button::new("commit", "Commit")
+                Button::new("commit", gpui::i18n::translate(cx, "Commit"))
                     .tooltip(Tooltip::for_action_title_in(
-                        "Commit",
+                        gpui::i18n::translate(cx, "Commit"),
                         &Commit,
                         &focus_handle,
                     ))
@@ -962,7 +962,7 @@ impl Render for ProjectDiffToolbar {
             )
             .when(review_count > 0, |el| {
                 el.child(Divider::vertical()).child(
-                    render_send_review_to_agent_button(review_count, &focus_handle).on_click(
+                    render_send_review_to_agent_button(review_count, &focus_handle, cx).on_click(
                         cx.listener(|this, _, window, cx| {
                             this.dispatch_action(&SendReviewToAgent, window, cx)
                         }),
@@ -975,10 +975,12 @@ impl Render for ProjectDiffToolbar {
 pub(crate) fn render_send_review_to_agent_button(
     review_count: usize,
     focus_handle: &FocusHandle,
+    cx: &App,
 ) -> Button {
     Button::new(
         "send-review",
-        format!("Send Review to Agent ({})", review_count),
+        gpui::i18n::translate(cx, "Send Review to Agent ({count})")
+            .replace("{count}", &review_count.to_string()),
     )
     .start_icon(
         Icon::new(IconName::LineloftAssistant)
@@ -986,7 +988,7 @@ pub(crate) fn render_send_review_to_agent_button(
             .color(Color::Muted),
     )
     .tooltip(Tooltip::for_action_title_in(
-        "Send all review comments to the Agent panel",
+        gpui::i18n::translate(cx, "Send all review comments to the Agent panel"),
         &SendReviewToAgent,
         focus_handle,
     ))

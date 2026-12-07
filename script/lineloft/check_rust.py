@@ -46,9 +46,13 @@ if __name__ == "__main__":
                              "display_language_is_global_and_searchable_in_both_languages",
                              "display_language_picker_commits_only_on_confirmation",
                              "language_changes_refresh_open_settings_without_clearing_search",
+                             "toolchain_error_tracks_the_interface_language",
                              "test_fleet_settings_open_in_workspace_and_reuse_tab",
                              "test_skill_creator_actions_follow_product_capability"])
-        test("editor", ["test_ime_composition"])
+        test("command_palette", ["bilingual_search_preserves_action_and_command_history",
+                                 "core_actions_have_chinese_search_terms_without_menu_entries"])
+        test("time_format")
+        test("editor", ["test_ime_composition", "diff_tool::tests"])
         test("workspace", ["workbench_layout::tests", "test_fleet_session_titles_only_qualify_conflicting_modules"])
         test("web_preview")
         test("debugger_ui", ["test_active_debug_line_setting", "unified_console_layout_preserves",
@@ -56,7 +60,8 @@ if __name__ == "__main__":
                              "run_menu::tests", "run_configuration::tests"])
     else:
         test("project", ["service_resources::tests", "task_discovery::tests", "java_launch::tests",
-                         "maven_sync::tests", "launch_preparation::tests"])
+                         "development_toolchains::tests",
+                         "maven_sync::tests", "project_services::tests", "launch_preparation::tests"])
         test("project", ["test_service_lifecycle_"], target="integration", features="test-support")
         test("extension_host", ["managed_lsp::tests"])
         test("task", ["test_report::tests"])

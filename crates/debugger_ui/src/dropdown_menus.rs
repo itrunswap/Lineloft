@@ -1,6 +1,7 @@
 use std::rc::Rc;
 
 use collections::HashMap;
+use gpui::i18n::translate;
 use gpui::{Anchor, Entity, WeakEntity};
 use project::debugger::session::{ThreadId, ThreadStatus};
 use ui::{CommonAnimationExt, ContextMenu, DropdownMenu, Indicator, Tooltip, prelude::*};
@@ -10,6 +11,14 @@ use crate::{
     debugger_panel::DebugPanel,
     session::{DebugSession, running::RunningState},
 };
+
+fn thread_label(thread: &dap::Thread, cx: &App) -> String {
+    if thread.name.is_empty() {
+        translate(cx, "Tid: {id}").replace("{id}", &thread.id.to_string())
+    } else {
+        thread.name.clone()
+    }
+}
 
 struct SessionListEntry {
     ancestors: Vec<Entity<DebugSession>>,
@@ -23,15 +32,16 @@ impl SessionListEntry {
         let mut label = String::new();
         for ancestor in &self.ancestors {
             label.push_str(&ancestor.update(cx, |ancestor, cx| {
-                ancestor.label(cx).unwrap_or("(child)".into())
+                ancestor
+                    .label(cx)
+                    .unwrap_or_else(|| translate(cx, "(child)").into())
             }));
             label.push_str(" » ");
         }
-        label.push_str(
-            &self
-                .leaf
-                .update(cx, |leaf, cx| leaf.label(cx).unwrap_or("(child)".into())),
-        );
+        label.push_str(&self.leaf.update(cx, |leaf, cx| {
+            leaf.label(cx)
+                .unwrap_or_else(|| translate(cx, "(child)").into())
+        }));
         let label = truncate_and_trailoff(&label, MAX_LABEL_CHARS);
 
         let is_terminated = self
@@ -118,10 +128,12 @@ impl DebugPanel {
         let weak = cx.weak_entity();
         let trigger_label = if let Some(active_session) = active_session.clone() {
             active_session.update(cx, |active_session, cx| {
-                active_session.label(cx).unwrap_or("(child)".into())
+                active_session
+                    .label(cx)
+                    .unwrap_or_else(|| translate(cx, "(child)").into())
             })
         } else {
-            SharedString::new_static("Unknown Session")
+            translate(cx, "Unknown Session").into()
         };
         let running_state = running_state.read(cx);
 
@@ -212,7 +224,7 @@ impl DebugPanel {
         )
         .attach(Anchor::BottomLeft)
         .handle(self.session_picker_menu_handle.clone())
-        .trigger_tooltip(Tooltip::text("Select a Debug Session"));
+        .trigger_tooltip(Tooltip::localized("Select a Debug Session"));
 
         Some(menu)
     }
@@ -288,13 +300,7 @@ impl DebugPanel {
         let selected_thread_name = threads
             .iter()
             .find(|(thread, _)| thread_id.map(|id| id.0) == Some(thread.id))
-            .map(|(thread, _)| {
-                thread
-                    .name
-                    .is_empty()
-                    .then(|| format!("Tid: {}", thread.id))
-                    .unwrap_or_else(|| thread.name.clone())
-            });
+            .map(|(thread, _)| thread_label(thread, cx));
 
         if let Some(selected_thread_name) = selected_thread_name {
             let trigger = DebugPanel::dropdown_label(selected_thread_name).into_any_element();
@@ -302,15 +308,11 @@ impl DebugPanel {
                 DropdownMenu::new_with_element(
                     ("thread-list", session_id.0),
                     trigger,
-                    ContextMenu::build(window, cx, move |mut this, _, _| {
+                    ContextMenu::build(window, cx, move |mut this, _, cx| {
                         for (thread, _) in threads {
                             let running_state = running_state.clone();
                             let thread_id = thread.id;
-                            let entry_name = thread
-                                .name
-                                .is_empty()
-                                .then(|| format!("Tid: {}", thread.id))
-                                .unwrap_or_else(|| thread.name);
+                            let entry_name = thread_label(&thread, cx);
                             let entry_name = truncate_and_trailoff(&entry_name, MAX_LABEL_CHARS);
 
                             this = this.entry(entry_name, None, move |window, cx| {

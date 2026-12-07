@@ -788,15 +788,19 @@ impl Render for BreakpointList {
                                     .color(Color::Muted),
                             )
                             .child(
-                                Label::new("Click next to a line number to add a breakpoint.")
-                                    .size(LabelSize::Small)
-                                    .color(Color::Muted),
+                                Label::new(gpui::i18n::translate(
+                                    cx,
+                                    "Click next to a line number to add a breakpoint.",
+                                ))
+                                .size(LabelSize::Small)
+                                .color(Color::Muted),
                             )
                             .when(self.session.is_none(), |view| {
                                 view.child(
-                                    Label::new(
+                                    Label::new(gpui::i18n::translate(
+                                        cx,
                                         "Start debugging to see supported exception breakpoints.",
-                                    )
+                                    ))
                                     .size(LabelSize::Small)
                                     .color(Color::Muted),
                                 )

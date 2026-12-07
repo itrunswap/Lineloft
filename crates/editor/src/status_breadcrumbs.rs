@@ -317,14 +317,18 @@ impl Render for DirectoryMenu {
                 )
             })
             .when(self.loading, |this| {
-                this.child(Label::new("Loading…").color(Color::Muted))
+                this.child(Label::new(gpui::i18n::translate(cx, "Loading…")).color(Color::Muted))
             })
             .when_some(self.error.clone(), |this, error| {
                 this.child(Label::new(error).color(Color::Error))
             })
             .when(
                 !self.loading && self.error.is_none() && self.entries.is_empty(),
-                |this| this.child(Label::new("Empty folder").color(Color::Muted)),
+                |this| {
+                    this.child(
+                        Label::new(gpui::i18n::translate(cx, "Empty folder")).color(Color::Muted),
+                    )
+                },
             )
             .child(
                 uniform_list(

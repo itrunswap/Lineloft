@@ -390,8 +390,8 @@ impl PickerDelegate for ThemeSelectorDelegate {
         "theme selector"
     }
 
-    fn placeholder_text(&self, _window: &mut Window, _cx: &mut App) -> Arc<str> {
-        "Select Theme...".into()
+    fn placeholder_text(&self, _window: &mut Window, cx: &mut App) -> Arc<str> {
+        gpui::i18n::translate(cx, "Select Theme...").into()
     }
 
     fn match_count(&self) -> usize {
@@ -551,42 +551,45 @@ impl PickerDelegate for ThemeSelectorDelegate {
                 .px_2()
                 .py_1()
                 .child(
-                    Button::new("follow-system-theme", "Follow System")
-                        .toggle_state(follows_system)
-                        .tooltip(Tooltip::text(if follows_system {
-                            "Keep the current appearance when the system changes"
-                        } else {
-                            "Switch between your light and dark themes with the system"
-                        }))
-                        .on_click(cx.listener(|picker, _, _, cx| {
-                            let delegate = &mut picker.delegate;
-                            let selection = delegate.original_theme_settings.theme.clone();
-                            let original_appearance = delegate
-                                .original_theme_id
-                                .and_then(|index| delegate.themes.get(index))
-                                .map_or(delegate.original_system_appearance, |theme| {
-                                    theme.appearance
-                                });
-                            let defaults = cx
-                                .global::<SettingsStore>()
-                                .raw_default_settings()
-                                .theme
-                                .theme
-                                .clone()
-                                .unwrap_or_default();
-                            delegate.revert_theme(cx);
-                            update_settings_file(delegate.fs.clone(), cx, move |content, _| {
-                                content.theme.theme = Some(toggle_system_theme(
-                                    &selection,
-                                    original_appearance,
-                                    defaults,
-                                ));
+                    Button::new(
+                        "follow-system-theme",
+                        gpui::i18n::translate(cx, "Follow System"),
+                    )
+                    .toggle_state(follows_system)
+                    .tooltip(Tooltip::localized(if follows_system {
+                        "Keep the current appearance when the system changes"
+                    } else {
+                        "Switch between your light and dark themes with the system"
+                    }))
+                    .on_click(cx.listener(|picker, _, _, cx| {
+                        let delegate = &mut picker.delegate;
+                        let selection = delegate.original_theme_settings.theme.clone();
+                        let original_appearance = delegate
+                            .original_theme_id
+                            .and_then(|index| delegate.themes.get(index))
+                            .map_or(delegate.original_system_appearance, |theme| {
+                                theme.appearance
                             });
-                            delegate
-                                .selector
-                                .update(cx, |_, cx| cx.emit(DismissEvent))
-                                .ok();
-                        })),
+                        let defaults = cx
+                            .global::<SettingsStore>()
+                            .raw_default_settings()
+                            .theme
+                            .theme
+                            .clone()
+                            .unwrap_or_default();
+                        delegate.revert_theme(cx);
+                        update_settings_file(delegate.fs.clone(), cx, move |content, _| {
+                            content.theme.theme = Some(toggle_system_theme(
+                                &selection,
+                                original_appearance,
+                                defaults,
+                            ));
+                        });
+                        delegate
+                            .selector
+                            .update(cx, |_, cx| cx.emit(DismissEvent))
+                            .ok();
+                    })),
                 )
                 .into_any_element(),
         )
@@ -606,7 +609,7 @@ impl PickerDelegate for ThemeSelectorDelegate {
                 .border_t_1()
                 .border_color(cx.theme().colors().border_variant)
                 .child(
-                    Button::new("docs", "View Theme Docs")
+                    Button::new("docs", gpui::i18n::translate(cx, "View Theme Docs"))
                         .end_icon(
                             Icon::new(IconName::ArrowUpRight)
                                 .size(IconSize::Small)
@@ -619,7 +622,7 @@ impl PickerDelegate for ThemeSelectorDelegate {
                         })),
                 )
                 .child(
-                    Button::new("more-themes", "Install Themes").on_click(cx.listener({
+                    Button::new("more-themes", gpui::i18n::translate(cx, "Install Themes")).on_click(cx.listener({
                         move |_, _, window, cx| {
                             window.dispatch_action(
                                 Box::new(Extensions {

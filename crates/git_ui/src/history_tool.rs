@@ -109,7 +109,7 @@ impl Focusable for HistoryTool {
     }
 }
 impl Render for HistoryTool {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("history-tool")
             .track_focus(&self.focus)
@@ -119,7 +119,11 @@ impl Render for HistoryTool {
             .children(self.graph.clone())
             .when(self.graph.is_none(), |this| {
                 this.justify_center().items_center().p_4().child(
-                    Label::new("Open a Git repository to browse its history").color(Color::Muted),
+                    Label::new(gpui::i18n::translate(
+                        cx,
+                        "Open a Git repository to browse its history",
+                    ))
+                    .color(Color::Muted),
                 )
             })
     }

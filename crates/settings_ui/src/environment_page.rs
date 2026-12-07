@@ -163,7 +163,7 @@ pub(crate) fn settings_page() -> SettingsPage {
     };
     let smart_mode = SettingItem {
         title: "Smart Mode",
-        description: "Enable project code intelligence. Services start for supported files; downloads and import progress appear in the lightning menu.",
+        description: "Prepare language services when a detected project is opened and trusted. View downloads and project import progress in the lightning menu.",
         field: Box::new(SettingField {
             organization_override: None,
             json_path: Some("project_environment.smart_mode"),

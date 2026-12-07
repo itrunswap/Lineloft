@@ -85,15 +85,28 @@ fn generate_interface_catalog() {
         .expect("save generated catalog");
 }
 
-fn message_variables(text: &str) -> std::collections::BTreeSet<&str> {
-    text.split('{')
-        .skip(1)
-        .filter_map(|part| {
-            let (name, _) = part.split_once('}')?;
-            (!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'))
-                .then_some(name)
-        })
-        .collect()
+fn message_variables(mut text: &str) -> Vec<&str> {
+    let mut variables = Vec::new();
+    while let Some((_, after_open)) = text.split_once('{') {
+        if let Some(after_escape) = after_open.strip_prefix('{') {
+            text = after_escape;
+            continue;
+        }
+        let Some((name, rest)) = after_open.split_once('}') else {
+            break;
+        };
+        if name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            variables.push(name);
+            text = rest;
+        } else {
+            text = after_open;
+        }
+    }
+    variables.sort_unstable();
+    variables
 }
 
 #[cfg(feature = "windows-manifest")]

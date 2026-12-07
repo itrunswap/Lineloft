@@ -70,7 +70,7 @@ impl DiffHunkRenderer for StagedDiffHunkRenderer {
             .child(
                 Button::new(("unstage", row as u64), "Unstage")
                     .alpha(if status.is_pending() { 0.66 } else { 1.0 })
-                    .tooltip(Tooltip::text("Unstage Hunk"))
+                    .tooltip(Tooltip::localized("Unstage Hunk"))
                     .on_click({
                         let editor = editor.clone();
                         move |_event, window, cx| {
@@ -610,7 +610,7 @@ impl Render for StagedDiffToolbar {
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Go to Previous Hunk",
+                                gpui::i18n::translate(cx, "Go to Previous Hunk"),
                                 &GoToPreviousHunk,
                                 &focus_handle,
                             ))
@@ -623,7 +623,7 @@ impl Render for StagedDiffToolbar {
                             .icon_size(IconSize::Small)
                             .disabled(!button_states.prev_next)
                             .tooltip(Tooltip::for_action_title_in(
-                                "Go to Next Hunk",
+                                gpui::i18n::translate(cx, "Go to Next Hunk"),
                                 &GoToHunk,
                                 &focus_handle,
                             ))
@@ -637,9 +637,9 @@ impl Render for StagedDiffToolbar {
                 h_group_sm()
                     .when(button_states.selection, |this| {
                         this.child(
-                            Button::new("unstage", "Unstage")
+                            Button::new("unstage", gpui::i18n::translate(cx, "Unstage"))
                                 .disabled(!button_states.unstage)
-                                .tooltip(Tooltip::text("Unstage Selected Hunks"))
+                                .tooltip(Tooltip::localized("Unstage Selected Hunks"))
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.unstage_selected_staged_hunks(false, window, cx)
                                 })),
@@ -647,10 +647,10 @@ impl Render for StagedDiffToolbar {
                     })
                     .when(!button_states.selection, |this| {
                         this.child(
-                            Button::new("unstage", "Unstage")
+                            Button::new("unstage", gpui::i18n::translate(cx, "Unstage"))
                                 .disabled(!button_states.unstage)
                                 .tooltip(Tooltip::for_action_title_in(
-                                    "Unstage and Go to Next Hunk",
+                                    gpui::i18n::translate(cx, "Unstage and Go to Next Hunk"),
                                     &UnstageAndNext,
                                     &focus_handle,
                                 ))
@@ -662,11 +662,11 @@ impl Render for StagedDiffToolbar {
             )
             .child(Divider::vertical())
             .child(
-                Button::new("unstage-all", "Unstage All")
+                Button::new("unstage-all", gpui::i18n::translate(cx, "Unstage All"))
                     .width(rems_from_px(80_f32))
                     .disabled(!button_states.unstage_all)
                     .tooltip(Tooltip::for_action_title_in(
-                        "Unstage All Changes",
+                        gpui::i18n::translate(cx, "Unstage All Changes"),
                         &UnstageAll,
                         &focus_handle,
                     ))
@@ -674,9 +674,9 @@ impl Render for StagedDiffToolbar {
             )
             .child(Divider::vertical())
             .child(
-                Button::new("commit", "Commit")
+                Button::new("commit", gpui::i18n::translate(cx, "Commit"))
                     .tooltip(Tooltip::for_action_title_in(
-                        "Commit",
+                        gpui::i18n::translate(cx, "Commit"),
                         &Commit,
                         &focus_handle,
                     ))
